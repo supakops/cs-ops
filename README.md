@@ -674,3 +674,11 @@ The `release/` folder (manifest.txt, files/, CSOPS.exe, ~60 MB) is what gets pub
 Tested online (2026-11-28): two files removed from an installation were downloaded again from this repository, checked, and the launcher reported "Ready to play".
 
 **ELO signing key not published**: in this repository, `tools/steam-broker/ranked_sig.h` and the copies in `patches/` contain a dummy key (`PUBLIC PLACEHOLDER`). The real key stays with the maintainer and in the compiled DLLs. To build a compatible version, replace the two arrays `a` and `b` of `rsig_key` with the private values.
+
+### Scoreboard on busy servers (2026-11-28)
+- **Custom scoreboard** (`hud/scoreboard.cpp`): the row height starts at the comfortable size and shrinks (down to the text height) together with the header, the team bands and the gaps, so that both teams always fit on screen.
+- When even the tightest rows can't fit (e.g. 32 players at 720p), the panel widens and **CT and T are drawn side by side**, each half with its own column titles.
+- **Classic scoreboard**: the row spacing adapts the same way (15 px, tighter when many players are listed).
+- Fix: the status column (Dead / Bomb / Defuse kit / VIP) was sized from the raw `#Cstrike_DEFUSE_KIT` key instead of the translated text, which left no room for names on narrow tables.
+- Tested at 1280×720 with 31 bots: all 15 CT and 16 T visible. `Test_scoreboard.bat` (development) starts that test (F6 = scoreboard).
+- Shipped in release 0.6.5.
