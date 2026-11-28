@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.6.5
+version 0.6.6
 base files/
 launcher c300ed5f53af657511db429f8e670b8f6267e443e29468930616cda8278d1706 536444 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,14 +46,6 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file 565785621508885582b6387754b19a7d37a8f74440e157d2115d88b912a6a189 2806153 cstrike/addons/yapb/data/train/de_aztec.pmx
-file 621e5d537b7c52620b4ff353131b7c261825fe0601a0713ea6614e324c45ff9e 608 cstrike/addons/yapb/data/train/de_aztec.prc
-file a0dcdc360459131c25c987d5845ae401fda204bd13665ce0101f7f222ac185db 35075 cstrike/addons/yapb/data/train/de_aztec.vis
-file baeef4995f5ceaee8a9c815c2fdafe7616ba322681725646de5105dc0b27cd0d 5481970 cstrike/addons/yapb/data/train/de_dust2.pmx
-file 58fa079b444372e87f6f24d2a337a753eafe89902829f56e0b41f1a709efb162 25556 cstrike/addons/yapb/data/train/de_dust2.prc
-file 544d3cf545b64d87ef21fa54f95ac9ad69b99a3bcbf8981bccf9f5b78f69533e 39283 cstrike/addons/yapb/data/train/de_dust2.vis
-file 9b74359504d9668676db2a29d8d58a398ebabf94d0805dfb58f63c347aba88b6 3492585 cstrike/addons/yapb/data/train/de_train.pmx
-file dd2aa3fdb6840be8d36b7e01b93e8781d6322cf5a024fdcc4c2268a07d8d1f65 56880 cstrike/addons/yapb/data/train/de_train.vis
 file 1c882d49aa08fadd22b8e89bb7d7878f210384fc757c7858f97bce76253b81a1 1493911 cstrike/cl_dlls/client.dll
 file 3cd5166a433fd4de7e7cfd36f5034156b39a234bdc19932fd744870d39d15773 1648014 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg

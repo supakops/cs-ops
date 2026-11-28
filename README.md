@@ -667,7 +667,8 @@ The `CSOPS.exe` launcher ("Counter-Strike: ONE POINT SIX") (source: `tools/launc
 
 Publishing a version (`tools/release/make_release.py`, file list in `tools/release/files.txt`, only our files, no Valve file):
 ```
-python3 tools/release/make_release.py --game game --out release --version 0.6.5 --notes tools/release/notes.txt --launcher tools/launcher/CSOPS.exe
+python3 tools/release/make_release.py --game game --out release --version 0.6.6 --notes tools/release/notes.txt --launcher tools/launcher/CSOPS.exe
+python3 tools/release/verify_release.py release   # every file must match the manifest before the push
 ```
 The `release/` folder (manifest.txt, files/, CSOPS.exe, ~60 MB) is what gets published. It lives in this public repository: the launcher reads `https://raw.githubusercontent.com/supakops/cs-ops/main/release/manifest.txt`. Publishing an update = regenerating `release/`, then `git commit` + `git push`. The repository only contains our sources, patches, tools and `release/`; `game/` stays ignored. `launcher.cfg` can still point elsewhere (local folder, another server). The launcher is also offered in the GitHub Releases.
 
@@ -682,3 +683,8 @@ Tested online (2026-11-28): two files removed from an installation were download
 - Fix: the status column (Dead / Bomb / Defuse kit / VIP) was sized from the raw `#Cstrike_DEFUSE_KIT` key instead of the translated text, which left no room for names on narrow tables.
 - Tested at 1280×720 with 31 bots: all 15 CT and 16 T visible. `Test_scoreboard.bat` (development) starts that test (F6 = scoreboard).
 - Shipped in release 0.6.5.
+
+### Release fix 0.6.6 (2026-11-28)
+- 0.6.5 failed to install on a tester's PC: `cstrike/addons/yapb/data/train/de_dust2.prc` didn't match its manifest fingerprint. These YaPB training files are rewritten by the game while bots play; the manifest had been regenerated after a bot test, but only `client.dll` had been sent to the repository.
+- The bots' training data (`data/train/`) is no longer published (YaPB rebuilds it, and it must not overwrite each player's learning).
+- The whole `release/` folder is now published at once, and `tools/release/verify_release.py` checks every file against the manifest before the push.

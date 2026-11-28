@@ -78,8 +78,11 @@ def main():
         lines.append('file %s %d %s' % (sha256(dst), size, r))
     # stale files from older releases
     for p in sorted(files.rglob('*'), reverse=True):
-        if p.is_file() and p.resolve() not in keep: p.unlink()
-        elif p.is_dir() and not any(p.iterdir()): p.rmdir()
+        try:
+            if p.is_file() and p.resolve() not in keep: p.unlink()
+            elif p.is_dir() and not any(p.iterdir()): p.rmdir()
+        except OSError as e:
+            print('warning: could not remove stale %s (%s): publish from a clean folder' % (p, e))
     if a.notes:
         for n in open(a.notes, encoding='utf-8').read().splitlines():
             lines.append(('note ' + n).rstrip())
