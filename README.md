@@ -1,5 +1,7 @@
 # Counter-Strike: ONE POINT SIX (CS:OPS)
 
+[![Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/crHBr2Bgfw) [![Download](https://img.shields.io/github/v/release/supakops/cs-ops?label=download&color=E5A32B)](https://github.com/supakops/cs-ops/releases/latest)
+
 > A modernized Counter-Strike 1.6 built on Xash3D FWGS. Free fan project, **not affiliated with Valve**. You must own Counter-Strike on Steam: no Valve file is provided, they are copied from the player's own Steam installation.
 >
 > Planning document written on 2026-11-26. Project name chosen on 2026-11-28: Counter-Strike: ONE POINT SIX (CS:OPS). A French snapshot of this document is kept in [`docs/README.fr.md`](docs/README.fr.md).
@@ -656,15 +658,16 @@ The two-player test of step 1 succeeded: estimated ping of 6 ms, host elected, m
 The `CSOPS.exe` launcher ("Counter-Strike: ONE POINT SIX") (source: `tools/launcher/launcher.c`, C/Win32 without dependencies) replaces `Installer.bat` and `Jouer.bat` for players:
 - **Installation**: finds the Steam Half-Life (Steam registry + `libraryfolders.vdf`, otherwise the player picks the folder) and copies it to `game\` next to the launcher; the Steam folder is never modified. Tested: 4.2 GB copied in 28 s.
 - **Updates**: reads a manifest (default URL built in, or `update_url=` in `launcher.cfg`), compares the SHA-256 of every client file and only downloads what changed; each file is checked before it replaces the old one (download as `.dl`, then replace). A deleted or damaged file is repaired on the next launch. If the game is open, it asks to close it.
-- **Self-update**: the launcher replaces itself (`CSOPS.exe.old`) and restarts. Tested: 1.0.0 → 1.0.1; current version 1.2.0 (English interface).
+- **Self-update**: the launcher replaces itself (`CSOPS.exe.old`) and restarts. Tested: 1.0.0 → 1.0.1; current version 1.3.0 (English interface, Discord button).
 - **PLAY**: starts Steam if needed, the broker and the game (`-log`), then closes.
+- **Join our Discord**: opens the community server (https://discord.gg/crHBr2Bgfw).
 - **Bug report logs**: creates `csops-logs-<date>.zip` on the desktop (launcher.log, steam-broker.log, engine.log, ranked files, Windows/version info) and opens it in Explorer.
 - **Rules**: beta rules (fair play, MR12 format, maps, confirmation, party, reconnection and abandons, signed local ranking).
 - **What's new**: the manifest's `note` lines are shown in the launcher.
 
 Publishing a version (`tools/release/make_release.py`, file list in `tools/release/files.txt`, only our files, no Valve file):
 ```
-python3 tools/release/make_release.py --game game --out release --version 0.6.3 --notes tools/release/notes.txt --launcher tools/launcher/CSOPS.exe
+python3 tools/release/make_release.py --game game --out release --version 0.6.4 --notes tools/release/notes.txt --launcher tools/launcher/CSOPS.exe
 ```
 The `release/` folder (manifest.txt, files/, CSOPS.exe, ~60 MB) is what gets published. It lives in this public repository: the launcher reads `https://raw.githubusercontent.com/supakops/cs-ops/main/release/manifest.txt`. Publishing an update = regenerating `release/`, then `git commit` + `git push`. The repository only contains our sources, patches, tools and `release/`; `game/` stays ignored. `launcher.cfg` can still point elsewhere (local folder, another server). The launcher is also offered in the GitHub Releases.
 

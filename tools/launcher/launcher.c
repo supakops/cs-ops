@@ -40,7 +40,8 @@
 #include <wchar.h>
 #include <stdarg.h>
 
-#define LAUNCHER_VERSION L"1.2.0"
+#define LAUNCHER_VERSION L"1.3.0"
+#define DISCORD_URL L"https://discord.gg/crHBr2Bgfw"
 #define DEFAULT_UPDATE_URL L"https://raw.githubusercontent.com/supakops/cs-ops/main/release/manifest.txt"
 #define MAX_FILES 2048
 
@@ -1165,7 +1166,7 @@ static void CollectLogs( void )
 	wchar_t args[MAX_PATH * 2 + 16];
 	swprintf( args, MAX_PATH * 2 + 16, L"/select,\"%ls\"", zipath );
 	ShellExecuteW( NULL, L"open", L"explorer.exe", args, NULL, SW_SHOWNORMAL );
-	SetStatus( ui.state == ST_BUSY ? ST_BUSY : ui.state, ui.progress, L"Logs saved to your desktop.", L"Attach the .zip file to a GitHub issue (github.com/supakops/cs-ops/issues) and describe the problem." );
+	SetStatus( ui.state == ST_BUSY ? ST_BUSY : ui.state, ui.progress, L"Logs saved to your desktop.", L"Post the .zip in #bug-reports on our Discord (or a GitHub issue) and describe the problem." );
 }
 
 /* ======================================================================= */
@@ -1178,7 +1179,7 @@ static const wchar_t RULES_TEXT[] =
 	L"Fair play\r\n"
 	L"- No cheats, no scripts, no third-party program that gives an advantage.\r\n"
 	L"- Respect the other players: no insults, no sabotaging your own team.\r\n"
-	L"- This is a beta: if something breaks, click \"Bug report logs\" and send the file.\r\n"
+	L"- This is a beta: if something breaks, click \"Bug report logs\" and post the file in #bug-reports on our Discord.\r\n"
 	L"\r\n"
 	L"Ranked matches (RANKED tab)\r\n"
 	L"- 5 versus 5, MR12 format: the first team to win 13 rounds wins (24 rounds at most).\r\n"
@@ -1200,7 +1201,9 @@ static const wchar_t RULES_TEXT[] =
 	L"\r\n"
 	L"Ranking\r\n"
 	L"- 5 placement matches, then a rank based on your ELO.\r\n"
-	L"- The ranking is stored on your PC and signed: a hand-edited history is ignored.\r\n";
+	L"- The ranking is stored on your PC and signed: a hand-edited history is ignored.\r\n"
+	L"\r\n"
+	L"Community: https://discord.gg/crHBr2Bgfw\r\n";
 
 static HFONT g_fontRules;
 
@@ -1247,7 +1250,7 @@ static LRESULT CALLBACK RulesProc( HWND h, UINT msg, WPARAM wp, LPARAM lp )
 static float g_scale = 1.0f;
 #define S( x ) ( (int)(( x ) * g_scale + 0.5f ))
 
-enum { B_PLAY, B_RULES, B_LOGS, B_FOLDER, B_CHECK, B_COUNT };
+enum { B_PLAY, B_DISCORD, B_RULES, B_LOGS, B_FOLDER, B_CHECK, B_COUNT };
 static RECT g_btn[B_COUNT];
 static int g_hot = -1, g_down = -1;
 static HFONT g_fTitle, g_fSub, g_fBody, g_fBtn, g_fPlay, g_fSmall;
@@ -1267,8 +1270,8 @@ static HFONT g_fTitle, g_fSub, g_fBody, g_fBtn, g_fPlay, g_fSmall;
 static void Layout( void )
 {
 	SetRect( &g_btn[B_PLAY], S( 560 ), S( 150 ), S( 830 ), S( 232 ));
-	for( int i = B_RULES; i < B_COUNT; i++ )
-		SetRect( &g_btn[i], S( 560 ), S( 250 + ( i - B_RULES ) * 46 ), S( 830 ), S( 288 + ( i - B_RULES ) * 46 ));
+	for( int i = B_DISCORD; i < B_COUNT; i++ )
+		SetRect( &g_btn[i], S( 560 ), S( 244 + ( i - B_DISCORD ) * 41 ), S( 830 ), S( 279 + ( i - B_DISCORD ) * 41 ));
 }
 
 static HFONT MakeFont( int px, int weight )
@@ -1343,7 +1346,7 @@ static void Paint( HWND h )
 		notes[0] ? notes : L"Release notes will show up here after the first update.", DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS );
 
 	/* buttons */
-	static const wchar_t *labels[B_COUNT] = { L"PLAY", L"Rules", L"Bug report logs", L"Game folder", L"Check for updates" };
+	static const wchar_t *labels[B_COUNT] = { L"PLAY", L"Join our Discord", L"Rules", L"Bug report logs", L"Game folder", L"Check for updates" };
 	for( int i = 0; i < B_COUNT; i++ )
 	{
 		RECT r = g_btn[i];
@@ -1357,8 +1360,11 @@ static void Paint( HWND h )
 		}
 		else
 		{
-			Fill( dc, r.left, r.top, r.right - r.left, r.bottom - r.top, hot ? C_HOT : C_SURFACE );
-			if( hot ) Fill( dc, r.left, r.top, S( 4 ), r.bottom - r.top, C_ACCENT );
+			if( i == B_DISCORD )
+				Fill( dc, r.left, r.top, r.right - r.left, r.bottom - r.top, hot ? RGB( 120, 132, 245 ) : RGB( 88, 101, 242 ));
+			else
+				Fill( dc, r.left, r.top, r.right - r.left, r.bottom - r.top, hot ? C_HOT : C_SURFACE );
+			if( hot && i != B_DISCORD ) Fill( dc, r.left, r.top, S( 4 ), r.bottom - r.top, C_ACCENT );
 			RECT t = r; t.left += S( 18 );
 			Text( dc, g_fBtn, en ? C_TEXT : C_DIS, t, labels[i], DT_LEFT | DT_VCENTER | DT_SINGLELINE );
 		}
@@ -1444,6 +1450,9 @@ static void Click( int b )
 	case B_FOLDER:
 		CreateDirectoryW( g_game, NULL );
 		ShellExecuteW( NULL, L"open", g_game, NULL, NULL, SW_SHOWNORMAL );
+		break;
+	case B_DISCORD:
+		ShellExecuteW( NULL, L"open", DISCORD_URL, NULL, NULL, SW_SHOWNORMAL );
 		break;
 	case B_CHECK:
 		StartWorker( );

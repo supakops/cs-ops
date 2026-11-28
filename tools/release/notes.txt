@@ -1,4 +1,3 @@
-CS:OPS launcher: installation, automatic updates, bug report logs, rules (English interface).
-RANKED: Matchmaking / Profile / History tabs.
-Party: invite your Steam friends and search for a match together (same team).
-MR12 format.
+Launcher 1.3.0: new "Join our Discord" button (https://discord.gg/crHBr2Bgfw).
+Bug reports: post the logs .zip in #bug-reports on Discord.
+RANKED: Matchmaking / Profile / History tabs, parties with your Steam friends, MR12 format.
