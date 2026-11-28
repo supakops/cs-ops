@@ -12,7 +12,9 @@
 
 Requirements: Windows, Steam running and signed in, Counter-Strike in your Steam library.
 
-The launcher updates itself and the game every time it starts. If something goes wrong, click **Bug report logs**: a `.zip` file is created on your desktop; attach it to a [GitHub issue](https://github.com/supakops/cs-ops/issues) with a short description. The ranked rules are under **Rules** in the launcher.
+The launcher updates itself and the game every time it starts. If something goes wrong, click **Bug report logs**: a `.zip` file is created on your desktop; post it in the Discord `#bug-reports` channel or attach it to a [GitHub issue](https://github.com/supakops/cs-ops/issues) with a short description. The ranked rules are under **Rules** in the launcher.
+
+💬 **Community Discord**: https://discord.gg/crHBr2Bgfw (announcements, patch notes, support, looking for group).
 
 ---
 
