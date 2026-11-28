@@ -667,7 +667,7 @@ The `CSOPS.exe` launcher ("Counter-Strike: ONE POINT SIX") (source: `tools/launc
 
 Publishing a version (`tools/release/make_release.py`, file list in `tools/release/files.txt`, only our files, no Valve file):
 ```
-python3 tools/release/make_release.py --game game --out release --version 0.6.4 --notes tools/release/notes.txt --launcher tools/launcher/CSOPS.exe
+python3 tools/release/make_release.py --game game --out release --version 0.6.5 --notes tools/release/notes.txt --launcher tools/launcher/CSOPS.exe
 ```
 The `release/` folder (manifest.txt, files/, CSOPS.exe, ~60 MB) is what gets published. It lives in this public repository: the launcher reads `https://raw.githubusercontent.com/supakops/cs-ops/main/release/manifest.txt`. Publishing an update = regenerating `release/`, then `git commit` + `git push`. The repository only contains our sources, patches, tools and `release/`; `game/` stays ignored. `launcher.cfg` can still point elsewhere (local folder, another server). The launcher is also offered in the GitHub Releases.
 

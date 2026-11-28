@@ -1,3 +1,3 @@
-Launcher 1.3.0: new "Join our Discord" button (https://discord.gg/crHBr2Bgfw).
-Bug reports: post the logs .zip in #bug-reports on Discord.
+Scoreboard: rows get tighter when the server is busy, and on full servers the two teams are shown side by side, so every player is always visible.
+Launcher 1.3.0: "Join our Discord" button (https://discord.gg/crHBr2Bgfw).
 RANKED: Matchmaking / Profile / History tabs, parties with your Steam friends, MR12 format.

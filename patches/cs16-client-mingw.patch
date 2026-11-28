@@ -407,7 +407,7 @@ index f088a47..1ce8f1b 100644
  	SPR_Set( m_sprite.spr, r, g, b );
  	SPR_DrawAdditive( 0, x, y, &m_sprite.rect );
 diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
-index 598f8ea..fdfcab5 100644
+index 598f8ea..1a1b48d 100644
 --- a/cl_dll/hud/scoreboard.cpp
 +++ b/cl_dll/hud/scoreboard.cpp
 @@ -39,6 +39,19 @@ int g_iUser2;
@@ -430,10 +430,97 @@ index 598f8ea..fdfcab5 100644
  
  // X positions
  
-@@ -283,6 +296,16 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
+@@ -206,8 +219,9 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
+ 	return false;
+ }
+ 
+-// Y positions
+-#define ROW_GAP  15
++// Y positions: 15 px per row, tighter when many players are listed
++static int s_rowGap = 15;
++#define ROW_GAP  s_rowGap
+ 
+ int CHudScoreboard :: Draw( float flTime )
+ {
+@@ -246,22 +260,9 @@ int CHudScoreboard :: Draw( float flTime )
+ 	return DrawScoreboard(flTime);
+ }
+ 
+-int CHudScoreboard :: DrawScoreboard( float fTime )
++// column positions for a table between x0 and x1 (the whole panel, or one half of it)
++static void SB_ComputeColumns( int xstart, int xend )
+ {
+-	GetAllPlayersInfo();
+-	char ServerName[90];
+-
+-//	Packetloss removed on Kelly 'shipping nazi' Bailey's orders
+-//	if ( cl_showpacketloss && cl_showpacketloss->value && ( ScreenWidth >= 400 ) )
+-//	{
+-//		can_show_packetloss = 1;
+-//	}
+-
+-	// just sort the list on the fly
+-	// list is sorted first by frags, then by deaths
+-	float list_slot = 0;
+-
+-	// calculate columns sizes
+ 	g_Columns[COL_PING] = Column( xend - 15, Localize( "#PlayerPing" ) );
+ 	g_Columns[COL_PING].end = min( g_Columns[COL_PING].end, g_Columns[COL_PING].start - DrawUtils::HudStringLen( "9999" ) );
+ 
+@@ -278,10 +279,64 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
+ 	g_Columns[COL_HP].end = min( g_Columns[COL_HP].end, g_Columns[COL_HP].start - DrawUtils::HudStringLen( "999999" ) );
+ 
+ 	g_Columns[COL_ATTRIB] = Column( g_Columns[COL_HP].end - 10 );
+-	g_Columns[COL_ATTRIB].end = g_Columns[COL_ATTRIB].start - DrawUtils::HudStringLen( "#Cstrike_DEFUSE_KIT" );
++	{
++		// widest status text actually shown (it used to measure the raw "#Cstrike_DEFUSE_KIT" key)
++		int aw = DrawUtils::HudStringLen( Localize( "#Cstrike_DEFUSE_KIT" ));
++		aw = max( aw, DrawUtils::HudStringLen( Localize( "#Cstrike_DEAD" )));
++		aw = max( aw, DrawUtils::HudStringLen( Localize( "#Cstrike_BOMB" )));
++		aw = max( aw, DrawUtils::HudStringLen( Localize( "#Cstrike_VIP" )));
++		g_Columns[COL_ATTRIB].end = g_Columns[COL_ATTRIB].start - aw;
++	}
+ 
  	g_Columns[COL_NAME] = Column( xstart + 15, nullptr, false );
  	g_Columns[COL_NAME].end = g_Columns[COL_ATTRIB].end - 10;
- 
++}
++
++int CHudScoreboard :: DrawScoreboard( float fTime )
++{
++	GetAllPlayersInfo();
++	char ServerName[90];
++
++//	Packetloss removed on Kelly 'shipping nazi' Bailey's orders
++//	if ( cl_showpacketloss && cl_showpacketloss->value && ( ScreenWidth >= 400 ) )
++//	{
++//		can_show_packetloss = 1;
++//	}
++
++	// just sort the list on the fly
++	// list is sorted first by frags, then by deaths
++	float list_slot = 0;
++
++	// rows: header (2.8), per team header and spacing (1.6), one per player, spectators gap (4)
++	{
++		int players = 0, teams = 0;
++		bool seen[MAX_TEAMS + 1] = { false };
++		for( int i = 1; i < MAX_PLAYERS; i++ )
++		{
++			if( !g_PlayerInfoList[i].name || !g_PlayerInfoList[i].name[0] )
++				continue;
++			players++;
++			int t = g_PlayerExtraInfo[i].teamnumber;
++			if( t >= 0 && t <= MAX_TEAMS && !seen[t] ) { seen[t] = true; teams++; }
++		}
++		const float slots = 2.8f + teams * 1.6f + players + ( gHUD.m_Teamplay ? 1.0f : 0.0f );
++		const int minGap = max( gHUD.GetCharHeight( ) - 2, 9 );
++		int gap = (int)(( yend - ystart - 5 ) / slots );
++		s_rowGap = gap >= 15 ? 15 : max( gap, minGap );
++	}
++
++	// calculate columns sizes
++	SB_ComputeColumns( xstart, xend );
++
 +	if( gHUD.m_Teamplay && CVAR_GET_FLOAT( "_vgui_menus" ) >= 2.0f )
 +	{
 +		if( gHUD.m_szServerName[0] )
@@ -443,11 +530,10 @@ index 598f8ea..fdfcab5 100644
 +		ServerName[80] = 0;
 +		return DrawScoreboardCustom( ServerName );
 +	}
-+
+ 
  	// print the heading line
  
- 	DrawUtils::DrawRectangle(xstart, ystart, xend - xstart, yend - ystart,
-@@ -544,11 +567,11 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
+@@ -544,11 +599,11 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
  				// draw bomb( if player have the bomb )
  				if( g_PlayerExtraInfo[best_player].dead )
  					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEAD" ), r, g, b );
@@ -461,7 +547,7 @@ index 598f8ea..fdfcab5 100644
  					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEFUSE_KIT" ),  r, g, b );
  			}
  		}
-@@ -823,3 +846,233 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
+@@ -823,3 +878,329 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
  {
  	m_bForceDraw = m_bShowscoresHeld = false; // and disable it
  }
@@ -484,39 +570,113 @@ index 598f8ea..fdfcab5 100644
 +	return g_PlayerInfoList[i].ping <= 5 && value && atoi( value ) > 0;
 +}
 +
++// heights of the Custom scoreboard parts for a given row height (they shrink together)
++static int SB_HeaderHeight( int rowH, int fh )
++{
++	return max( rowH * 3 / 2, fh + 8 );
++}
++
++static int SB_BandHeight( int rowH, int fh )
++{
++	const int digitH = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Height();
++	return max( rowH + 4, digitH + 4 );
++}
++
++static int SB_Gap( int rowH, int fh )
++{
++	return min( fh / 2, rowH / 3 );
++}
++
++static void SB_DrawColumnTitles( int y )
++{
++	const int mr = 184, mg = 194, mb = 206; // #B8C2CE
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_HP].start, y, g_Columns[COL_HP].end, g_Columns[COL_HP].name, mr, mg, mb );
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_MONEY].start, y, g_Columns[COL_MONEY].end, g_Columns[COL_MONEY].name, mr, mg, mb );
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_KILLS].start, y, g_Columns[COL_KILLS].end, g_Columns[COL_KILLS].name, mr, mg, mb );
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_DEATHS].start, y, g_Columns[COL_DEATHS].end, g_Columns[COL_DEATHS].name, mr, mg, mb );
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_PING].start, y, g_Columns[COL_PING].end, g_Columns[COL_PING].name, mr, mg, mb );
++}
++
++// two teams side by side: one band and the longest team
++static int SB_CustomHeight2( int rowH, int fh, int longestTeam, int spectators )
++{
++	const int gap = SB_Gap( rowH, fh );
++	int needed = SB_HeaderHeight( rowH, fh ) + gap + rowH + SB_BandHeight( rowH, fh ) + longestTeam * rowH + gap;
++	if( spectators )
++		needed += rowH + gap;
++	return needed;
++}
++
++static int SB_CustomHeight( int rowH, int fh, int players, int spectators )
++{
++	const int gap = SB_Gap( rowH, fh );
++	int needed = SB_HeaderHeight( rowH, fh ) + gap + rowH  // header, column titles
++		+ SB_BandHeight( rowH, fh ) * 2 + gap              // two team bands and the gap between them
++		+ players * rowH + gap;                            // players and bottom margin
++	if( spectators )
++		needed += rowH + gap;
++	return needed;
++}
++
 +int CHudScoreboard :: DrawScoreboardCustom( const char *serverName )
 +{
 +	int fh = gHUD.GetCharHeight();
 +	if( fh < 12 ) fh = 12;
-+	const int rowH = max( fh + fh / 2, ScreenHeight * 30 / 768 );
-+	const int w = xend - xstart;
 +	const int pad = 15;
++
++	int nT = 0, nCT = 0, nSpec = 0;
++	for( int i = 1; i < MAX_PLAYERS; i++ )
++	{
++		if( !g_PlayerInfoList[i].name || !g_PlayerInfoList[i].name[0] )
++			continue;
++		int t = g_PlayerExtraInfo[i].teamnumber;
++		if( t == TEAM_TERRORIST ) nT++;
++		else if( t == TEAM_CT ) nCT++;
++		else nSpec++;
++	}
++
++	// row height: the comfortable one when it fits, otherwise the rows get
++	// tighter (down to the text height) so that both teams always fit
++	const int available = m_bForceDraw ? yend - ystart : ScreenHeight - 20;
++	const int rowMax = max( fh + fh / 2, ScreenHeight * 30 / 768 );
++	const int rowMin = max( fh - 2, 10 ); // glyphs keep a little room above and below
++	int rowH = rowMax, needed = 0;
++	for( ; ; rowH-- )
++	{
++		needed = SB_CustomHeight( rowH, fh, nT + nCT, nSpec );
++		if( needed <= available || rowH <= rowMin )
++			break;
++	}
++
++	// still too many players (full server on a small screen): the two teams side by side
++	const bool twoCols = needed > available;
++	if( twoCols )
++	{
++		for( rowH = rowMax; ; rowH-- )
++		{
++			needed = SB_CustomHeight2( rowH, fh, max( nT, nCT ), nSpec );
++			if( needed <= available || rowH <= rowMin )
++				break;
++		}
++		if( !m_bForceDraw )
++		{
++			xstart = ScreenWidth / 25;
++			xend = ScreenWidth - xstart;
++		}
++	}
 +
 +	// panel height from the number of players, centered on the screen
 +	if( !m_bForceDraw )
 +	{
-+		int nT = 0, nCT = 0, nSpec = 0;
-+		for( int i = 1; i < MAX_PLAYERS; i++ )
-+		{
-+			if( !g_PlayerInfoList[i].name || !g_PlayerInfoList[i].name[0] )
-+				continue;
-+			int t = g_PlayerExtraInfo[i].teamnumber;
-+			if( t == TEAM_TERRORIST ) nT++;
-+			else if( t == TEAM_CT ) nCT++;
-+			else nSpec++;
-+		}
-+		const int digitH = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Height();
-+		const int bandH = max( rowH + fh / 2, digitH + 8 );
-+		int needed = rowH * 2 + fh / 2 + rowH + bandH * 2 + fh / 2 + ( nT + nCT ) * rowH + fh;
-+		if( nSpec ) needed += rowH + fh / 2;
-+		if( needed > ScreenHeight - 20 ) needed = ScreenHeight - 20;
++		if( needed > available ) needed = available;
 +		ystart = ( ScreenHeight - needed ) / 2;
 +		yend = ystart + needed;
 +	}
 +
 +	// panel + header
++	const int w = xend - xstart;
 +	FillRGBABlend( xstart, ystart, w, yend - ystart, 11, 17, 25, 240 );   // #0B1119
-+	const int hh = rowH * 2;
++	const int hh = SB_HeaderHeight( rowH, fh );
 +	FillRGBABlend( xstart, ystart, w, hh, 21, 31, 42, 250 );              // #151F2A
 +	FillRGBA( xstart, ystart + hh - 2, w, 2, 229, 163, 43, 255 );         // #E5A32B
 +
@@ -536,18 +696,39 @@ index 598f8ea..fdfcab5 100644
 +	DrawUtils::DrawHudStringReverse( xend - pad, ystart + ( hh - fh ) / 2, xstart + w / 2, map, 184, 194, 206 );
 +
 +	// column titles
-+	int y = ystart + hh + fh / 2;
++	int y = ystart + hh + SB_Gap( rowH, fh );
 +	const int mr = 184, mg = 194, mb = 206; // #B8C2CE
-+	DrawUtils::DrawHudStringReverse( g_Columns[COL_HP].start, y, g_Columns[COL_HP].end, g_Columns[COL_HP].name, mr, mg, mb );
-+	DrawUtils::DrawHudStringReverse( g_Columns[COL_MONEY].start, y, g_Columns[COL_MONEY].end, g_Columns[COL_MONEY].name, mr, mg, mb );
-+	DrawUtils::DrawHudStringReverse( g_Columns[COL_KILLS].start, y, g_Columns[COL_KILLS].end, g_Columns[COL_KILLS].name, mr, mg, mb );
-+	DrawUtils::DrawHudStringReverse( g_Columns[COL_DEATHS].start, y, g_Columns[COL_DEATHS].end, g_Columns[COL_DEATHS].name, mr, mg, mb );
-+	DrawUtils::DrawHudStringReverse( g_Columns[COL_PING].start, y, g_Columns[COL_PING].end, g_Columns[COL_PING].name, mr, mg, mb );
-+	y += rowH;
++	if( !twoCols )
++	{
++		SB_ComputeColumns( xstart, xend );
++		SB_DrawColumnTitles( y );
++		y += rowH;
 +
-+	y = DrawTeamCustom( TEAM_CT, y, rowH, fh );
-+	y += fh / 2;
-+	y = DrawTeamCustom( TEAM_TERRORIST, y, rowH, fh );
++		y = DrawTeamCustom( TEAM_CT, y, rowH, fh );
++		y += SB_Gap( rowH, fh );
++		y = DrawTeamCustom( TEAM_TERRORIST, y, rowH, fh );
++	}
++	else
++	{
++		// CT on the left half, T on the right half
++		const int x0 = xstart, x1 = xend, mid = ( xstart + xend ) / 2, gap = 6;
++		int yl, yr;
++
++		xstart = x0; xend = mid - gap / 2;
++		SB_ComputeColumns( xstart, xend );
++		SB_DrawColumnTitles( y );
++		yl = DrawTeamCustom( TEAM_CT, y + rowH, rowH, fh );
++
++		xstart = mid + gap / 2; xend = x1;
++		SB_ComputeColumns( xstart, xend );
++		SB_DrawColumnTitles( y );
++		yr = DrawTeamCustom( TEAM_TERRORIST, y + rowH, rowH, fh );
++
++		FillRGBA( mid - gap / 2, ystart + hh, gap, yend - ystart - hh, 11, 17, 25, 255 );
++		xstart = x0; xend = x1;
++		SB_ComputeColumns( xstart, xend );
++		y = max( yl, yr );
++	}
 +
 +	// spectators on one line
 +	char spec[256] = "";
@@ -610,8 +791,8 @@ index 598f8ea..fdfcab5 100644
 +	int r, g, b;
 +	SB_TeamRGB( team, r, g, b );
 +	const int w = xend - xstart, pad = 15;
++	const int bandH = SB_BandHeight( rowH, fh );
 +	const int digitH = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Height();
-+	const int bandH = max( rowH + fh / 2, digitH + 8 );
 +
 +	if( y + bandH > yend )
 +		return y;
@@ -626,7 +807,8 @@ index 598f8ea..fdfcab5 100644
 +	char name[96];
 +	const char *tname = Localize( team == TEAM_CT ? "#Cstrike_ScoreBoard_CT" : "#Cstrike_ScoreBoard_Ter" );
 +	snprintf( name, sizeof( name ), "%s   %d / %d", tname, alive, n );
-+	DrawUtils::DrawHudString( x + pad, y + ( bandH - fh ) / 2, g_Columns[COL_ATTRIB].end, name, 231, 235, 239 );
++	// the band has nothing in the stat columns but the average ping: the name may use them
++	DrawUtils::DrawHudString( x + pad, y + ( bandH - fh ) / 2, g_Columns[COL_DEATHS].end - 10, name, 231, 235, 239 );
 +	if( n )
 +		DrawUtils::DrawHudNumberString( g_Columns[COL_PING].start, y + ( bandH - fh ) / 2, g_Columns[COL_PING].end, sumping / n, 184, 194, 206 );
 +	y += bandH;

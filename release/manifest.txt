@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.6.4
+version 0.6.5
 base files/
 launcher c300ed5f53af657511db429f8e670b8f6267e443e29468930616cda8278d1706 536444 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -50,11 +50,11 @@ file 565785621508885582b6387754b19a7d37a8f74440e157d2115d88b912a6a189 2806153 cs
 file 621e5d537b7c52620b4ff353131b7c261825fe0601a0713ea6614e324c45ff9e 608 cstrike/addons/yapb/data/train/de_aztec.prc
 file a0dcdc360459131c25c987d5845ae401fda204bd13665ce0101f7f222ac185db 35075 cstrike/addons/yapb/data/train/de_aztec.vis
 file baeef4995f5ceaee8a9c815c2fdafe7616ba322681725646de5105dc0b27cd0d 5481970 cstrike/addons/yapb/data/train/de_dust2.pmx
-file e841dfa2840fc30186ce0c5361ca50f511861777fa86771f104a95c5103ac767 22821 cstrike/addons/yapb/data/train/de_dust2.prc
+file 58fa079b444372e87f6f24d2a337a753eafe89902829f56e0b41f1a709efb162 25556 cstrike/addons/yapb/data/train/de_dust2.prc
 file 544d3cf545b64d87ef21fa54f95ac9ad69b99a3bcbf8981bccf9f5b78f69533e 39283 cstrike/addons/yapb/data/train/de_dust2.vis
 file 9b74359504d9668676db2a29d8d58a398ebabf94d0805dfb58f63c347aba88b6 3492585 cstrike/addons/yapb/data/train/de_train.pmx
 file dd2aa3fdb6840be8d36b7e01b93e8781d6322cf5a024fdcc4c2268a07d8d1f65 56880 cstrike/addons/yapb/data/train/de_train.vis
-file 3c567c4d2dca735460247d70a42f62743d42193aae1f37163b1d9bce19f18f57 1491230 cstrike/cl_dlls/client.dll
+file 1c882d49aa08fadd22b8e89bb7d7878f210384fc757c7858f97bce76253b81a1 1493911 cstrike/cl_dlls/client.dll
 file 3cd5166a433fd4de7e7cfd36f5034156b39a234bdc19932fd744870d39d15773 1648014 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
@@ -74,6 +74,6 @@ file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 va
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
 file ed826c13150a38084fe7212b50fb0863a2def56ff05fabd66eb88f4bcf6d3fce 3974787 xash.dll
 file c75b309bfce36a8d379ca8324b8c41f9ea6a85d4cad32f37c5e50caa27270216 196946 xash3d.exe
-note Launcher 1.3.0: new "Join our Discord" button (https://discord.gg/crHBr2Bgfw).
-note Bug reports: post the logs .zip in #bug-reports on Discord.
+note Scoreboard: rows get tighter when the server is busy, and on full servers the two teams are shown side by side, so every player is always visible.
+note Launcher 1.3.0: "Join our Discord" button (https://discord.gg/crHBr2Bgfw).
 note RANKED: Matchmaking / Profile / History tabs, parties with your Steam friends, MR12 format.
