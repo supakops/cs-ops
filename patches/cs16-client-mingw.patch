@@ -1,0 +1,2202 @@
+diff --git a/cl_dll/CMakeLists.txt b/cl_dll/CMakeLists.txt
+index b0af818..53c459f 100644
+--- a/cl_dll/CMakeLists.txt
++++ b/cl_dll/CMakeLists.txt
+@@ -68,7 +68,13 @@ add_definitions(-DCLIENT_WEAPONS -DCLIENT_DLL -DSTDINT_H=<cstdint>)
+ 
+ if(NOT MSVC)
+ 	add_definitions(-DLINUX -D_LINUX)
+-	add_definitions(-Dstricmp=strcasecmp -D_strnicmp=strncasecmp -Dstrnicmp=strncasecmp -fms-extensions)
++	if(MINGW)
++		# MinGW has _strnicmp natively and its strncasecmp is an inline wrapper around _strnicmp:
++		# redefining _strnicmp as strncasecmp turns it into infinite recursion (client hangs in Q_buildnum)
++		add_definitions(-fms-extensions) # stricmp/strnicmp/_strnicmp are native in MinGW
++	else()
++		add_definitions(-Dstricmp=strcasecmp -D_strnicmp=strncasecmp -Dstrnicmp=strncasecmp -fms-extensions)
++	endif()
+ else()
+ 	add_definitions(-D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_DEPRECATE)
+ endif()
+diff --git a/cl_dll/ammo.cpp b/cl_dll/ammo.cpp
+index 0dd4503..cbe15bf 100644
+--- a/cl_dll/ammo.cpp
++++ b/cl_dll/ammo.cpp
+@@ -307,6 +307,7 @@ int CHudAmmo::Init(void)
+ 	xhair_size = CVAR_CREATE( "xhair_size", "4", FCVAR_ARCHIVE );
+ 	xhair_thick = CVAR_CREATE( "xhair_thick", "0", FCVAR_ARCHIVE );
+ 	xhair_pad = CVAR_CREATE( "xhair_pad", "0", FCVAR_ARCHIVE );
++	xhair_pad_color = CVAR_CREATE( "xhair_pad_color", "0 0 0 -1", FCVAR_ARCHIVE );
+ 	xhair_dot = CVAR_CREATE( "xhair_dot", "0", FCVAR_ARCHIVE );
+ 	xhair_t = CVAR_CREATE( "xhair_t", "0", FCVAR_ARCHIVE );
+ 	xhair_dynamic_scale = CVAR_CREATE( "xhair_dynamic_scale", "0", FCVAR_ARCHIVE );
+@@ -316,6 +317,10 @@ int CHudAmmo::Init(void)
+ 	xhair_color = CVAR_CREATE( "xhair_color", "0 255 0 255", FCVAR_ARCHIVE );
+ 	xhair_additive = CVAR_CREATE( "xhair_additive", "0", FCVAR_ARCHIVE );
+ 
++	// share codes and profiles (xhair_share.cpp)
++	void XHair_InitCommands( void );
++	XHair_InitCommands();
++
+ 	return 1;
+ }
+ 
+@@ -1103,7 +1108,22 @@ int CHudAmmo::Draw(float flTime)
+ 	DrawUtils::ScaleColors(r, g, b, a );
+ 
+ 	// Does this weapon have a clip?
+-	y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight/2;
++	y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight/2 - gHUD.SafeMargin();
++
++	if (m_pWeapon->iAmmoType > 0)
++	{
++		int pad = gHUD.m_iFontHeight / 4;
++		int left = ScreenWidth - ( m_pWeapon->iClip >= 0 ? 8 : 4 ) * AmmoWidth - m_pWeapon->rcAmmo.Width() - gHUD.SafeMargin() - pad;
++		int panelH = gHUD.m_iFontHeight + pad * 2;
++		int panelY = y - pad;
++		if( pw->iAmmo2Type > 0 && gWR.CountAmmo( pw->iAmmo2Type ) > 0 )
++		{
++			int extra = gHUD.m_iFontHeight + gHUD.m_iFontHeight / 4;
++			panelY -= extra;
++			panelH += extra;
++		}
++		gHUD.DrawHudPanel( left, panelY, ScreenWidth - gHUD.SafeMargin() - left + pad, panelH );
++	}
+ 
+ 	// Does weapon have any ammo at all?
+ 	if (m_pWeapon->iAmmoType > 0)
+@@ -1114,7 +1134,7 @@ int CHudAmmo::Draw(float flTime)
+ 		{
+ 			// room for the number and the '|' and the current ammo
+ 			
+-			x = ScreenWidth - (8 * AmmoWidth) - iIconWidth;
++			x = ScreenWidth - (8 * AmmoWidth) - iIconWidth - gHUD.SafeMargin();
+ 			x = DrawUtils::DrawHudNumber(x, y, iFlags | DHN_3DIGITS, pw->iClip, r, g, b);
+ 
+ 			int iBarWidth =  AmmoWidth/10;
+@@ -1137,7 +1157,7 @@ int CHudAmmo::Draw(float flTime)
+ 		else
+ 		{
+ 			// SPR_Draw a bullets only line
+-			x = ScreenWidth - 4 * AmmoWidth - iIconWidth;
++			x = ScreenWidth - 4 * AmmoWidth - iIconWidth - gHUD.SafeMargin();
+ 			x = DrawUtils::DrawHudNumber(x, y, iFlags | DHN_3DIGITS, gWR.CountAmmo(pw->iAmmoType), r, g, b);
+ 		}
+ 
+@@ -1156,7 +1176,7 @@ int CHudAmmo::Draw(float flTime)
+ 		if ((pw->iAmmo2Type != 0) && (gWR.CountAmmo(pw->iAmmo2Type) > 0))
+ 		{
+ 			y -= gHUD.m_iFontHeight + gHUD.m_iFontHeight/4;
+-			x = ScreenWidth - 4 * AmmoWidth - iIconWidth;
++			x = ScreenWidth - 4 * AmmoWidth - iIconWidth - gHUD.SafeMargin();
+ 			x = DrawUtils::DrawHudNumber(x, y, iFlags|DHN_3DIGITS, gWR.CountAmmo(pw->iAmmo2Type), r, g, b);
+ 
+ 			// Draw the ammo Icon
+@@ -1497,7 +1517,7 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
+ 	float y0 = (float)_y0;
+ 	float x1 = (float)_x1;
+ 	float y1 = (float)_y1;
+-	int alpha = 255;
++	int pr = 0, pg = 0, pb = 0, alpha = 255;
+ 
+ 	// float out_top_left[2] = { x0 - pad, y0 - pad };
+ 	// float out_top_right[2] = { x1 + pad, y0 - pad };
+@@ -1508,11 +1528,23 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
+ 	// float in_bottom_right[2] = { x1, y1 };
+ 	// float in_bottom_left[2] = { x0, y1 };
+ 
+-	if ( sscanf( xhair_color->string, "%*d %*d %*d %d", &alpha ) == 1 )
++	// outline color: xhair_pad_color "r g b a" (black by default)
++	// (a = -1: same alpha as the crosshair)
++	if ( sscanf( xhair_pad_color->string, "%d %d %d %d", &pr, &pg, &pb, &alpha ) != 4 )
++	{
++		pr = pg = pb = 0;
++		alpha = -1;
++	}
++	if ( alpha < 0 )
+ 	{
+-		alpha = bound( 0, alpha, 255 );
++		alpha = 255;
++		sscanf( xhair_color->string, "%*d %*d %*d %d", &alpha );
+ 	}
+-	gEngfuncs.pTriAPI->Color4f( 0, 0, 0, alpha / 255.0f );
++	pr = bound( 0, pr, 255 );
++	pg = bound( 0, pg, 255 );
++	pb = bound( 0, pb, 255 );
++	alpha = bound( 0, alpha, 255 );
++	gEngfuncs.pTriAPI->Color4f( pr / 255.0f, pg / 255.0f, pb / 255.0f, alpha / 255.0f );
+ 	// gEngfuncs.pTriAPI->Brightness( 1.0f );
+ 
+ 	DrawUtils::Draw2DQuad( x0 - pad, y0 - pad, x1 + pad, y0 ); // top part
+diff --git a/cl_dll/ammo_secondary.cpp b/cl_dll/ammo_secondary.cpp
+index b1b6d1d..38f924b 100644
+--- a/cl_dll/ammo_secondary.cpp
++++ b/cl_dll/ammo_secondary.cpp
+@@ -66,8 +66,8 @@ int CHudAmmoSecondary :: Draw(float flTime)
+ 
+ 	AmmoWidth = gHUD.GetSpriteRect(gHUD.m_HUD_number_0).Width();
+ 
+-	y = ScreenHeight - (gHUD.m_iFontHeight*4);  // this is one font height higher than the weapon ammo values
+-	x = ScreenWidth - AmmoWidth;
++	y = ScreenHeight - (gHUD.m_iFontHeight*4) - gHUD.SafeMargin();  // this is one font height higher than the weapon ammo values
++	x = ScreenWidth - AmmoWidth - gHUD.SafeMargin();
+ 
+ 	if ( m_HUD_ammoicon )
+ 	{
+diff --git a/cl_dll/battery.cpp b/cl_dll/battery.cpp
+index 71f79ee..47f4499 100644
+--- a/cl_dll/battery.cpp
++++ b/cl_dll/battery.cpp
+@@ -110,8 +110,14 @@ int CHudBattery::Draw( float flTime )
+ 
+ 	DrawUtils::ScaleColors( r, g, b, a );
+ 	
+-	y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2;
+-	x = ScreenWidth / 5;
++	y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2 - gHUD.SafeMargin();
++	x = ScreenWidth / 5 + gHUD.SafeMargin();
++
++	{
++		int pad = gHUD.m_iFontHeight / 4;
++		int dw = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Width();
++		gHUD.DrawHudPanel( x - pad, y - pad, m_hEmpty[m_enArmorType].rect.Width() + 3 * dw + pad * 2, gHUD.m_iFontHeight + pad * 2 );
++	}
+ 
+ 	// make sure we have the right sprite handles
+ 	SPR_Set( m_hFull[m_enArmorType].spr, r, g, b );
+diff --git a/cl_dll/cdll_int.cpp b/cl_dll/cdll_int.cpp
+index 4f5a9e8..77a49ee 100644
+--- a/cl_dll/cdll_int.cpp
++++ b/cl_dll/cdll_int.cpp
+@@ -271,10 +271,14 @@ the hud variables.
+ ==========================
+ */
+ 
++void Perf_Init( void );
++void Perf_Draw( void );
++
+ void DLLEXPORT HUD_Init( void )
+ {
+ 	LoadMenuInterface();
+ 	InitInput();
++	Perf_Init();
+ 	gHUD.Init();
+ 	
+ 	// Initialize menu if it's loaded
+@@ -298,6 +302,7 @@ redraw the HUD.
+ int DLLEXPORT HUD_Redraw( float time, int intermission )
+ {
+ 	gHUD.Redraw( time, intermission );
++	Perf_Draw();
+ 
+ 	return 1;
+ }
+diff --git a/cl_dll/health.cpp b/cl_dll/health.cpp
+index 117e099..fb87913 100644
+--- a/cl_dll/health.cpp
++++ b/cl_dll/health.cpp
+@@ -273,8 +273,13 @@ void CHudHealth::DrawHealthBar( float flTime )
+ 		HealthWidth = gHUD.GetSpriteRect(gHUD.m_HUD_number_0).Width();
+ 		int CrossWidth = gHUD.GetSpriteRect(m_HUD_cross).Width();
+ 
+-		y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2;
+-		x = CrossWidth /2;
++		y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2 - gHUD.SafeMargin();
++		x = CrossWidth /2 + gHUD.SafeMargin();
++
++		{
++			int pad = gHUD.m_iFontHeight / 4;
++			gHUD.DrawHudPanel( x - pad, y - pad, CrossWidth + HealthWidth / 2 + 3 * HealthWidth - CrossWidth / 2 + pad * 2, gHUD.m_iFontHeight + pad * 2 );
++		}
+ 
+ 		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
+ 		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
+diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
+index 9ae956c..f3f595c 100644
+--- a/cl_dll/hud.cpp
++++ b/cl_dll/hud.cpp
+@@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
+ // This is called every time the DLL is loaded
+ void CHud :: Init( void )
+ {
++	Ranked_Init(); // cstest: record an abandoned ranked match, if any
++	Ranked_RegisterCommands();
++
+ 	SetGameType(); // call it first, so we will know gamedir at very early stage
+ 
+ 	HOOK_COMMAND_FUNC( "special", __CmdFunc_InputCommandSpecial, );
+@@ -354,6 +357,11 @@ void CHud :: Init( void )
+ 
+ 	// The cvar was taken from the OpenAG client
+ 	m_pCvarColor = CVAR_CREATE( "hud_color", "255 160 0", FCVAR_ARCHIVE );
++	m_pCvarSafe = CVAR_CREATE( "hud_safezone", "0", FCVAR_ARCHIVE );
++	m_pCvarStyle = CVAR_CREATE( "hud_style", "0", FCVAR_ARCHIVE );
++	m_pCvarPanel = CVAR_CREATE( "hud_panel", "45", FCVAR_ARCHIVE );
++	m_pCvarSaturation = CVAR_CREATE( "hud_saturation", "100", FCVAR_ARCHIVE );
++	m_pCvarAlpha = CVAR_CREATE( "hud_alpha", "1", FCVAR_ARCHIVE ); // global HUD opacity, applied in DrawUtils::ScaleColors
+ 
+ 	if ( gEngfuncs.pfnGetCvarFloat( "developer" ) > 0.0f )
+ 	{
+diff --git a/cl_dll/hud.h b/cl_dll/hud.h
+index 0047462..aee2c20 100644
+--- a/cl_dll/hud.h
++++ b/cl_dll/hud.h
+@@ -248,6 +248,7 @@ private:
+ 	cvar_t *xhair_size;
+ 	cvar_t *xhair_thick;
+ 	cvar_t *xhair_pad;
++	cvar_t *xhair_pad_color;
+ 	cvar_t *xhair_dot;
+ 	cvar_t *xhair_t;
+ 	cvar_t *xhair_dynamic_scale;
+@@ -369,6 +370,8 @@ public:
+ 
+ 	int DrawScoreboard( float flTime );
+ 	int DrawTeams( float listslot );
++	int DrawScoreboardCustom( const char *serverName ); // Custom style (_vgui_menus 2)
++	int DrawTeamCustom( int team, int y, int rowH, int fh );
+ 	int DrawPlayers( float listslot, int nameoffset = 0, const char *team = NULL ); // returns the ypos where it finishes drawing
+ 
+ 	void DeathMsg( int killer, int victim );
+@@ -438,6 +441,11 @@ protected:
+ 	cvar_t *hud_centerid;
+ };
+ 
++// cstest: ranked match results (ranked.cpp)
++void Ranked_Init( void );
++void Ranked_RegisterCommands( void );
++void Ranked_Frame( float flTime, int intermission );
++
+ struct extra_player_info_t 
+ {
+ 	short frags;
+@@ -803,6 +811,8 @@ public:
+ 	int Init( void );
+ 	int VidInit( void );
+ 	int Draw(float fTime);
++	void DrawAliveSide( int count, bool leftSide, int edge, int y, int r, int g, int b );
++	void DrawAliveCounts( int leftEdge, int rightEdge, int y );
+ 	// set up the timer.
+ 	// [short]
+ 	CHudMsgFunc(RoundTime);
+@@ -811,6 +821,7 @@ public:
+ 	CHudMsgFunc(ShowTimer);
+ 
+ 	int m_right;
++	bool m_bBombPlanted = false; // the C4 is planted: the timer is replaced by a blinking bomb
+ private:
+ 	int m_HUD_timer;
+ 	int m_iTime;
+@@ -1059,9 +1070,20 @@ public:
+ 	cvar_t *cl_viewbob;
+ 
+ 	cvar_t* m_pCvarColor;
++	cvar_t* m_pCvarSafe; // hud_safezone: margin (percent of screen height, 0 - 15) kept between the HUD and the screen edges
++	int SafeMargin() const { return m_pCvarSafe ? (int)( m_scrinfo.iHeight * ( m_pCvarSafe->value < 0.0f ? 0.0f : ( m_pCvarSafe->value > 15.0f ? 15.0f : m_pCvarSafe->value )) / 100.0f ) : 0; }
++	cvar_t* m_pCvarAlpha; // hud_alpha: global HUD opacity (0.2 - 1)
+ 	unsigned long m_iDefaultHUDColor;
+ 	void UpdateDefaultHUDColor();
+ 
++	// hud_style: 0 = Classic (untouched CS 1.6), 1 = Modern (translucent panels, light digits),
++	// 2 = Custom (same panels, color/opacity chosen with hud_color, hud_panel)
++	cvar_t* m_pCvarStyle;
++	cvar_t* m_pCvarSaturation; // hud_saturation: color saturation in percent (Custom)
++	cvar_t* m_pCvarPanel;  // hud_panel: panel opacity in percent, 0 - 100 (Custom)
++	int HudStyle() const { return m_pCvarStyle ? (int)m_pCvarStyle->value : 0; }
++	void DrawHudPanel( int x, int y, int w, int h ) const; // does nothing in Classic style
++
+ 	HSPRITE m_hGasPuff;
+ 
+ 	int m_iFontHeight, m_iFontWidth;
+diff --git a/cl_dll/hud/money.cpp b/cl_dll/hud/money.cpp
+index c4acdf3..70bc320 100644
+--- a/cl_dll/hud/money.cpp
++++ b/cl_dll/hud/money.cpp
+@@ -84,8 +84,8 @@ int CHudMoney::Draw(float flTime)
+ 
+ 	int iDollarWidth = m_hDollar.rect.Width();
+ 
+-	int x = ScreenWidth - iDollarWidth * 7;
+-	int y = MONEY_YPOS;
++	int x = ScreenWidth - iDollarWidth * 7 - gHUD.SafeMargin();
++	int y = MONEY_YPOS - gHUD.SafeMargin();
+ 
+ 	if( m_iBlinkAmt )
+ 	{
+@@ -155,6 +155,11 @@ int CHudMoney::Draw(float flTime)
+ 		iDigits++;
+ 	x -= ( iDigits - 5 ) * gHUD.m_iFontWidth;
+ 
++	{
++		int pad = gHUD.m_iFontHeight / 4;
++		gHUD.DrawHudPanel( x - pad, y - pad, ScreenWidth - gHUD.SafeMargin() - x + pad * 2, gHUD.m_iFontHeight + pad * 2 );
++	}
++
+ 	SPR_Set(m_hDollar.spr, r, g, b);
+ 	SPR_DrawAdditive(0, x, y, &m_hDollar.rect);
+ 
+diff --git a/cl_dll/hud/radar.cpp b/cl_dll/hud/radar.cpp
+index cb15a19..b7a1465 100644
+--- a/cl_dll/hud/radar.cpp
++++ b/cl_dll/hud/radar.cpp
+@@ -91,6 +91,8 @@ int CHudRadar::Init()
+ 	m_iFlags = HUD_DRAW;
+ 
+ 	cl_radartype = CVAR_CREATE( "cl_radartype", "0", FCVAR_ARCHIVE );
++	hud_radar_zoom = CVAR_CREATE( "hud_radar_zoom", "1", FCVAR_ARCHIVE );
++	hud_radar_rotate = CVAR_CREATE( "hud_radar_rotate", "1", FCVAR_ARCHIVE );
+ 
+ 	bTexturesInitialized = bUseRenderAPI = false;
+ 
+@@ -380,6 +382,14 @@ int CHudRadar::Draw(float flTime)
+ 		}
+ 	}
+ 
++	// north-up radar: the view cone of the sprite always points up, so show the real view direction
++	if( hud_radar_rotate->value == 0.0f )
++	{
++		const float a = DEG2RAD( 90.0f - gHUD.m_vecAngles.y );
++		for( int k = 2; k <= 10; k += 2 )
++			DrawRadarDot( (int)( sin( a ) * k ), (int)( -cos( a ) * k ), 255, 255, 255, 255 );
++	}
++
+ 	DrawPlayerLocation( ( m_hRadarOpaque.rect.Height() ) + 10 );
+ 
+ 	return 0;
+@@ -488,7 +498,11 @@ void CHudRadar::DrawFlippedT( int x, int y, int r, int g, int b, int a )
+ Vector CHudRadar::WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectOrigin, const Vector vAngles  )
+ {
+ 	Vector2D diff = vObjectOrigin.Make2D() - vPlayerOrigin.Make2D();
+-	const float RADAR_SCALE = 32.0f;
++	// hud_radar_zoom: 2 shows twice closer, 0.5 twice farther
++	const float zoom = bound( 0.5f, hud_radar_zoom ? hud_radar_zoom->value : 1.0f, 2.0f );
++	const float RADAR_SCALE = 32.0f / zoom;
++	// hud_radar_rotate 0: the radar does not turn, north stays up
++	const float yaw = ( hud_radar_rotate && hud_radar_rotate->value == 0.0f ) ? 90.0f : vAngles.y;
+ 
+ 	// Supply epsilon values to avoid divide-by-zero
+ 	if( diff.x == 0 )
+@@ -496,7 +510,7 @@ Vector CHudRadar::WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectO
+ 	if( diff.y == 0 )
+ 		diff.y = 0.00001f;
+ 
+-	float flOffset = DEG2RAD( vAngles.y - RAD2DEG( atan2( diff.y, diff.x ) ) );
++	float flOffset = DEG2RAD( yaw - RAD2DEG( atan2( diff.y, diff.x ) ) );
+ 
+ 	// this magic 32.0f just scales position on radar
+ 	float iRadius = min( diff.Length() / RADAR_SCALE, iMaxRadius );
+@@ -530,7 +544,7 @@ int CHudRadar::MsgFunc_BombDrop(const char *pszName, int iSize, void *pbuf)
+ 	if( Flag ) // bomb planted
+ 	{
+ 		gHUD.m_SpectatorGui.m_bBombPlanted = 0;
+-		gHUD.m_Timer.m_iFlags = 0;
++		gHUD.m_Timer.m_bBombPlanted = true; // the timer keeps drawing (blinking C4 + players alive)
+ 	}
+ 	return 1;
+ }
+diff --git a/cl_dll/hud/scenario.cpp b/cl_dll/hud/scenario.cpp
+index f088a47..1ce8f1b 100644
+--- a/cl_dll/hud/scenario.cpp
++++ b/cl_dll/hud/scenario.cpp
+@@ -80,7 +80,7 @@ int CHudScenario::Draw(float flTime)
+ 	DrawUtils::ScaleColors( r, g, b, m_iAlpha );
+ 
+ 	x = gHUD.m_Timer.m_right + gHUD.m_iFontWidth * 1.5;
+-	y = ScreenHeight - 1.5 * gHUD.m_iFontHeight - ( m_sprite.rect.Height() - gHUD.m_iFontHeight ) / 2 ;
++	y = ScreenHeight - 1.5 * gHUD.m_iFontHeight - ( m_sprite.rect.Height() - gHUD.m_iFontHeight ) / 2 - gHUD.SafeMargin();
+ 
+ 	SPR_Set( m_sprite.spr, r, g, b );
+ 	SPR_DrawAdditive( 0, x, y, &m_sprite.rect );
+diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
+index 598f8ea..fdfcab5 100644
+--- a/cl_dll/hud/scoreboard.cpp
++++ b/cl_dll/hud/scoreboard.cpp
+@@ -39,6 +39,19 @@ int g_iUser2;
+ int g_iUser3;
+ int g_iTeamNumber;
+ 
++// the bomb carrier is only shown to the Terrorists (and spectators), the defuse kits only to the CTs (and spectators):
++// the enemy must not learn it from the table
++static int SB_LocalTeam()
++{
++	for( int i = 1; i < MAX_PLAYERS; i++ )
++		if( g_PlayerInfoList[i].thisplayer )
++			return g_PlayerExtraInfo[i].teamnumber;
++	return g_iTeamNumber;
++}
++static bool SB_CanSeeBomb() { int t = SB_LocalTeam(); return t != TEAM_CT; }
++static bool SB_CanSeeKit() { int t = SB_LocalTeam(); return t != TEAM_TERRORIST; }
++
++
+ 
+ // X positions
+ 
+@@ -283,6 +296,16 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
+ 	g_Columns[COL_NAME] = Column( xstart + 15, nullptr, false );
+ 	g_Columns[COL_NAME].end = g_Columns[COL_ATTRIB].end - 10;
+ 
++	if( gHUD.m_Teamplay && CVAR_GET_FLOAT( "_vgui_menus" ) >= 2.0f )
++	{
++		if( gHUD.m_szServerName[0] )
++			strncpy( ServerName, gHUD.m_szServerName, 80 );
++		else
++			strncpy( ServerName, "COUNTER-STRIKE", 80 );
++		ServerName[80] = 0;
++		return DrawScoreboardCustom( ServerName );
++	}
++
+ 	// print the heading line
+ 
+ 	DrawUtils::DrawRectangle(xstart, ystart, xend - xstart, yend - ystart,
+@@ -544,11 +567,11 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
+ 				// draw bomb( if player have the bomb )
+ 				if( g_PlayerExtraInfo[best_player].dead )
+ 					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEAD" ), r, g, b );
+-				else if( g_PlayerExtraInfo[best_player].has_c4 )
++				else if( g_PlayerExtraInfo[best_player].has_c4 && SB_CanSeeBomb() )
+ 					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_BOMB" ), r, g, b );
+ 				else if( g_PlayerExtraInfo[best_player].vip )
+ 					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_VIP" ),  r, g, b );
+-				else if (g_PlayerExtraInfo[best_player].has_defuse_kit )
++				else if (g_PlayerExtraInfo[best_player].has_defuse_kit && SB_CanSeeKit() )
+ 					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEFUSE_KIT" ),  r, g, b );
+ 			}
+ 		}
+@@ -823,3 +846,233 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
+ {
+ 	m_bForceDraw = m_bShowscoresHeld = false; // and disable it
+ }
++
++// ---------------------------------------------------------------------------------------------
++// Custom scoreboard (_vgui_menus 2): flat dark panel, gold header line, CT block then T block,
++// each with a colored band (round score in big digits, team name, players), sorted player rows,
++// dead players dimmed, own row highlighted, spectators on one line at the bottom.
++// ---------------------------------------------------------------------------------------------
++static void SB_TeamRGB( int team, int &r, int &g, int &b )
++{
++	if( team == TEAM_TERRORIST ) { r = 165; g = 74; b = 67; }  // #A54A43
++	else if( team == TEAM_CT ) { r = 71; g = 127; b = 175; }   // #477FAF
++	else { r = 184; g = 194; b = 206; }
++}
++
++static bool SB_IsBot( int i )
++{
++	const char *value = gEngfuncs.PlayerInfo_ValueForKey( i, "*bot" );
++	return g_PlayerInfoList[i].ping <= 5 && value && atoi( value ) > 0;
++}
++
++int CHudScoreboard :: DrawScoreboardCustom( const char *serverName )
++{
++	int fh = gHUD.GetCharHeight();
++	if( fh < 12 ) fh = 12;
++	const int rowH = max( fh + fh / 2, ScreenHeight * 30 / 768 );
++	const int w = xend - xstart;
++	const int pad = 15;
++
++	// panel height from the number of players, centered on the screen
++	if( !m_bForceDraw )
++	{
++		int nT = 0, nCT = 0, nSpec = 0;
++		for( int i = 1; i < MAX_PLAYERS; i++ )
++		{
++			if( !g_PlayerInfoList[i].name || !g_PlayerInfoList[i].name[0] )
++				continue;
++			int t = g_PlayerExtraInfo[i].teamnumber;
++			if( t == TEAM_TERRORIST ) nT++;
++			else if( t == TEAM_CT ) nCT++;
++			else nSpec++;
++		}
++		const int digitH = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Height();
++		const int bandH = max( rowH + fh / 2, digitH + 8 );
++		int needed = rowH * 2 + fh / 2 + rowH + bandH * 2 + fh / 2 + ( nT + nCT ) * rowH + fh;
++		if( nSpec ) needed += rowH + fh / 2;
++		if( needed > ScreenHeight - 20 ) needed = ScreenHeight - 20;
++		ystart = ( ScreenHeight - needed ) / 2;
++		yend = ystart + needed;
++	}
++
++	// panel + header
++	FillRGBABlend( xstart, ystart, w, yend - ystart, 11, 17, 25, 240 );   // #0B1119
++	const int hh = rowH * 2;
++	FillRGBABlend( xstart, ystart, w, hh, 21, 31, 42, 250 );              // #151F2A
++	FillRGBA( xstart, ystart + hh - 2, w, 2, 229, 163, 43, 255 );         // #E5A32B
++
++	DrawUtils::DrawHudString( xstart + pad, ystart + ( hh - fh ) / 2, xstart + w / 2, serverName, 231, 235, 239 );
++
++	char map[64] = "";
++	const char *lvl = gEngfuncs.pfnGetLevelName();
++	if( lvl && lvl[0] )
++	{
++		const char *base = strrchr( lvl, '/' );
++		base = base ? base + 1 : lvl;
++		strncpy( map, base, sizeof( map ) - 1 );
++		map[sizeof( map ) - 1] = 0;
++		char *dot = strrchr( map, '.' );
++		if( dot ) *dot = 0;
++	}
++	DrawUtils::DrawHudStringReverse( xend - pad, ystart + ( hh - fh ) / 2, xstart + w / 2, map, 184, 194, 206 );
++
++	// column titles
++	int y = ystart + hh + fh / 2;
++	const int mr = 184, mg = 194, mb = 206; // #B8C2CE
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_HP].start, y, g_Columns[COL_HP].end, g_Columns[COL_HP].name, mr, mg, mb );
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_MONEY].start, y, g_Columns[COL_MONEY].end, g_Columns[COL_MONEY].name, mr, mg, mb );
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_KILLS].start, y, g_Columns[COL_KILLS].end, g_Columns[COL_KILLS].name, mr, mg, mb );
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_DEATHS].start, y, g_Columns[COL_DEATHS].end, g_Columns[COL_DEATHS].name, mr, mg, mb );
++	DrawUtils::DrawHudStringReverse( g_Columns[COL_PING].start, y, g_Columns[COL_PING].end, g_Columns[COL_PING].name, mr, mg, mb );
++	y += rowH;
++
++	y = DrawTeamCustom( TEAM_CT, y, rowH, fh );
++	y += fh / 2;
++	y = DrawTeamCustom( TEAM_TERRORIST, y, rowH, fh );
++
++	// spectators on one line
++	char spec[256] = "";
++	int nspec = 0;
++	for( int i = 1; i < MAX_PLAYERS; i++ )
++	{
++		if( !g_PlayerInfoList[i].name || !g_PlayerInfoList[i].name[0] )
++			continue;
++		int t = g_PlayerExtraInfo[i].teamnumber;
++		if( t == TEAM_TERRORIST || t == TEAM_CT )
++			continue;
++		size_t len = strlen( spec );
++		snprintf( spec + len, sizeof( spec ) - len, "%s%s", nspec ? ", " : "", g_PlayerInfoList[i].name );
++		nspec++;
++	}
++	if( nspec && y + rowH < yend )
++	{
++		char line[300];
++		snprintf( line, sizeof( line ), "%s : %s", Localize( "#Spectators" ), spec );
++		DrawUtils::DrawHudString( xstart + pad, yend - rowH, xend - pad, line, mr, mg, mb );
++	}
++
++	return 1;
++}
++
++int CHudScoreboard :: DrawTeamCustom( int team, int y, int rowH, int fh )
++{
++	int list[MAX_PLAYERS];
++	int n = 0, sumping = 0, frags = 0, alive = 0;
++
++	for( int i = 1; i < MAX_PLAYERS; i++ )
++	{
++		if( !g_PlayerInfoList[i].name || !g_PlayerInfoList[i].name[0] || g_PlayerExtraInfo[i].teamnumber != team )
++			continue;
++		list[n++] = i;
++		sumping += g_PlayerInfoList[i].ping;
++		frags += g_PlayerExtraInfo[i].frags;
++		if( !g_PlayerExtraInfo[i].dead ) alive++;
++	}
++
++	// sort: kills desc, deaths asc
++	for( int a = 1; a < n; a++ )
++	{
++		int v = list[a], b = a - 1;
++		while( b >= 0 && ( g_PlayerExtraInfo[list[b]].frags < g_PlayerExtraInfo[v].frags ||
++			( g_PlayerExtraInfo[list[b]].frags == g_PlayerExtraInfo[v].frags && g_PlayerExtraInfo[list[b]].deaths > g_PlayerExtraInfo[v].deaths ) ) )
++		{
++			list[b + 1] = list[b];
++			b--;
++		}
++		list[b + 1] = v;
++	}
++
++	// round score sent by the server (TeamScore), otherwise the sum of the kills
++	int score = frags;
++	for( int j = 1; j <= m_iNumTeams; j++ )
++		if( g_TeamInfo[j].teamnumber == team && g_TeamInfo[j].scores_overriden )
++			score = g_TeamInfo[j].frags;
++
++	int r, g, b;
++	SB_TeamRGB( team, r, g, b );
++	const int w = xend - xstart, pad = 15;
++	const int digitH = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Height();
++	const int bandH = max( rowH + fh / 2, digitH + 8 );
++
++	if( y + bandH > yend )
++		return y;
++
++	// team band: tinted header, strip on the left, 2 px separator under it
++	FillRGBABlend( xstart, y, w, bandH, 26, 37, 48, 255 );               // #1A2530
++	FillRGBABlend( xstart, y, w, bandH, r, g, b, 70 );
++	FillRGBA( xstart, y, 4, bandH, r, g, b, 255 );
++	FillRGBA( xstart, y + bandH - 2, w, 2, r, g, b, 255 );
++	int x = DrawUtils::DrawHudNumber2( xstart + pad, y + ( bandH - digitH ) / 2, score, r, g, b );
++
++	char name[96];
++	const char *tname = Localize( team == TEAM_CT ? "#Cstrike_ScoreBoard_CT" : "#Cstrike_ScoreBoard_Ter" );
++	snprintf( name, sizeof( name ), "%s   %d / %d", tname, alive, n );
++	DrawUtils::DrawHudString( x + pad, y + ( bandH - fh ) / 2, g_Columns[COL_ATTRIB].end, name, 231, 235, 239 );
++	if( n )
++		DrawUtils::DrawHudNumberString( g_Columns[COL_PING].start, y + ( bandH - fh ) / 2, g_Columns[COL_PING].end, sumping / n, 184, 194, 206 );
++	y += bandH;
++
++	for( int k = 0; k < n; k++ )
++	{
++		if( y + rowH > yend )
++			break;
++		int i = list[k];
++		hud_player_info_t *pl = &g_PlayerInfoList[i];
++		extra_player_info_t *ex = &g_PlayerExtraInfo[i];
++		int ty = y + ( rowH - fh ) / 2;
++
++		// alternate rows #131D27 / #192430, local player #2A3541 with an orange border
++		if( pl->thisplayer )
++		{
++			FillRGBABlend( xstart, y, w, rowH, 42, 53, 65, 255 );
++			FillRGBA( xstart, y, 3, rowH, 229, 163, 43, 255 );
++		}
++		else if( k & 1 )
++			FillRGBABlend( xstart, y, w, rowH, 25, 36, 48, 255 );
++		else
++			FillRGBABlend( xstart, y, w, rowH, 19, 29, 39, 255 );
++
++		int cr = 231, cg = 235, cb = 239;
++		if( ex->dead ) { cr = 119; cg = 132; cb = 146; }
++
++		DrawUtils::DrawHudString( g_Columns[COL_NAME].start + 10, ty, g_Columns[COL_ATTRIB].end - 10, pl->name, cr, cg, cb );
++
++		if( ex->dead )
++			DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ty, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEAD" ), 217, 107, 97 );
++		else if( ex->has_c4 && SB_CanSeeBomb() )
++			DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ty, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_BOMB" ), 229, 163, 43 );
++		else if( ex->vip )
++			DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ty, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_VIP" ), 229, 163, 43 );
++		else if( ex->has_defuse_kit && SB_CanSeeKit() )
++			DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ty, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEFUSE_KIT" ), 71, 127, 175 );
++
++		char buf[32];
++		if( ex->sb_health >= 0 && !ex->dead && gHUD.m_pShowHealth->value )
++		{
++			snprintf( buf, sizeof( buf ), "%d", ex->sb_health );
++			DrawUtils::DrawHudStringReverse( g_Columns[COL_HP].start, ty, g_Columns[COL_HP].end, buf, cr, cg, cb );
++		}
++		if( ex->sb_account >= 0 && gHUD.m_pShowMoney->value )
++		{
++			snprintf( buf, sizeof( buf ), "$%d", ex->sb_account );
++			DrawUtils::DrawHudStringReverse( g_Columns[COL_MONEY].start, ty, g_Columns[COL_MONEY].end, buf, 119, 198, 138 );
++		}
++		DrawUtils::DrawHudNumberString( g_Columns[COL_KILLS].start, ty, g_Columns[COL_KILLS].end, ex->frags, cr, cg, cb );
++		DrawUtils::DrawHudNumberString( g_Columns[COL_DEATHS].start, ty, g_Columns[COL_DEATHS].end, ex->deaths, cr, cg, cb );
++
++		if( SB_IsBot( i ) )
++			DrawUtils::DrawHudStringReverse( g_Columns[COL_PING].start, ty, g_Columns[COL_PING].end, "BOT", 184, 194, 206 );
++		else
++		{
++			// ping colored by quality: green < 50 ms, yellow < 100 ms, red above
++			int pr = 119, pg = 198, pb = 138;
++			if( pl->ping >= 100 ) { pr = 217; pg = 107; pb = 97; }
++			else if( pl->ping >= 50 ) { pr = 229; pg = 180; pb = 75; }
++			DrawUtils::DrawHudNumberString( g_Columns[COL_PING].start, ty, g_Columns[COL_PING].end, pl->ping, pr, pg, pb );
++		}
++
++		y += rowH;
++	}
++
++	return y;
++}
+diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
+index 31cdc06..fe50a0b 100644
+--- a/cl_dll/hud/timer.cpp
++++ b/cl_dll/hud/timer.cpp
+@@ -38,6 +38,8 @@ version.
+ #include "draw_util.h"
+ #include "pm_shared.h"
+ 
++static void DrawBombIcon( int cx, int y, float sc, float time, int fontH );
++
+ int CHudTimer::Init()
+ {
+ 	HOOK_MESSAGE( gHUD.m_Timer, RoundTime );
+@@ -96,7 +98,23 @@ int CHudTimer::Draw( float fTime )
+ 	int totalWidth = iWatchWidth + 2 * iDigitWidth + iColonWidth + 2 * iDigitWidth;
+ 
+ 	int x = (ScreenWidth - totalWidth) / 2;
+-	int y = ScreenHeight - 1.5 * gHUD.m_iFontHeight;
++	int y = ScreenHeight - 1.5 * gHUD.m_iFontHeight - gHUD.SafeMargin();
++
++	{
++		int pad = gHUD.m_iFontHeight / 4;
++		gHUD.DrawHudPanel( x - pad, y - pad, totalWidth + pad * 2, gHUD.m_iFontHeight + pad * 2 );
++	}
++
++	if( m_bBombPlanted )
++	{
++		// the bomb is planted: a blinking C4 replaces the round timer, the players alive stay shown
++		int pad = gHUD.m_iFontHeight / 4;
++		gHUD.DrawHudPanel( x - pad, y - pad, totalWidth + pad * 2, gHUD.m_iFontHeight + pad * 2 );
++		float sc = gHUD.m_iFontHeight / 16.0f;
++		DrawBombIcon( x + totalWidth / 2, y + ( gHUD.m_iFontHeight - (int)( 12 * sc ) ) / 2, sc, gHUD.m_flTime, gHUD.m_iFontHeight );
++		DrawAliveCounts( x, x + totalWidth, y );
++		return 1;
++	}
+ 
+ 	SPR_Set(gHUD.GetSprite(m_HUD_timer), r, g, b);
+ 	SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_timer));
+@@ -116,6 +134,8 @@ int CHudTimer::Draw( float fTime )
+ 
+ 	m_right = DrawUtils::DrawHudNumber2(x, y, true, 2, seconds, r, g, b);
+ 
++	DrawAliveCounts( ( ScreenWidth - totalWidth ) / 2, m_right, y );
++
+ 	return 1;
+ }
+ 
+@@ -125,12 +145,14 @@ int CHudTimer::MsgFunc_RoundTime(const char *pszName, int iSize, void *pbuf)
+ 	m_iTime = reader.ReadShort();
+ 	m_fStartTime = gHUD.m_flTime;
+ 	m_iFlags = HUD_DRAW;
++	m_bBombPlanted = false;
+ 	return 1;
+ }
+ 
+ int CHudTimer::MsgFunc_ShowTimer(const char *pszName, int iSize, void *pbuf)
+ {
+ 	m_iFlags = HUD_DRAW;
++	m_bBombPlanted = false;
+ 	return 1;
+ }
+ 
+@@ -266,3 +288,61 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+ 
+ 	return 1;
+ }
++
++// pixel art helpers: shapes are drawn on a grid, one cell = sc pixels
++static void GridRect( int ox, int oy, float sc, float x, float y, float w, float h, int r, int g, int b, int a )
++{
++	int x0 = ox + (int)( x * sc + 0.5f ), y0 = oy + (int)( y * sc + 0.5f );
++	int x1 = ox + (int)( ( x + w ) * sc + 0.5f ), y1 = oy + (int)( ( y + h ) * sc + 0.5f );
++	if( x1 > x0 && y1 > y0 )
++		FillRGBABlend( x0, y0, x1 - x0, y1 - y0, r, g, b, a );
++}
++
++// C4 on a 16 x 12 grid, blinks while the bomb is planted
++static void DrawBombIcon( int cx, int y, float sc, float time, int fontH )
++{
++	bool on = ( (int)( time * 2.0f ) & 1 ) == 0;
++	int a = on ? 240 : 70;
++	int w = (int)( 16 * sc ), x = cx - w / 2;
++	GridRect( x, y, sc, 13, 0, 1.5f, 3.5f, 200, 200, 200, a );   // fuse
++	GridRect( x, y, sc, 0, 3, 16, 9, 235, 50, 50, a );            // body
++	GridRect( x, y, sc, 2, 5, 7, 3.5f, 20, 10, 10, a );           // display
++	GridRect( x, y, sc, 10.5f, 5, 1.5f, 1.5f, 255, 255, 255, a );  // keys
++	GridRect( x, y, sc, 13, 5, 1.5f, 1.5f, 255, 255, 255, a );
++	GridRect( x, y, sc, 10.5f, 8, 1.5f, 1.5f, 255, 255, 255, a );
++	GridRect( x, y, sc, 13, 8, 1.5f, 1.5f, 255, 255, 255, a );
++}
++
++// one side: the number of living players of the team, in the team color
++void CHudTimer::DrawAliveSide( int count, bool leftSide, int edge, int y, int r, int g, int b )
++{
++	float k = gHUD.m_pCvarAlpha ? gHUD.m_pCvarAlpha->value : 1.0f;
++	k = k < 0.2f ? 0.2f : ( k > 1.0f ? 1.0f : k );
++	r = (int)( r * k );
++	g = (int)( g * k );
++	b = (int)( b * k );
++
++	int dw = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Width();
++	int digits = count >= 10 ? 2 : 1;
++	int x = leftSide ? edge - digits * dw : edge;
++	DrawUtils::DrawHudNumber2( x, y, false, digits, count, r, g, b );
++}
++
++void CHudTimer::DrawAliveCounts( int leftEdge, int rightEdge, int y )
++{
++	int t = 0, ct = 0;
++	for( int i = 1; i <= MAX_PLAYERS; i++ )
++	{
++		hud_player_info_t pi;
++		memset( &pi, 0, sizeof( pi ) );
++		GetPlayerInfo( i, &pi );
++		if( !pi.name || !pi.name[0] || g_PlayerExtraInfo[i].dead )
++			continue;
++		if( g_PlayerExtraInfo[i].teamnumber == TEAM_TERRORIST ) t++;
++		else if( g_PlayerExtraInfo[i].teamnumber == TEAM_CT ) ct++;
++	}
++
++	int pad = gHUD.m_iFontHeight / 2;
++	DrawAliveSide( t, true, leftEdge - pad, y, 235, 70, 70 );
++	DrawAliveSide( ct, false, rightEdge + pad, y, 90, 150, 255 );
++}
+diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
+index 9901bba..79b3688 100644
+--- a/cl_dll/hud_redraw.cpp
++++ b/cl_dll/hud_redraw.cpp
+@@ -100,6 +100,8 @@ int CHud :: Redraw( float flTime, int intermission )
+ 
+ 	m_iIntermission = intermission;
+ 
++	Ranked_Frame( flTime, intermission ); // cstest: ranked match result
++
+ 	UpdateDefaultHUDColor();
+ 
+ 	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
+@@ -166,6 +168,12 @@ void CHud::UpdateDefaultHUDColor()
+ {
+ 	int r, g, b;
+ 
++	if( HudStyle() == 1 )
++	{
++		m_iDefaultHUDColor = 0xEBF0F5; // Modern: soft white digits, the accent carries the color
++		return;
++	}
++
+ 	if (sscanf(m_pCvarColor->string, "%d %d %d", &r, &g, &b) == 3) {
+ 		r = max(r, 0);
+ 		g = max(g, 0);
+@@ -175,8 +183,40 @@ void CHud::UpdateDefaultHUDColor()
+ 		g = min(g, 255);
+ 		b = min(b, 255);
+ 
++		// Custom style: hud_saturation (0 - 100 %) blends the color toward its gray, so a vivid color
++		// tires the eyes less on long sessions
++		if( HudStyle() == 2 && m_pCvarSaturation )
++		{
++			float sat = m_pCvarSaturation->value / 100.0f;
++			sat = sat < 0.0f ? 0.0f : ( sat > 1.0f ? 1.0f : sat );
++			int gray = ( r * 30 + g * 59 + b * 11 ) / 100;
++			r = gray + (int)( ( r - gray ) * sat );
++			g = gray + (int)( ( g - gray ) * sat );
++			b = gray + (int)( ( b - gray ) * sat );
++		}
++
+ 		m_iDefaultHUDColor = (r << 16) | (g << 8) | b;
+ 	} else {
+ 		m_iDefaultHUDColor = RGB_YELLOWISH;
+ 	}
+ }
++
++void CHud::DrawHudPanel( int x, int y, int w, int h ) const
++{
++	int style = HudStyle();
++	if( style == 0 )
++		return;
++
++	float k = m_pCvarAlpha ? m_pCvarAlpha->value : 1.0f;
++	k = k < 0.2f ? 0.2f : ( k > 1.0f ? 1.0f : k );
++
++	int a = 166; // Modern: 65 %
++	if( style == 2 )
++	{
++		float p = m_pCvarPanel->value;
++		a = (int)( ( p < 0 ? 0 : ( p > 100 ? 100 : p ) ) * 2.55f );
++	}
++
++	if( a > 0 )
++		FillRGBABlend( x, y, w, h, 11, 17, 25, (int)( a * k ) ); // #0B1119
++}
+diff --git a/cl_dll/include/draw_util.h b/cl_dll/include/draw_util.h
+index 1fa2af1..12254fe 100644
+--- a/cl_dll/include/draw_util.h
++++ b/cl_dll/include/draw_util.h
+@@ -164,9 +164,16 @@ public:
+ 
+ 	static inline void ScaleColors( int &r, int &g, int &b, const int a )
+ 	{
+-		r *= a / 255.0f;
+-		g *= a / 255.0f;
+-		b *= a / 255.0f;
++		// HUD sprites are additive: scaling the colour is the opacity. hud_alpha (0.2 - 1)
++		// scales every HUD element drawn through here (health, armor, ammo, money, timer...)
++		float k = a / 255.0f;
++		if( gHUD.HudStyle() != 0 )
++			k = 1.0f - ( 1.0f - k ) * 0.4f; // Modern / Custom: the idle dimming is much softer, the digits stay readable
++		if( gHUD.m_pCvarAlpha )
++			k *= gHUD.m_pCvarAlpha->value < 0.2f ? 0.2f : ( gHUD.m_pCvarAlpha->value > 1.0f ? 1.0f : gHUD.m_pCvarAlpha->value );
++		r *= k;
++		g *= k;
++		b *= k;
+ 	}
+ 
+ 	static inline void DrawRectangle( int x, int y, int wide, int tall,
+diff --git a/cl_dll/include/hud/radar.h b/cl_dll/include/hud/radar.h
+index c84f91a..e783408 100644
+--- a/cl_dll/include/hud/radar.h
++++ b/cl_dll/include/hud/radar.h
+@@ -33,6 +33,8 @@ public:
+ private:
+ 
+ 	cvar_t *cl_radartype;
++	cvar_t *hud_radar_zoom;   // 0.5 - 2 (1 = classic)
++	cvar_t *hud_radar_rotate; // 1 = turns with the view (classic), 0 = north always up
+ 
+ 	int InitBuiltinTextures();
+ 	void DrawPlayerLocation(int y);
+diff --git a/cl_dll/menu.cpp b/cl_dll/menu.cpp
+index 6775e27..240bdfe 100644
+--- a/cl_dll/menu.cpp
++++ b/cl_dll/menu.cpp
+@@ -232,6 +232,11 @@ int CHudMenu::MsgFunc_VGUIMenu( const char *pszName, int iSize, void *pbuf )
+ 	int menuType = reader.ReadByte();
+ 	m_bitsValidSlots = reader.ReadShort(); // is ignored
+ 
++	// cstest: in ranked matches the team and the class are set by the server
++	// (matchmaking teams, auto-select), the menus are not shown
++	if( gEngfuncs.pfnGetCvarFloat( "mm_inmatch" ) && ( menuType == MENU_TEAM || menuType == MENU_CLASS_T || menuType == MENU_CLASS_CT ))
++		return 1;
++
+ 	ShowVGUIMenu(menuType);
+ 	return 1;
+ }
+@@ -314,9 +319,15 @@ void CHudMenu::ShowVGUIMenu( int menuType )
+ 		case MENU_BUY_SUBMACHINEGUN:
+ 		case MENU_BUY_MACHINEGUN:
+ 		case MENU_BUY_ITEM:
+-			g_pMenu->ShowVGUIMenu( menuType, gHUD.GetGameType() == GAME_CZERO, team );
++		{
++			// bit 0: Condition Zero, bit 1: "Custom" buy menu style (_vgui_menus 2)
++			int flags = gHUD.GetGameType() == GAME_CZERO ? 1 : 0;
++			if( CVAR_GET_FLOAT( "_vgui_menus" ) >= 2.0f )
++				flags |= 2;
++			g_pMenu->ShowVGUIMenu( menuType, flags, team );
+ 			return;
+ 		}
++		}
+ 	}
+ 
+ 	const char *szCmd;
+diff --git a/cl_dll/perf_panel.cpp b/cl_dll/perf_panel.cpp
+new file mode 100644
+index 0000000..ab65bcd
+--- /dev/null
++++ b/cl_dll/perf_panel.cpp
+@@ -0,0 +1,126 @@
++/*
++perf_panel.cpp - performance / network panel (FPS, 1% low, frame time, ping, loss)
++
++cl_perfpanel 0 : off
++cl_perfpanel 1 : FPS only
++cl_perfpanel 2 : FPS, 1% low, frame time, ping, loss, choke
++cl_perfpanel_x / cl_perfpanel_y : position in pixels; negative x = from the right edge
++*/
++
++#include "hud.h"
++#include "cl_util.h"
++#include "draw_util.h"
++#include "net_api.h"
++
++#include <stdio.h>
++#include <string.h>
++#include <algorithm>
++
++static cvar_t *cl_perfpanel;
++static cvar_t *cl_perfpanel_x;
++static cvar_t *cl_perfpanel_y;
++
++#define PERF_HISTORY 1024 // frame times kept for the 1% low (~2 s at 500 fps)
++
++static float  s_frameTimes[PERF_HISTORY];
++static int    s_frameCount, s_frameHead;
++static double s_lastTime;
++
++// values shown, refreshed twice a second so the numbers stay readable
++static double s_nextRefresh;
++static float  s_fps, s_low1, s_frameMs;
++static int    s_ping, s_loss, s_choke;
++
++void Perf_Init( void )
++{
++	cl_perfpanel   = gEngfuncs.pfnRegisterVariable( "cl_perfpanel", "0", FCVAR_ARCHIVE );
++	cl_perfpanel_x = gEngfuncs.pfnRegisterVariable( "cl_perfpanel_x", "-8", FCVAR_ARCHIVE );
++	cl_perfpanel_y = gEngfuncs.pfnRegisterVariable( "cl_perfpanel_y", "4", FCVAR_ARCHIVE );
++}
++
++static void Perf_Refresh( void )
++{
++	int n = std::min( s_frameCount, PERF_HISTORY );
++
++	if( n <= 0 )
++		return;
++
++	static float sorted[PERF_HISTORY];
++	double sum = 0.0;
++
++	for( int i = 0; i < n; i++ )
++	{
++		sorted[i] = s_frameTimes[i];
++		sum += s_frameTimes[i];
++	}
++
++	// average over the window, and the 99th percentile frame time ("1 % low" fps)
++	int k = std::max( 0, n - 1 - n / 100 );
++	std::nth_element( sorted, sorted + k, sorted + n );
++
++	s_frameMs = (float)( sum / n * 1000.0 );
++	s_fps = s_frameMs > 0.0f ? 1000.0f / s_frameMs : 0.0f;
++	s_low1 = sorted[k] > 0.0f ? 1.0f / sorted[k] : 0.0f;
++
++	net_status_t st = {};
++	gEngfuncs.pNetAPI->Status( &st );
++	s_ping = st.connected ? (int)( st.latency * 1000.0 ) : -1;
++	s_loss = st.connected ? st.packet_loss : 0;
++	s_choke = st.connected ? (int)( gEngfuncs.pfnGetCvarFloat( "cl_netchoke" ) + 0.5f ) : 0; // engine-side cvar, packets held back
++}
++
++void Perf_Draw( void )
++{
++	double now = gEngfuncs.GetAbsoluteTime();
++	double dt = now - s_lastTime;
++	s_lastTime = now;
++
++	// keep sampling even when hidden, so the numbers are right as soon as it is shown
++	if( dt > 0.0 && dt < 1.0 )
++	{
++		s_frameTimes[s_frameHead] = (float)dt;
++		s_frameHead = ( s_frameHead + 1 ) % PERF_HISTORY;
++		s_frameCount++;
++	}
++
++	if( !cl_perfpanel || cl_perfpanel->value <= 0.0f )
++		return;
++
++	if( now >= s_nextRefresh )
++	{
++		Perf_Refresh();
++		s_nextRefresh = now + 0.5;
++	}
++
++	char text[128];
++
++	if( cl_perfpanel->value >= 2.0f )
++	{
++		if( s_ping >= 0 )
++			snprintf( text, sizeof( text ), "%.0f fps  1%% %.0f  %.1f ms  |  ping %d  loss %d%%  choke %d%%", s_fps, s_low1, s_frameMs, s_ping, s_loss, s_choke );
++		else
++			snprintf( text, sizeof( text ), "%.0f fps  1%% %.0f  %.1f ms", s_fps, s_low1, s_frameMs );
++	}
++	else
++	{
++		snprintf( text, sizeof( text ), "%.0f fps", s_fps );
++	}
++
++	int w = DrawUtils::ConsoleStringLen( text );
++	int x = (int)cl_perfpanel_x->value;
++	int y = (int)cl_perfpanel_y->value;
++
++	if( x < 0 )
++		x = ScreenWidth + x - w;
++
++	// green when smooth, yellow when the 1 % low drops under 60, red under 30
++	float low = cl_perfpanel->value >= 2.0f ? s_low1 : s_fps;
++	if( low >= 60.0f )
++		DrawUtils::SetConsoleTextColor( 0.4f, 1.0f, 0.4f );
++	else if( low >= 30.0f )
++		DrawUtils::SetConsoleTextColor( 1.0f, 0.85f, 0.2f );
++	else
++		DrawUtils::SetConsoleTextColor( 1.0f, 0.3f, 0.3f );
++
++	DrawUtils::DrawConsoleString( x, y, text );
++}
+diff --git a/cl_dll/ranked.cpp b/cl_dll/ranked.cpp
+new file mode 100644
+index 0000000..ddf093f
+--- /dev/null
++++ b/cl_dll/ranked.cpp
+@@ -0,0 +1,366 @@
++/*
++ranked.cpp - cstest: records the result of ranked (matchmaking) matches
++
++While the engine cvar mm_inmatch is 1 (set by the Steam broker matchmaking),
++the client keeps a snapshot of the local player's stats in
++<gamedir>/ranked/current.txt. When the match ends (intermission), the result
++is appended to <gamedir>/ranked/history.txt with the ELO change. A snapshot
++left over (game closed or disconnected before the end) is recorded as an
++abandon (loss) by the engine command "ranked_flush" or at the next start.
++
++history.txt line format (one match per line, newest last, 50 kept), signed
++(see ranked_sig.h):
++  v2|seq|unix time|map|W/L/D/A|my score|enemy score|kills|deaths|T/CT|elo before|elo after|signature
++
++The ELO is local to this computer (there is no ranked server yet). The
++signature makes editing the file useless (edited lines and everything after
++them are ignored), but it is not a substitute for a ranking server.
++The verified ELO is exported to the engine cvar mm_elo (matchmaking).
++*/
++#include "hud.h"
++#include "cl_util.h"
++#include "ranked_sig.h"
++#include <stdio.h>
++#include <string.h>
++#include <time.h>
++#ifdef _WIN32
++#include <direct.h>
++#define RANKED_MKDIR( p ) _mkdir( p )
++#else
++#include <sys/stat.h>
++#define RANKED_MKDIR( p ) mkdir( p, 0755 )
++#endif
++
++#define RANKED_HISTORY_MAX 50
++#define RANKED_ELO_START   1000
++
++extern extra_player_info_t g_PlayerExtraInfo[MAX_PLAYERS+1];
++extern hud_player_info_t   g_PlayerInfoList[MAX_PLAYERS+1];
++extern team_info_t         g_TeamInfo[MAX_TEAMS+1];
++
++static bool  s_recorded;      // the current match result was written
++static float s_nextSnapshot;
++static int   s_elo = RANKED_ELO_START, s_seq = 0;
++static bool  s_tampered;
++
++static void Ranked_Path( char *out, size_t size, const char *file )
++{
++	snprintf( out, size, "%s/ranked/%s", gEngfuncs.pfnGetGameDirectory(), file );
++}
++
++static void Ranked_MakeDir( void )
++{
++	char dir[256];
++	snprintf( dir, sizeof( dir ), "%s/ranked", gEngfuncs.pfnGetGameDirectory());
++	RANKED_MKDIR( dir );
++}
++
++// fields of a v2 line we need for the chain checks
++static bool Ranked_ParseLine( const char *line, int *seq, int *before, int *after )
++{
++	long long t;
++	char map[64], side[8], res;
++	int my, en, k, d;
++	return sscanf( line, "v2|%d|%lld|%63[^|]|%c|%d|%d|%d|%d|%7[^|]|%d|%d|", seq, &t, map, &res, &my, &en, &k, &d, side, before, after ) == 11;
++}
++
++/*
++Reads the history: keeps the valid, continuous prefix of signed lines in
++lines[] (if not NULL), sets s_elo / s_seq / s_tampered.
++*/
++static int Ranked_Load( char (*lines)[512], int maxlines )
++{
++	char path[256], line[512];
++	int count = 0, prev_seq = 0, prev_after = 0;
++	bool first = true;
++
++	s_elo = RANKED_ELO_START;
++	s_seq = 0;
++	s_tampered = false;
++
++	Ranked_Path( path, sizeof( path ), "history.txt" );
++	FILE *f = fopen( path, "r" );
++	if( !f )
++		return 0;
++
++	while( fgets( line, sizeof( line ), f ))
++	{
++		line[strcspn( line, "\r\n" )] = 0;
++		if( !line[0] )
++			continue;
++
++		int seq, before, after;
++		if( !rsig_check( line ) || !Ranked_ParseLine( line, &seq, &before, &after )
++			|| ( !first && ( seq != prev_seq + 1 || before != prev_after )))
++		{
++			s_tampered = true;
++			break; // everything after an invalid line is ignored
++		}
++		first = false;
++		prev_seq = seq;
++		prev_after = after;
++		s_seq = seq;
++		s_elo = after;
++
++		if( lines )
++		{
++			if( count == maxlines )
++			{
++				memmove( lines[0], lines[1], sizeof( lines[0] ) * ( maxlines - 1 ));
++				count--;
++			}
++			strncpy( lines[count], line, sizeof( lines[0] ) - 1 );
++			lines[count][sizeof( lines[0] ) - 1] = 0;
++			count++;
++		}
++	}
++	fclose( f );
++	return count;
++}
++
++static void Ranked_ExportElo( void )
++{
++	gEngfuncs.Cvar_SetValue( "mm_elo", (float)s_elo );
++}
++
++static void Ranked_AppendHistory( const char *record )
++{
++	char path[256];
++	static char lines[RANKED_HISTORY_MAX][512];
++
++	Ranked_MakeDir();
++	int count = Ranked_Load( lines, RANKED_HISTORY_MAX - 1 );
++
++	strncpy( lines[count], record, sizeof( lines[0] ) - 1 );
++	lines[count][sizeof( lines[0] ) - 1] = 0;
++	count++;
++
++	Ranked_Path( path, sizeof( path ), "history.txt" );
++	FILE *f = fopen( path, "w" );
++	if( !f )
++		return;
++	for( int i = 0; i < count; i++ )
++		fprintf( f, "%s\n", lines[i] );
++	fclose( f );
++
++	Ranked_Load( NULL, 0 );
++	Ranked_ExportElo();
++}
++
++// signs "v2|seq|...|after" into out
++static void Ranked_Sign( char *out, size_t size, long long when, const char *map, char result,
++	int myscore, int enemyscore, int kills, int deaths, const char *side, int before, int after )
++{
++	char body[400], sig[33];
++	snprintf( body, sizeof( body ), "v2|%d|%lld|%s|%c|%d|%d|%d|%d|%s|%d|%d",
++		s_seq + 1, when, map, result, myscore, enemyscore, kills, deaths, side, before, after );
++	rsig_sign( body, strlen( body ), sig );
++	snprintf( out, size, "%s|%s", body, sig );
++}
++
++static int Ranked_Delta( char result, int myscore, int enemyscore )
++{
++	// simple local ELO: +-16 for the result, +-5 for the round margin, -21 for an abandon
++	if( result == 'A' )
++		return -21;
++	int delta = result == 'W' ? 16 : ( result == 'D' ? 0 : -16 );
++	int margin = myscore - enemyscore;
++	if( margin > 10 ) margin = 10;
++	if( margin < -10 ) margin = -10;
++	return delta + margin / 2;
++}
++
++// build a history line from the current scoreboard; result 0 = from the scores, 'A' = abandon
++static bool Ranked_BuildRecord( char *out, size_t size, char forced_result )
++{
++	int local = -1;
++	for( int i = 1; i <= MAX_PLAYERS; i++ )
++	{
++		if( g_PlayerInfoList[i].thisplayer )
++		{
++			local = i;
++			break;
++		}
++	}
++	if( local < 0 )
++		return false;
++
++	const int myteam = g_PlayerExtraInfo[local].teamnumber; // 1 = T, 2 = CT
++	if( myteam != 1 && myteam != 2 )
++		return false; // spectator / not in a team yet
++
++	int myscore = 0, enemyscore = 0;
++	for( int i = 0; i <= MAX_TEAMS; i++ )
++	{
++		if( !g_TeamInfo[i].name[0] )
++			continue;
++		const bool t = !stricmp( g_TeamInfo[i].name, "TERRORIST" );
++		const bool ct = !stricmp( g_TeamInfo[i].name, "CT" );
++		if(( t && myteam == 1 ) || ( ct && myteam == 2 ))
++			myscore = g_TeamInfo[i].frags;
++		else if( t || ct )
++			enemyscore = g_TeamInfo[i].frags;
++	}
++
++	char result = forced_result;
++	if( !result )
++		result = myscore > enemyscore ? 'W' : ( myscore < enemyscore ? 'L' : 'D' );
++
++	Ranked_Load( NULL, 0 );
++	const int before = s_elo;
++	const int after = before + Ranked_Delta( result, myscore, enemyscore );
++
++	char map[64];
++	const char *level = gEngfuncs.pfnGetLevelName();
++	const char *slash = level ? strrchr( level, '/' ) : NULL;
++	strncpy( map, slash ? slash + 1 : ( level ? level : "unknown" ), sizeof( map ) - 1 );
++	map[sizeof( map ) - 1] = 0;
++	char *dot = strrchr( map, '.' );
++	if( dot ) *dot = 0;
++	for( char *p = map; *p; p++ )
++		if( *p == '|' ) *p = '_';
++
++	Ranked_Sign( out, size, (long long)time( NULL ), map[0] ? map : "unknown", result, myscore, enemyscore,
++		g_PlayerExtraInfo[local].frags, g_PlayerExtraInfo[local].deaths, myteam == 1 ? "T" : "CT", before, after );
++	return true;
++}
++
++// client start: load the history (abandons are decided by the broker:
++// a player may still reconnect to the match within 5 minutes)
++void Ranked_Init( void )
++{
++	Ranked_Load( NULL, 0 );
++	Ranked_ExportElo();
++}
++
++// the abandon is confirmed (reconnection window over, or the host left its own match)
++static void Ranked_FlushAbandon( void )
++{
++	char path[256], line[512];
++
++	Ranked_Load( NULL, 0 );
++	Ranked_Path( path, sizeof( path ), "current.txt" );
++	FILE *f = fopen( path, "r" );
++	if( !f )
++		return;
++	line[0] = 0;
++	if( !fgets( line, sizeof( line ), f ))
++		line[0] = 0;
++	fclose( f );
++	remove( path );
++	line[strcspn( line, "\r\n" )] = 0;
++
++	int seq, before, after;
++	if( rsig_check( line ) && Ranked_ParseLine( line, &seq, &before, &after ) && seq == s_seq + 1 && before == s_elo )
++	{
++		Ranked_AppendHistory( line );
++	}
++	else
++	{
++		// edited or stale snapshot: still an abandon, without the stats
++		char record[512];
++		Ranked_Sign( record, sizeof( record ), (long long)time( NULL ), "unknown", 'A', 0, 0, 0, 0, "T", s_elo, s_elo + Ranked_Delta( 'A', 0, 0 ));
++		Ranked_AppendHistory( record );
++	}
++	s_recorded = false;
++}
++
++// console command run by the engine when the abandon is confirmed
++static void Ranked_Flush_f( void )
++{
++	if( !gEngfuncs.pfnGetCvarFloat( "mm_inmatch" ))
++		Ranked_FlushAbandon();
++}
++
++// "ranked_void <bonus>": the host broke the match, it is cancelled for this
++// player (no penalty), with a small compensation for the host's opponents
++static void Ranked_Void_f( void )
++{
++	char path[256], line[512], record[512];
++	int bonus = gEngfuncs.Cmd_Argc() > 1 ? atoi( gEngfuncs.Cmd_Argv( 1 )) : 0;
++	if( bonus < 0 ) bonus = 0;
++	if( bonus > 5 ) bonus = 5;
++
++	Ranked_Load( NULL, 0 );
++	Ranked_Path( path, sizeof( path ), "current.txt" );
++	FILE *f = fopen( path, "r" );
++	if( !f )
++		return; // never got into a team: nothing to record
++	line[0] = 0;
++	if( !fgets( line, sizeof( line ), f ))
++		line[0] = 0;
++	fclose( f );
++	remove( path );
++
++	int seq, myscore = 0, enemyscore = 0, kills = 0, deaths = 0, before, after;
++	long long t;
++	char map[64] = "unknown", side[8] = "T", res;
++	if( !rsig_check( line ) || sscanf( line, "v2|%d|%lld|%63[^|]|%c|%d|%d|%d|%d|%7[^|]|%d|%d|", &seq, &t, map, &res,
++		&myscore, &enemyscore, &kills, &deaths, side, &before, &after ) != 11 )
++	{
++		strcpy( map, "unknown" );
++		myscore = enemyscore = kills = deaths = 0;
++	}
++	Ranked_Sign( record, sizeof( record ), (long long)time( NULL ), map, 'X', myscore, enemyscore, kills, deaths, side, s_elo, s_elo + bonus );
++	Ranked_AppendHistory( record );
++	s_recorded = true;
++	gEngfuncs.Con_Printf( "Ranked match cancelled (host left): %s\n", record );
++}
++
++void Ranked_RegisterCommands( void )
++{
++	gEngfuncs.pfnAddCommand( "ranked_flush", Ranked_Flush_f );
++	gEngfuncs.pfnAddCommand( "ranked_void", Ranked_Void_f );
++}
++
++// called every frame from CHud::Redraw
++void Ranked_Frame( float flTime, int intermission )
++{
++	char path[256], record[512];
++
++	if( !gEngfuncs.pfnGetCvarFloat( "mm_inmatch" ))
++	{
++		// out of the match: the snapshot stays until the broker decides
++		// (reconnection, abandon or cancelled match)
++		s_recorded = false;
++		return;
++	}
++
++	// keep the exported ELO authoritative (a console edit is overwritten)
++	if( gEngfuncs.pfnGetCvarFloat( "mm_elo" ) != (float)s_elo )
++		Ranked_ExportElo();
++
++	if( s_recorded )
++		return;
++
++	if( intermission )
++	{
++		if( Ranked_BuildRecord( record, sizeof( record ), 0 ))
++		{
++			Ranked_AppendHistory( record );
++			Ranked_Path( path, sizeof( path ), "current.txt" );
++			remove( path );
++			s_recorded = true;
++			gEngfuncs.Cvar_SetValue( "mm_matchdone", 1.0f ); // the engine ends the match normally
++			gEngfuncs.Con_Printf( "Ranked match recorded: %s\n", record );
++		}
++		return;
++	}
++
++	// keep an abandon snapshot up to date
++	if( flTime >= s_nextSnapshot || flTime < s_nextSnapshot - 10.0f )
++	{
++		s_nextSnapshot = flTime + 5.0f;
++		if( Ranked_BuildRecord( record, sizeof( record ), 'A' ))
++		{
++			Ranked_MakeDir();
++			Ranked_Path( path, sizeof( path ), "current.txt" );
++			FILE *f = fopen( path, "w" );
++			if( f )
++			{
++				fprintf( f, "%s\n", record );
++				fclose( f );
++			}
++		}
++	}
++}
+diff --git a/cl_dll/ranked_sig.h b/cl_dll/ranked_sig.h
+new file mode 100644
+index 0000000..a2b57d1
+--- /dev/null
++++ b/cl_dll/ranked_sig.h
+@@ -0,0 +1,138 @@
++/*
++ranked_sig.h - cstest: signature of the ranked match history (header only)
++
++Each line of ranked/history.txt is signed with HMAC-SHA256 and a key built
++into client.dll and menu.dll (identical copies: cs16 cl_dll/ranked_sig.h, mainui menus/RankedSig.h, tools/steam-broker/ranked_sig.h).
++Lines also carry a sequence number and the ELO before/after the match, which
++must follow each other: editing, inserting or reordering lines invalidates the
++history from that point. Deleting the most recent lines (rollback) is not
++detected locally; only a ranking server can make the rating fully trustworthy.
++*/
++#ifndef RANKED_SIG_H
++#define RANKED_SIG_H
++
++#include <stdint.h>
++#include <string.h>
++#include <stdio.h>
++
++typedef struct { uint32_t h[8]; uint64_t len; uint8_t buf[64]; size_t n; } rsig_sha256_t;
++
++static const uint32_t rsig_k[64] = {
++	0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
++	0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
++	0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
++	0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
++	0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
++	0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
++	0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
++	0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2 };
++
++#define RSIG_ROR( x, n ) ((( x ) >> ( n )) | (( x ) << ( 32 - ( n ))))
++
++static void rsig_block( rsig_sha256_t *c, const uint8_t *p )
++{
++	uint32_t w[64], a, b, d, e, f, g, h, cc, t1, t2;
++	for( int i = 0; i < 16; i++ )
++		w[i] = (uint32_t)p[i * 4] << 24 | (uint32_t)p[i * 4 + 1] << 16 | (uint32_t)p[i * 4 + 2] << 8 | p[i * 4 + 3];
++	for( int i = 16; i < 64; i++ )
++	{
++		uint32_t s0 = RSIG_ROR( w[i - 15], 7 ) ^ RSIG_ROR( w[i - 15], 18 ) ^ ( w[i - 15] >> 3 );
++		uint32_t s1 = RSIG_ROR( w[i - 2], 17 ) ^ RSIG_ROR( w[i - 2], 19 ) ^ ( w[i - 2] >> 10 );
++		w[i] = w[i - 16] + s0 + w[i - 7] + s1;
++	}
++	a = c->h[0]; b = c->h[1]; cc = c->h[2]; d = c->h[3]; e = c->h[4]; f = c->h[5]; g = c->h[6]; h = c->h[7];
++	for( int i = 0; i < 64; i++ )
++	{
++		t1 = h + ( RSIG_ROR( e, 6 ) ^ RSIG_ROR( e, 11 ) ^ RSIG_ROR( e, 25 )) + (( e & f ) ^ ( ~e & g )) + rsig_k[i] + w[i];
++		t2 = ( RSIG_ROR( a, 2 ) ^ RSIG_ROR( a, 13 ) ^ RSIG_ROR( a, 22 )) + (( a & b ) ^ ( a & cc ) ^ ( b & cc ));
++		h = g; g = f; f = e; e = d + t1; d = cc; cc = b; b = a; a = t1 + t2;
++	}
++	c->h[0] += a; c->h[1] += b; c->h[2] += cc; c->h[3] += d; c->h[4] += e; c->h[5] += f; c->h[6] += g; c->h[7] += h;
++}
++
++static void rsig_init( rsig_sha256_t *c )
++{
++	static const uint32_t iv[8] = { 0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19 };
++	memcpy( c->h, iv, sizeof( iv ));
++	c->len = 0;
++	c->n = 0;
++}
++
++static void rsig_update( rsig_sha256_t *c, const void *data, size_t len )
++{
++	const uint8_t *p = (const uint8_t *)data;
++	c->len += len;
++	while( len-- )
++	{
++		c->buf[c->n++] = *p++;
++		if( c->n == 64 )
++		{
++			rsig_block( c, c->buf );
++			c->n = 0;
++		}
++	}
++}
++
++static void rsig_final( rsig_sha256_t *c, uint8_t out[32] )
++{
++	uint64_t bits = c->len * 8;
++	uint8_t pad = 0x80, zero = 0, lenb[8];
++	rsig_update( c, &pad, 1 );
++	while( c->n != 56 )
++		rsig_update( c, &zero, 1 );
++	for( int i = 0; i < 8; i++ )
++		lenb[i] = (uint8_t)( bits >> ( 56 - 8 * i ));
++	rsig_update( c, lenb, 8 );
++	for( int i = 0; i < 8; i++ )
++	{
++		out[i * 4] = (uint8_t)( c->h[i] >> 24 ); out[i * 4 + 1] = (uint8_t)( c->h[i] >> 16 );
++		out[i * 4 + 2] = (uint8_t)( c->h[i] >> 8 ); out[i * 4 + 3] = (uint8_t)c->h[i];
++	}
++}
++
++// the key is never stored in clear: it is rebuilt from scattered constants
++static void rsig_key( uint8_t key[32] )
++{
++	static const uint32_t a[8] = { 0x11111111, 0x22222222, 0x33333333, 0x44444444, 0x55555555, 0x66666666, 0x77777777, 0x88888888 }; /* PUBLIC PLACEHOLDER: the real key is private (not in this repository) */
++	static const uint32_t b[8] = { 0x01010101, 0x02020202, 0x03030303, 0x04040404, 0x05050505, 0x06060606, 0x07070707, 0x08080808 }; /* PUBLIC PLACEHOLDER */
++	for( int i = 0; i < 8; i++ )
++	{
++		uint32_t v = ( a[i] ^ RSIG_ROR( b[i], ( i * 5 + 3 ) & 31 )) + 0x9E3779B9u * ( i + 1 );
++		key[i * 4] = (uint8_t)( v >> 24 ); key[i * 4 + 1] = (uint8_t)( v >> 16 );
++		key[i * 4 + 2] = (uint8_t)( v >> 8 ); key[i * 4 + 3] = (uint8_t)v;
++	}
++}
++
++// hex of the first 16 bytes of HMAC-SHA256(key, msg), 33 chars with the terminator
++static void rsig_sign( const char *msg, size_t len, char out[33] )
++{
++	uint8_t key[32], ipad[64], opad[64], inner[32], mac[32];
++	rsig_sha256_t c;
++
++	rsig_key( key );
++	memset( ipad, 0x36, 64 );
++	memset( opad, 0x5c, 64 );
++	for( int i = 0; i < 32; i++ )
++	{
++		ipad[i] ^= key[i];
++		opad[i] ^= key[i];
++	}
++	rsig_init( &c ); rsig_update( &c, ipad, 64 ); rsig_update( &c, msg, len ); rsig_final( &c, inner );
++	rsig_init( &c ); rsig_update( &c, opad, 64 ); rsig_update( &c, inner, 32 ); rsig_final( &c, mac );
++	for( int i = 0; i < 16; i++ )
++		snprintf( out + i * 2, 3, "%02x", mac[i] );
++	memset( key, 0, sizeof( key ));
++}
++
++// line = "v2|...|<sig>": true if the signature matches the rest of the line
++static int rsig_check( const char *line )
++{
++	const char *bar = strrchr( line, '|' );
++	char sig[33];
++	if( !bar || strncmp( line, "v2|", 3 ) || strlen( bar + 1 ) < 32 )
++		return 0;
++	rsig_sign( line, (size_t)( bar - line ), sig );
++	return !strncmp( sig, bar + 1, 32 );
++}
++
++#endif // RANKED_SIG_H
+diff --git a/cl_dll/text_message.cpp b/cl_dll/text_message.cpp
+index c298877..20b882f 100644
+--- a/cl_dll/text_message.cpp
++++ b/cl_dll/text_message.cpp
+@@ -223,6 +223,9 @@ int CHudTextMessage::MsgFunc_TextMsg( const char *pszName, int iSize, void *pbuf
+ 
+ 		DrawUtils::DrawConsoleString( (ScreenWidth - len) / 2, ScreenHeight / 3, psz );
+ 
++		// keep center messages (buy errors, round events...) in the console/log for diagnostics
++		if( gEngfuncs.pfnGetCvarFloat( "developer" ) > 0.0f )
++			gEngfuncs.Con_Printf( "centerprint: %s\n", psz );
+ 		CenterPrint( psz );
+ 		break;
+ 	}
+diff --git a/cl_dll/train.cpp b/cl_dll/train.cpp
+index 56f6b9b..c2b5876 100644
+--- a/cl_dll/train.cpp
++++ b/cl_dll/train.cpp
+@@ -56,7 +56,7 @@ int CHudTrain::Draw(float fTime)
+ 		SPR_Set(m_hSprite, r, g, b );
+ 
+ 		// This should show up to the right and part way up the armor number
+-		y = ScreenHeight - SPR_Height(m_hSprite,0) - gHUD.m_iFontHeight;
++		y = ScreenHeight - SPR_Height(m_hSprite,0) - gHUD.m_iFontHeight - gHUD.SafeMargin();
+ 		x = ScreenWidth/3 + SPR_Width(m_hSprite,0)/4;
+ 
+ 		SPR_DrawAdditive( m_iPos - 1,  x, y, NULL);
+diff --git a/cl_dll/view.cpp b/cl_dll/view.cpp
+index b3a5651..581e063 100644
+--- a/cl_dll/view.cpp
++++ b/cl_dll/view.cpp
+@@ -77,6 +77,7 @@ cvar_t	*v_centerspeed;
+ 
+ cvar_t	*cl_bobcycle;
+ cvar_t	*cl_bob;
++cvar_t	*viewmodel_fov, *viewmodel_offset_x, *viewmodel_offset_y, *viewmodel_offset_z;
+ cvar_t	*cl_bobup;
+ cvar_t	*cl_waterdist;
+ cvar_t	*cl_chasedist;
+@@ -955,6 +956,15 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
+ 	V_CalcQuakeGuns();
+ 	V_CalcViewModelLag( pparams, view->origin, view->angles );
+ 
++	// viewmodel_offset_x/y/z: right / forward / up, bounded so the weapon cannot hide the view or leave it
++	{
++		float ox = bound( -3.0f, viewmodel_offset_x->value, 3.0f );
++		float oy = bound( -3.0f, viewmodel_offset_y->value, 3.0f );
++		float oz = bound( -3.0f, viewmodel_offset_z->value, 3.0f );
++		for( int i = 0; i < 3; i++ )
++			view->origin[i] += pparams->right[i] * ox + pparams->forward[i] * oy + pparams->up[i] * oz;
++	}
++
+ 	// Smooth out whole view in multiplayer when on trains, lifts
+ 	if ( cl_vsmoothing && cl_vsmoothing->value && ( pparams->smoothing && ( pparams->maxclients > 1 ) ) )
+ 	{
+@@ -1845,8 +1855,199 @@ void V_CalcThirdPersonRefdef( ref_params_t *pparams )
+ 	ent->latched.prevangles[PITCH] = pitch;
+ }
+ 
++/*
++=============
++V_JumpStats
++
++cl_jumpstats 1: on each landing, print takeoff->apex height, air time, horizontal distance
++and speeds, from the predicted player state. Used as the reference bench for movement
++physics at different framerates (README, Phase 0 / J2).
++=============
++*/
++static cvar_t *cl_jumpstats;
++
++static void V_JumpStats( const struct ref_params_s *pparams )
++{
++	static bool   inAir, wasGround;
++	static float  takeoffTime, maxZ, takeoffSpeed, takeoffVz;
++	static vec3_t takeoffOrg;
++	static int    frames;
++	static bool   ducked;
++	static vec3_t lastGroundOrg; // origin on the last on-ground frame = real takeoff point
++
++	if( !cl_jumpstats || cl_jumpstats->value <= 0.0f || pparams->intermission || g_iUser1 || pparams->paused )
++	{
++		inAir = false;
++		wasGround = pparams->onground != 0;
++		return;
++	}
++
++	const float *org = pparams->simorg;
++	const float *vel = pparams->simvel;
++	const bool ground = pparams->onground != 0;
++
++	// cl_jumpstats 2: frame by frame trace around takeoff and landing
++	static int traceFrames;
++	static float prevT, prevZ, prevVz; static bool prevGround;
++	if( cl_jumpstats->value >= 2.0f )
++	{
++		if( ground != wasGround )
++		{
++			gEngfuncs.Con_Printf( "jumptrace:   prev t %.4f ground %d z %.3f vz %.2f\n", prevT, prevGround, prevZ, prevVz );
++			traceFrames = 4;
++		}
++		if( traceFrames > 0 )
++		{
++			gEngfuncs.Con_Printf( "jumptrace:   t %.4f (+%.1f ms) ground %d z %.3f vz %.2f speed %.2f\n", pparams->time,
++				( pparams->time - prevT ) * 1000.0f, ground, org[2], vel[2], sqrt( vel[0] * vel[0] + vel[1] * vel[1] ));
++			traceFrames--;
++		}
++		prevT = pparams->time; prevZ = org[2]; prevVz = vel[2]; prevGround = ground;
++	}
++
++	if( wasGround && !ground )
++	{
++		inAir = true;
++		takeoffTime = pparams->time - pparams->frametime; // left the ground during the previous frame
++		VectorCopy( lastGroundOrg, takeoffOrg );
++		maxZ = org[2];
++		takeoffSpeed = sqrt( vel[0] * vel[0] + vel[1] * vel[1] );
++		takeoffVz = vel[2];
++		frames = 1;
++		ducked = pparams->viewheight[2] < 15.0f;
++	}
++	else if( inAir && !ground )
++	{
++		if( org[2] > maxZ ) maxZ = org[2];
++		if( pparams->viewheight[2] < 15.0f ) ducked = true;
++		frames++;
++	}
++	else if( inAir && ground )
++	{
++		const float air = pparams->time - takeoffTime;
++		const float dx = org[0] - takeoffOrg[0], dy = org[1] - takeoffOrg[1];
++		const float landSpeed = sqrt( vel[0] * vel[0] + vel[1] * vel[1] );
++
++		gEngfuncs.Con_Printf( "jumpstats: %s%s apex %.2f u, air %.0f ms, dist %.1f u, dz %.1f u, speed %.1f -> %.1f u/s, vz after 1st frame %.1f, %d frames (%.0f fps)\n",
++			takeoffVz > 100.0f ? "jump" : "fall", ducked ? "+duck" : "",
++			maxZ - takeoffOrg[2], air * 1000.0f, sqrt( dx * dx + dy * dy ), org[2] - takeoffOrg[2],
++			takeoffSpeed, landSpeed, takeoffVz, frames, air > 0.0f ? frames / air : 0.0f );
++		inAir = false;
++	}
++
++	if( ground )
++		VectorCopy( org, lastGroundOrg );
++	wasGround = ground;
++}
++
++/*
++=============
++V_MoveStats
++
++cl_movestats 1: ground acceleration (0 -> 95 % of the speed reached) and braking
++(from the peak speed down to a stop): time and distance, from the predicted state.
++=============
++*/
++static cvar_t *cl_movestats;
++
++static void V_MoveStats( const struct ref_params_s *pparams )
++{
++	static int    state; // 0 idle, 1 accelerating, 2 moving, 3 braking
++	static float  t0, peak, lastSpeed, steadySince;
++	static vec3_t oSteady; // position when the speed stopped changing
++	static vec3_t o0;
++
++	if( !cl_movestats || cl_movestats->value <= 0.0f || pparams->intermission || g_iUser1 || pparams->paused )
++	{
++		state = 0;
++		return;
++	}
++
++	const float *org = pparams->simorg;
++	const float *vel = pparams->simvel;
++	const float speed = sqrt( vel[0] * vel[0] + vel[1] * vel[1] );
++	const float t = pparams->time;
++	float dx, dy;
++
++	if( !pparams->onground )
++	{
++		state = 0; // only ground movement is measured here (jumps: cl_jumpstats)
++		lastSpeed = speed;
++		return;
++	}
++
++	static int traceFrames;
++	if( cl_movestats->value >= 2.0f )
++	{
++		if( state == 0 && speed > 1.0f && lastSpeed <= 1.0f )
++			traceFrames = 8;
++		if( traceFrames > 0 )
++		{
++			gEngfuncs.Con_Printf( "movetrace:   t %.4f speed %.3f x %.3f y %.3f\n", t, speed, org[0], org[1] );
++			traceFrames--;
++		}
++	}
++
++	switch( state )
++	{
++	case 0:
++		if( speed > 1.0f && lastSpeed <= 1.0f )
++		{
++			state = 1; t0 = t - pparams->frametime; VectorCopy( org, o0 ); peak = speed; steadySince = t; VectorCopy( org, oSteady );
++		}
++		else if( speed < lastSpeed - 0.5f && lastSpeed > 100.0f )
++		{
++			state = 3; t0 = t - pparams->frametime; VectorCopy( org, o0 ); peak = lastSpeed;
++		}
++		break;
++	case 1:
++		if( speed > peak ) peak = speed;
++		if( speed < lastSpeed - 0.5f ) // started braking before reaching a steady speed
++		{
++			state = 3; t0 = t - pparams->frametime; VectorCopy( org, o0 ); peak = lastSpeed;
++		}
++		else if( fabs( speed - lastSpeed ) >= 0.01f || speed <= 100.0f )
++		{
++			steadySince = t;
++			VectorCopy( org, oSteady );
++		}
++		else if( t - steadySince >= 0.03f ) // speed unchanged for 30 ms: max speed reached
++		{
++			dx = oSteady[0] - o0[0]; dy = oSteady[1] - o0[1];
++			gEngfuncs.Con_Printf( "movestats: accel 0 -> %.1f u/s in %.0f ms, %.1f u (%.0f fps)\n",
++				speed, ( steadySince - t0 ) * 1000.0f, sqrt( dx * dx + dy * dy ), pparams->frametime > 0.0f ? 1.0f / pparams->frametime : 0.0f );
++			state = 2;
++		}
++		break;
++	case 2:
++		if( speed < lastSpeed - 0.5f )
++		{
++			state = 3; t0 = t - pparams->frametime; VectorCopy( org, o0 ); peak = lastSpeed;
++		}
++		break;
++	case 3:
++		if( speed > lastSpeed + 0.5f )
++		{
++			state = 1; t0 = t - pparams->frametime; VectorCopy( org, o0 ); peak = speed;
++		}
++		else if( speed <= 1.0f )
++		{
++			dx = org[0] - o0[0]; dy = org[1] - o0[1];
++			gEngfuncs.Con_Printf( "movestats: brake %.1f -> 0 u/s in %.0f ms, %.1f u (%.0f fps)\n",
++				peak, ( t - t0 ) * 1000.0f, sqrt( dx * dx + dy * dy ), pparams->frametime > 0.0f ? 1.0f / pparams->frametime : 0.0f );
++			state = 0;
++		}
++		break;
++	}
++
++	lastSpeed = speed;
++}
++
+ void DLLEXPORT V_CalcRefdef( struct ref_params_s *pparams )
+ {
++	V_JumpStats( pparams );
++	V_MoveStats( pparams );
++
+ 	// intermission / finale rendering
+ 	if ( pparams->intermission )
+ 	{
+@@ -1885,9 +2086,16 @@ void V_Init (void)
+ 	cl_bobcycle			= gEngfuncs.pfnRegisterVariable( "cl_bobcycle","0.8", 0 );// best default for my experimental gun wag (sjb)
+ 	cl_bob				= gEngfuncs.pfnRegisterVariable( "cl_bob","0.01", FCVAR_ARCHIVE );// best default for my experimental gun wag (sjb)
+ 	cl_bobup			= gEngfuncs.pfnRegisterVariable( "cl_bobup","0.5", 0 );
++	// weapon position and field of view (0 = classic CS 1.6); the fov is used by the renderer (ref_gl)
++	viewmodel_fov      = gEngfuncs.pfnRegisterVariable( "viewmodel_fov", "0", FCVAR_ARCHIVE );
++	viewmodel_offset_x = gEngfuncs.pfnRegisterVariable( "viewmodel_offset_x", "0", FCVAR_ARCHIVE );
++	viewmodel_offset_y = gEngfuncs.pfnRegisterVariable( "viewmodel_offset_y", "0", FCVAR_ARCHIVE );
++	viewmodel_offset_z = gEngfuncs.pfnRegisterVariable( "viewmodel_offset_z", "0", FCVAR_ARCHIVE );
+ 	cl_waterdist		= gEngfuncs.pfnRegisterVariable( "cl_waterdist","4", 0 );
+ 	cl_chasedist		= gEngfuncs.pfnRegisterVariable( "cl_chasedist","112", 0 );
+ 
+ 	cl_quakeguns		= gEngfuncs.pfnRegisterVariable( "cl_quakeguns", "0", FCVAR_ARCHIVE );
+ 	cl_weaponlag		= gEngfuncs.pfnRegisterVariable( "cl_weaponlag", "0", FCVAR_ARCHIVE );
++	cl_jumpstats		= gEngfuncs.pfnRegisterVariable( "cl_jumpstats", "0", FCVAR_ARCHIVE );
++	cl_movestats		= gEngfuncs.pfnRegisterVariable( "cl_movestats", "0", FCVAR_ARCHIVE );
+ }
+diff --git a/cl_dll/xhair_share.cpp b/cl_dll/xhair_share.cpp
+new file mode 100644
+index 0000000..721799a
+--- /dev/null
++++ b/cl_dll/xhair_share.cpp
+@@ -0,0 +1,293 @@
++/*
++xhair_share.cpp - crosshair share codes and named profiles (CS2-like)
++
++  xhair_code              print the share code of the current crosshair (XH-xxxxx-xxxxx-xxxxx-xxxxx)
++  xhair_apply <code>      apply a share code
++  xhair_save <name>       save the current crosshair as a profile (<gamedir>/xhair_<name>.cfg)
++  xhair_load <name>       load a profile
++
++The code packs every xhair_* setting into 13 bytes (format version, flags, gap, size, thickness,
++outline, dynamic scale, RGBA, checksum), written in base32 without ambiguous characters.
++*/
++
++#include "hud.h"
++#include "cl_util.h"
++
++#include <stdio.h>
++#include <string.h>
++#include <stdlib.h>
++#include <ctype.h>
++
++#define XHAIR_CODE_VERSION 2   // v2 adds the outline color; v1 codes (13 bytes) are still accepted
++#define XHAIR_CODE_BYTES   17
++#define XHAIR_CODE_BYTES_V1 13
++
++// Crockford base32: no I, L, O, U (typed I/L/O are read as 1/1/0)
++static const char kBase32[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
++
++static float CvarF( const char *name ) { return gEngfuncs.pfnGetCvarFloat( name ); }
++
++// set directly (not through the command buffer) so a following xhair_code / xhair_save sees it
++static void SetCvar( const char *name, const char *value )
++{
++	gEngfuncs.Cvar_Set( name, value );
++}
++
++static void SetCvarF( const char *name, float value )
++{
++	gEngfuncs.Cvar_SetValue( name, value );
++}
++
++static int Clamp( int v, int lo, int hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }
++
++static void Pack( unsigned char *b )
++{
++	memset( b, 0, XHAIR_CODE_BYTES );
++	int r = 0, g = 255, bl = 0, a = 255;
++	cvar_t *color = gEngfuncs.pfnGetCvarPointer( "xhair_color" );
++	if( color )
++		sscanf( color->string, "%d %d %d %d", &r, &g, &bl, &a );
++
++	// outline color; alpha -1 (follow the crosshair alpha) is stored as the flag "auto"
++	int pr = 0, pg = 0, pb = 0, pa = -1;
++	cvar_t *padcol = gEngfuncs.pfnGetCvarPointer( "xhair_pad_color" );
++	if( padcol && sscanf( padcol->string, "%d %d %d %d", &pr, &pg, &pb, &pa ) != 4 )
++		pr = pg = pb = 0, pa = -1;
++
++	int flags = 0;
++	if( pa < 0 )                              flags |= 64;
++	if( CvarF( "xhair_enable" ) )             flags |= 1;
++	if( CvarF( "xhair_dot" ) )                flags |= 2;
++	if( CvarF( "xhair_t" ) )                  flags |= 4;
++	if( CvarF( "xhair_additive" ) )           flags |= 8;
++	if( CvarF( "xhair_dynamic_move" ) )       flags |= 16;
++	if( CvarF( "xhair_gap_useweaponvalue" ) ) flags |= 32;
++
++	int gap = Clamp( (int)( CvarF( "xhair_gap" ) * 10.0f + ( CvarF( "xhair_gap" ) >= 0 ? 0.5f : -0.5f )), -32768, 32767 );
++
++	b[0] = XHAIR_CODE_VERSION;
++	b[1] = (unsigned char)flags;
++	b[2] = (unsigned char)( ( gap >> 8 ) & 0xff );
++	b[3] = (unsigned char)( gap & 0xff );
++	b[4] = (unsigned char)Clamp( (int)( CvarF( "xhair_size" ) * 10.0f + 0.5f ), 0, 255 );
++	b[5] = (unsigned char)Clamp( (int)( CvarF( "xhair_thick" ) * 10.0f + 0.5f ), 0, 255 );
++	b[6] = (unsigned char)Clamp( (int)CvarF( "xhair_pad" ), 0, 255 );
++	b[7] = (unsigned char)Clamp( (int)( CvarF( "xhair_dynamic_scale" ) * 100.0f + 0.5f ), 0, 255 );
++	b[8] = (unsigned char)Clamp( r, 0, 255 );
++	b[9] = (unsigned char)Clamp( g, 0, 255 );
++	b[10] = (unsigned char)Clamp( bl, 0, 255 );
++	b[11] = (unsigned char)Clamp( a, 0, 255 );
++	b[12] = (unsigned char)Clamp( pr, 0, 255 );
++	b[13] = (unsigned char)Clamp( pg, 0, 255 );
++	b[14] = (unsigned char)Clamp( pb, 0, 255 );
++	b[15] = (unsigned char)( pa < 0 ? 255 : Clamp( pa, 0, 255 ));
++	// b[16]: checksum of b[0..15]
++	unsigned char sum = 0x5A;
++	for( int i = 0; i < 16; i++ )
++		sum = (unsigned char)( ( sum << 1 | sum >> 7 ) ^ b[i] );
++	b[16] = sum;
++}
++
++static bool Unpack( const unsigned char *b, int len )
++{
++	// v1 codes (13 bytes, no outline color) and v2 codes (17 bytes)
++	int body = ( len == XHAIR_CODE_BYTES_V1 ) ? 12 : 16;
++	unsigned char sum = 0x5A;
++	for( int i = 0; i < body; i++ )
++		sum = (unsigned char)( ( sum << 1 | sum >> 7 ) ^ b[i] );
++	if( sum != b[body] || b[0] != ( len == XHAIR_CODE_BYTES_V1 ? 1 : XHAIR_CODE_VERSION ))
++		return false;
++
++	int flags = b[1];
++	short gap = (short)( ( b[2] << 8 ) | b[3] );
++	char color[32];
++
++	SetCvar( "xhair_enable", ( flags & 1 ) ? "1" : "0" );
++	SetCvar( "xhair_dot", ( flags & 2 ) ? "1" : "0" );
++	SetCvar( "xhair_t", ( flags & 4 ) ? "1" : "0" );
++	SetCvar( "xhair_additive", ( flags & 8 ) ? "1" : "0" );
++	SetCvar( "xhair_dynamic_move", ( flags & 16 ) ? "1" : "0" );
++	SetCvar( "xhair_gap_useweaponvalue", ( flags & 32 ) ? "1" : "0" );
++	SetCvarF( "xhair_gap", gap / 10.0f );
++	SetCvarF( "xhair_size", b[4] / 10.0f );
++	SetCvarF( "xhair_thick", b[5] / 10.0f );
++	SetCvarF( "xhair_pad", b[6] );
++	SetCvarF( "xhair_dynamic_scale", b[7] / 100.0f );
++	snprintf( color, sizeof( color ), "%d %d %d %d", b[8], b[9], b[10], b[11] );
++	SetCvar( "xhair_color", color );
++
++	if( len != XHAIR_CODE_BYTES_V1 )
++	{
++		if( ( flags & 64 ) || b[15] == 255 )
++			snprintf( color, sizeof( color ), "%d %d %d -1", b[12], b[13], b[14] );
++		else
++			snprintf( color, sizeof( color ), "%d %d %d %d", b[12], b[13], b[14], b[15] );
++	}
++	else
++		snprintf( color, sizeof( color ), "0 0 0 -1" ); // old codes: black outline
++	SetCvar( "xhair_pad_color", color );
++	return true;
++}
++
++// 13 bytes = 104 bits -> 21 base32 symbols (last one carries 4 bits), grouped by 5 with dashes
++static void Encode( const unsigned char *b, char *out, size_t outlen )
++{
++	char sym[32];
++	int n = 0, bits = 0, acc = 0;
++
++	for( int i = 0; i < XHAIR_CODE_BYTES; i++ )
++	{
++		acc = ( acc << 8 ) | b[i];
++		bits += 8;
++		while( bits >= 5 )
++		{
++			sym[n++] = kBase32[( acc >> ( bits - 5 )) & 31];
++			bits -= 5;
++		}
++	}
++	if( bits > 0 )
++		sym[n++] = kBase32[( acc << ( 5 - bits )) & 31];
++
++	size_t o = 0;
++	o += snprintf( out + o, outlen - o, "XH" );
++	for( int i = 0; i < n && o + 2 < outlen; i++ )
++	{
++		if( i % 5 == 0 )
++			out[o++] = '-';
++		out[o++] = sym[i];
++	}
++	out[o] = 0;
++}
++
++static int Decode( const char *code, unsigned char *b )
++{
++	int bits = 0, acc = 0, n = 0;
++
++	// skip the "XH" prefix, ignore dashes, spaces and case; accept O/I/L typed for 0/1/1
++	if( !strncasecmp( code, "XH", 2 ))
++		code += 2;
++
++	for( ; *code && n < XHAIR_CODE_BYTES; code++ )
++	{
++		int c = toupper( (unsigned char)*code );
++		if( c == '-' || c == ' ' )
++			continue;
++		if( c == 'O' ) c = '0';
++		if( c == 'I' || c == 'L' ) c = '1';
++
++		const char *p = strchr( kBase32, c );
++		if( !p || !c )
++			return 0;
++
++		acc = ( acc << 5 ) | (int)( p - kBase32 );
++		bits += 5;
++		if( bits >= 8 )
++		{
++			b[n++] = (unsigned char)(( acc >> ( bits - 8 )) & 0xff );
++			bits -= 8;
++		}
++	}
++	return ( n == XHAIR_CODE_BYTES || n == XHAIR_CODE_BYTES_V1 ) ? n : 0;
++}
++
++static void XHair_Code_f( void )
++{
++	unsigned char b[XHAIR_CODE_BYTES];
++	char code[64];
++
++	Pack( b );
++	Encode( b, code, sizeof( code ));
++	gEngfuncs.Con_Printf( "Crosshair code: %s\n(share it, apply with: xhair_apply %s)\n", code, code );
++
++	// also put it in the system clipboard, ready to paste to a friend
++	char cmd[96];
++	snprintf( cmd, sizeof( cmd ), "clipboard_copy %s\n", code );
++	gEngfuncs.pfnClientCmd( cmd );
++}
++
++static void XHair_Apply_f( void )
++{
++	unsigned char b[XHAIR_CODE_BYTES];
++	char code[128] = "";
++
++	// the code may have been split in several arguments if typed with spaces
++	for( int i = 1; i < gEngfuncs.Cmd_Argc(); i++ )
++		strncat( code, gEngfuncs.Cmd_Argv( i ), sizeof( code ) - strlen( code ) - 1 );
++
++	if( !code[0] )
++	{
++		gEngfuncs.Con_Printf( "usage: xhair_apply <code>   (get a code with xhair_code)\n" );
++		return;
++	}
++
++	int len = Decode( code, b );
++	if( !len || !Unpack( b, len ))
++	{
++		gEngfuncs.Con_Printf( "xhair_apply: invalid or corrupted crosshair code\n" );
++		return;
++	}
++	gEngfuncs.Con_Printf( "Crosshair applied.\n" );
++}
++
++static bool ProfileName( char *out, size_t len )
++{
++	if( gEngfuncs.Cmd_Argc() < 2 )
++		return false;
++
++	const char *name = gEngfuncs.Cmd_Argv( 1 );
++	size_t o = 0;
++	for( ; *name && o + 1 < len; name++ )
++	{
++		if( isalnum( (unsigned char)*name ) || *name == '_' || *name == '-' )
++			out[o++] = *name;
++	}
++	out[o] = 0;
++	return o > 0;
++}
++
++static void XHair_Save_f( void )
++{
++	char name[32], path[256], code[64];
++	unsigned char b[XHAIR_CODE_BYTES];
++
++	if( !ProfileName( name, sizeof( name )))
++	{
++		gEngfuncs.Con_Printf( "usage: xhair_save <name>   (letters, digits, - and _)\n" );
++		return;
++	}
++
++	snprintf( path, sizeof( path ), "%s/xhair_%s.cfg", gEngfuncs.pfnGetGameDirectory(), name );
++	FILE *f = fopen( path, "w" );
++	if( !f )
++	{
++		gEngfuncs.Con_Printf( "xhair_save: can't write %s\n", path );
++		return;
++	}
++
++	Pack( b );
++	Encode( b, code, sizeof( code ));
++	fprintf( f, "// crosshair profile \"%s\" - load it with: xhair_load %s\nxhair_apply %s\n", name, name, code );
++	fclose( f );
++	gEngfuncs.Con_Printf( "Crosshair saved as \"%s\" (%s)\n", name, code );
++}
++
++static void XHair_Load_f( void )
++{
++	char name[32], cmd[64];
++
++	if( !ProfileName( name, sizeof( name )))
++	{
++		gEngfuncs.Con_Printf( "usage: xhair_load <name>\n" );
++		return;
++	}
++	snprintf( cmd, sizeof( cmd ), "exec xhair_%s.cfg\n", name );
++	gEngfuncs.pfnClientCmd( cmd );
++}
++
++void XHair_InitCommands( void )
++{
++	gEngfuncs.pfnAddCommand( "xhair_code", XHair_Code_f );
++	gEngfuncs.pfnAddCommand( "xhair_apply", XHair_Apply_f );
++	gEngfuncs.pfnAddCommand( "xhair_save", XHair_Save_f );
++	gEngfuncs.pfnAddCommand( "xhair_load", XHair_Load_f );
++}
+diff --git a/common/interface.cpp b/common/interface.cpp
+index a13a9fd..3f9c94b 100644
+--- a/common/interface.cpp
++++ b/common/interface.cpp
+@@ -262,7 +262,7 @@ CreateInterfaceFn Sys_GetFactoryThis( void )
+ CreateInterfaceFn Sys_GetFactory( const char *pModuleName )
+ {
+ #if defined( _WIN32 )
+-	return static_cast<CreateInterfaceFn>( Sys_GetProcAddress( pModuleName, CREATEINTERFACE_PROCNAME ) );
++	return reinterpret_cast<CreateInterfaceFn>( Sys_GetProcAddress( pModuleName, CREATEINTERFACE_PROCNAME ) );
+ #else
+ 	// Linux gives this error:
+ 	//../public/interface.cpp: In function `IBaseInterface *(*Sys_GetFactory
+diff --git a/engine/APIProxy.h b/engine/APIProxy.h
+index b7f9eca..504e0bf 100644
+--- a/engine/APIProxy.h
++++ b/engine/APIProxy.h
+@@ -1,6 +1,7 @@
+ #ifndef __APIPROXY__
+ #define __APIPROXY__
+ 
++#include "enums.h" // netsrc_s must be declared before use (MinGW)
+ #include "archtypes.h"     // DAL
+ #include "netadr.h"
+ #include "Sequence.h"

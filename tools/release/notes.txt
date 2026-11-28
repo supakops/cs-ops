@@ -1,0 +1,4 @@
+J6 : nouveau lanceur CSTest (installation, mises à jour automatiques, journaux, règles).
+RANKED : onglets Matchmaking / Profile / History.
+Groupe : invite tes amis Steam et cherchez un match ensemble (même équipe).
+Format MR12.

@@ -1,0 +1,8 @@
+game/
+_to_delete/
+captures_chatgpt/
+*.zip
+*.log
+dist/
+beta_test/
+tools/launcher/*.exe

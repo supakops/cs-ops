@@ -1,0 +1,30 @@
+# Files of the CS:OPS client published by make_release.py (paths relative to game\).
+# Only our files: never anything from Valve (it comes from the player's Steam copy).
+# "!" excludes. "**" matches any sub-folder.
+xash3d.exe
+xash.dll
+ref_gl.dll
+menu.dll
+SDL2.dll
+filesystem_stdio.dll
+vgui.dll
+libgcc_s_dw2-1.dll
+libstdc++-6.dll
+libwinpthread-1.dll
+steam-broker.exe
+steam_api64.dll
+valve/extras.pk3
+cstrike/extras.pk3
+cstrike/cl_dlls/client.dll
+cstrike/cl_dlls/menu.dll
+cstrike/dlls/yapb.dll
+cstrike/conf/yapb.cfg
+cstrike/addons/yapb/conf/**
+cstrike/addons/yapb/data/graph/**
+cstrike/addons/yapb/data/train/**
+cstrike/mm_server.cfg
+cstrike/mm_warmup.cfg
+cstrike/mmami.cfg
+!**/*.log
+!**/logs/**
+!**/.gitkeep

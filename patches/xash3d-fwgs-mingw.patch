@@ -1,0 +1,2039 @@
+diff --git a/common/xash3d_types.h b/common/xash3d_types.h
+index 9b98264..1079b6f 100644
+--- a/common/xash3d_types.h
++++ b/common/xash3d_types.h
+@@ -123,7 +123,13 @@ typedef int qboolean;
+ 	#define ALLOC_CHECK( x )   __attribute__(( alloc_size( x )))
+ 	#define WARN_UNUSED_RESULT __attribute__(( warn_unused_result ))
+ 	#define MAYBE_UNUSED       __attribute__(( unused ))
+-	#define RENAME_SYMBOL( x ) asm( x )
++	#if defined( _WIN32 ) // MinGW x86 prefixes C symbols with '_', keep it so DLL exports resolve
++		#define XASH_SYM_STR_( x ) #x
++		#define XASH_SYM_STR( x ) XASH_SYM_STR_( x )
++		#define RENAME_SYMBOL( x ) asm( XASH_SYM_STR( __USER_LABEL_PREFIX__ ) x )
++	#else
++		#define RENAME_SYMBOL( x ) asm( x )
++	#endif
+ 	#if !defined( offsetof )
+ 		#define offsetof( s, m )   __builtin_offsetof( s, m )
+ 	#endif // !defined( offsetof )
+diff --git a/engine/client/cl_efrag.c b/engine/client/cl_efrag.c
+index ec7fdeb..f1b7fd2 100644
+--- a/engine/client/cl_efrag.c
++++ b/engine/client/cl_efrag.c
+@@ -181,7 +181,10 @@ void R_StoreEfrags( efrag_t **ppefrag, int framecount )
+ 
+ 		// how this could happen?
+ 		if( unlikely( clmodel->type < mod_brush || clmodel->type > mod_studio ))
++		{
++			ppefrag = &pefrag->leafnext; // advance, a bare continue would spin forever on this efrag
+ 			continue;
++		}
+ 
+ 		if( pent->visframe != framecount )
+ 		{
+diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
+index 48a7c27..385cb98 100644
+--- a/engine/client/cl_main.c
++++ b/engine/client/cl_main.c
+@@ -55,6 +55,8 @@ static CVAR_DEFINE_AUTO( cl_nodelta, "0", 0, "disable delta-compression for serv
+ CVAR_DEFINE( cl_crosshair, "crosshair", "1", FCVAR_ARCHIVE, "show weapon chrosshair" );
+ static CVAR_DEFINE_AUTO( cl_cmdbackup, "10", FCVAR_ARCHIVE, "how many additional history commands are sent" );
+ CVAR_DEFINE_AUTO( cl_showerror, "0", FCVAR_ARCHIVE, "show prediction error" );
++CVAR_DEFINE_AUTO( cl_netchoke, "0", 0, "percentage of packets held back by the client (choke), refreshed every second" );
++CVAR_DEFINE_AUTO( cl_predstats, "0", 0, "every 10 s, log how many server frames disagreed with the prediction and by how much" );
+ CVAR_DEFINE_AUTO( cl_bmodelinterp, "1", 0, "enable bmodel interpolation" );
+ static CVAR_DEFINE_AUTO( cl_lightstyle_lerping, "0", FCVAR_ARCHIVE, "enables animated light lerping (perfomance option)" );
+ CVAR_DEFINE_AUTO( cl_idealpitchscale, "0.8", 0, "how much to look up/down slopes and stairs when not using freelook" );
+@@ -70,6 +72,7 @@ CVAR_DEFINE_AUTO( cl_solid_players, "1", 0, "Make all players not solid (can't t
+ CVAR_DEFINE_AUTO( cl_updaterate, "20", FCVAR_USERINFO|FCVAR_ARCHIVE, "refresh rate of server messages" );
+ CVAR_DEFINE_AUTO( cl_showevents, "0", FCVAR_ARCHIVE, "show events playback" );
+ CVAR_DEFINE_AUTO( cl_cmdrate, "30", FCVAR_ARCHIVE, "Max number of command packets sent to server per second" );
++static CVAR_DEFINE_AUTO( cl_fixedtick, "10", 0, "duration in ms of every movement command: 10 = physics of 100 fps at any framerate (default, not archived); 0 = legacy one command per frame, for comparisons only" );
+ CVAR_DEFINE( cl_interp, "ex_interp", "0.1", FCVAR_ARCHIVE | FCVAR_FILTERABLE, "Interpolate object positions starting this many seconds in past" );
+ CVAR_DEFINE_AUTO( cl_nointerp, "0", 0, "disable interpolation of entities and players" );
+ static CVAR_DEFINE_AUTO( cl_dlmax, "0", FCVAR_USERINFO|FCVAR_ARCHIVE, "max allowed outcoming fragment size" );
+@@ -97,8 +100,8 @@ static CVAR_DEFINE_AUTO( topcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTE
+ static CVAR_DEFINE_AUTO( bottomcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTERABLE, "player bottom color" );
+ CVAR_DEFINE_AUTO( rate, "25000", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTERABLE, "player network rate" );
+ 
+-CVAR_DEFINE_AUTO( cl_ticket_generator, "revemu2013", FCVAR_ARCHIVE|FCVAR_PRIVILEGED, "you wouldn't steal a car" );
+-static CVAR_DEFINE_AUTO( cl_advertise_engine_in_name, "1", FCVAR_ARCHIVE|FCVAR_PRIVILEGED, "add [Xash3D] to the nickname when connecting to GoldSrc servers" );
++CVAR_DEFINE_AUTO( cl_ticket_generator, "steam", FCVAR_ARCHIVE|FCVAR_PRIVILEGED, "you wouldn't steal a car" );
++static CVAR_DEFINE_AUTO( cl_advertise_engine_in_name, "0", FCVAR_ARCHIVE|FCVAR_PRIVILEGED, "add [Xash3D] to the nickname when connecting to GoldSrc servers" );
+ static CVAR_DEFINE_AUTO( cl_log_outofband, "0", FCVAR_ARCHIVE, "log out of band messages, can be useful for server admins and for engine debugging" );
+ static CVAR_DEFINE_AUTO( cl_autorecord, "0", 0, "automatically start recording a demo after joining the server" );
+ 
+@@ -533,7 +536,7 @@ CL_ComputePacketLoss
+ */
+ static void CL_ComputePacketLoss( void )
+ {
+-	int lost = 0;
++	int lost = 0, choked = 0;
+ 
+ 	if( host.realtime < cls.packet_loss_recalc_time )
+ 		return;
+@@ -544,9 +547,12 @@ static void CL_ComputePacketLoss( void )
+ 	{
+ 		if( cl.frames[i & CL_UPDATE_MASK].receivedtime == -1.0 )
+ 			lost++;
++		if( cl.frames[i & CL_UPDATE_MASK].choked )
++			choked++;
+ 	}
+ 
+ 	cls.packet_loss = lost * 100.0f / (float)CL_UPDATE_BACKUP;
++	Cvar_DirectSetValue( &cl_netchoke, choked * 100.0f / (float)CL_UPDATE_BACKUP );
+ }
+ 
+ /*
+@@ -749,7 +755,15 @@ static void CL_UpdateClientData( void )
+ CL_CreateCmd
+ =================
+ */
+-static void CL_CreateCmd( void )
++enum
++{
++	CMD_CLASSIC = 0, // one command per rendered frame (stock behaviour)
++	CMD_TICK,        // cl_fixedtick: real command of a fixed duration
++	CMD_VIRTUAL,     // cl_fixedtick: render-only frame, predicted but never sent
++	CMD_TICK_REPEAT, // cl_fixedtick under 1000 / step fps: extra tick of the same frame, input already read
++};
++
++static void CL_CreateCmd( int mode, int tick_ms )
+ {
+ 	usercmd_t nullcmd = { 0 }, *cmd;
+ 	runcmd_t  *pcmd;
+@@ -780,6 +794,11 @@ static void CL_CreateCmd( void )
+ 	// ms can't be negative, rely on error accumulation only if FPS > 1000
+ 	ms = Q_min( ms, 255 );
+ 
++	if( mode == CMD_TICK || mode == CMD_TICK_REPEAT )
++		ms = tick_ms;
++	else if( mode == CMD_VIRTUAL )
++		ms = Q_min( (int)cl.fixedtick_accum, 255 ); // time already elapsed in the pending tick
++
+ 	CL_SetSolidEntities();
+ 	CL_PushPMStates();
+ 	CL_SetSolidPlayers( cl.playernum );
+@@ -804,9 +823,24 @@ static void CL_CreateCmd( void )
+ 	}
+ 
+ 	qboolean  active = (( cls.signon == SIGNONS ) && !cl.paused && !cls.demoplayback );
+-	Platform_PreCreateMove();
+-	clgame.dllFuncs.CL_CreateMove( host.frametime, cmd, active );
+-	IN_EngineAppendMove( host.frametime, cmd, active );
++
++	if( mode == CMD_TICK_REPEAT )
++	{
++		// same frame, input already consumed: repeat the previous command with held buttons only
++		*cmd = cl.cmd;
++		VectorCopy( cl.viewangles, cmd->viewangles );
++		cmd->buttons = cl.fixedtick_heldbuttons;
++		cmd->impulse = 0;
++		cmd->weaponselect = 0;
++	}
++	else
++	{
++		Platform_PreCreateMove();
++		clgame.dllFuncs.CL_CreateMove( host.frametime, cmd, active );
++		IN_EngineAppendMove( host.frametime, cmd, active );
++		cl.fixedtick_heldbuttons = cmd->buttons;
++		cl.fixedtick_upseen |= ~cmd->buttons;
++	}
+ 
+ 	CL_PopPMStates();
+ 
+@@ -815,6 +849,58 @@ static void CL_CreateCmd( void )
+ 		CL_ComputeClientInterpolationAmount( &pcmd->cmd );
+ 		pcmd->cmd.lightlevel = cl.local.light_level;
+ 		pcmd->cmd.msec = ms;
++
++		// buttons of a fixed tick = current state + any press seen since the last tick, but a press
++		// only counts if the button was up in the last tick: a tap is never lost, and a button
++		// toggled every frame (mouse wheel jump) still alternates down/up like at 1000 / step fps
++		cl.fixedtick_pending = ( mode == CMD_VIRTUAL );
++
++		if( mode == CMD_VIRTUAL )
++		{
++			// an attack pressed between two ticks fires with the angles of the frame it was
++			// pressed in, not those of the tick up to 10 ms later (flick shots stay accurate)
++			const int fire = ( IN_ATTACK | IN_ATTACK2 ) & pcmd->cmd.buttons & ~cl.fixedtick_buttons & ~cl.fixedtick_lastbuttons;
++			if( fire && !cl.fixedtick_haveangles )
++			{
++				VectorCopy( pcmd->cmd.viewangles, cl.fixedtick_fireangles );
++				cl.fixedtick_haveangles = true;
++			}
++
++			cl.fixedtick_buttons |= pcmd->cmd.buttons;
++			if( !cl.fixedtick_impulse )
++				cl.fixedtick_impulse = pcmd->cmd.impulse;
++
++			pcmd->cmd.buttons |= cl.fixedtick_buttons & ~cl.fixedtick_lastbuttons;
++			// held at the last tick but released since: this tick must carry the release
++			pcmd->cmd.buttons &= ~( cl.fixedtick_lastbuttons & cl.fixedtick_upseen );
++			pcmd->cmd.impulse = 0;
++			// prediction only: no weapon events or sounds, the real tick will run them once
++			pcmd->processedfuncs = true;
++		}
++		else if( mode == CMD_TICK )
++		{
++			pcmd->cmd.buttons |= cl.fixedtick_buttons & ~cl.fixedtick_lastbuttons;
++			// a button held at the last tick and released since (fast taps, mouse wheel) is sent
++			// released now and pressed again on the next tick: the game only re-triggers jump /
++			// semi-auto fire on a press that follows a released command, like at 100 fps
++			pcmd->cmd.buttons &= ~( cl.fixedtick_lastbuttons & cl.fixedtick_upseen );
++			cl.fixedtick_upseen = 0;
++			if( !pcmd->cmd.impulse )
++				pcmd->cmd.impulse = cl.fixedtick_impulse;
++			if( cl.fixedtick_haveangles )
++			{
++				VectorCopy( cl.fixedtick_fireangles, pcmd->cmd.viewangles ); // the view itself keeps cl.viewangles
++				cl.fixedtick_haveangles = false;
++	cl.fixedtick_upseen = 0;
++			}
++			cl.fixedtick_lastbuttons = pcmd->cmd.buttons;
++			cl.fixedtick_buttons = 0;
++			cl.fixedtick_impulse = 0;
++		}
++		else if( mode == CMD_TICK_REPEAT )
++		{
++			cl.fixedtick_lastbuttons = pcmd->cmd.buttons;
++		}
+ 	}
+ 
+ 	input_override |= CL_ProcessOverviewCmds( &pcmd->cmd );
+@@ -1040,8 +1126,44 @@ Called every frame to builds and sends a command packet to the server.
+ */
+ static void CL_SendCommand( void )
+ {
++	// cl_fixedtick: movement commands always last cl_fixedtick ms, so player physics (friction,
++	// acceleration, jump penalties) behave like at 1000 / cl_fixedtick fps whatever the framerate.
++	// Mouse and keys are still read every frame, the view is predicted with a partial command.
++	if( cl_fixedtick.value >= 1.0f && cls.state == ca_active && !cls.demoplayback && !cl.background && cl.maxclients > 1 )
++	{
++		const int step = (int)bound( 1.0f, cl_fixedtick.value, 50.0f );
++
++		cl.fixedtick_accum += host.frametime * 1000.0;
++
++		if( cl.fixedtick_accum < step )
++		{
++			CL_CreateCmd( CMD_VIRTUAL, 0 ); // nothing is sent this frame
++			return;
++		}
++
++		// below 1000 / step fps several ticks are due: send that many commands of exactly step ms
++		// (input is read once, the extra ones repeat it), so physics stays the same at low fps too
++		int ticks = (int)( cl.fixedtick_accum / step );
++
++		cl.fixedtick_accum -= ticks * step;
++		ticks = Q_min( ticks, 10 ); // long hitch: don't flood the server, that time is dropped
++
++		for( int k = 0; k < ticks; k++ )
++		{
++			CL_CreateCmd( k == 0 ? CMD_TICK : CMD_TICK_REPEAT, step );
++			CL_WritePacket();
++		}
++		return;
++	}
++
++	cl.fixedtick_accum = 0.0;
++	cl.fixedtick_buttons = 0;
++	cl.fixedtick_impulse = 0;
++	cl.fixedtick_lastbuttons = 0;
++	cl.fixedtick_haveangles = false;
++
+ 	// we create commands even if a demo is playing,
+-	CL_CreateCmd();
++	CL_CreateCmd( CMD_CLASSIC, 0 );
+ 
+ 	// clc_move, userinfo etc
+ 	CL_WritePacket();
+@@ -1291,6 +1413,14 @@ static void CL_SendConnectPacket( connprotocol_t proto, int challenge )
+ 				cls.timestart = Platform_DoubleTime();
+ 				return;
+ 			}
++
++			// cstest: don't fall back to an emulated ticket on Steam servers,
++			// tell the player what is missing instead
++			const char *msg = "Steam authentication unavailable.\nStart Steam (logged in with an account owning the game) and launch the game with Jouer.bat so steam-broker runs.";
++			Con_Printf( S_ERROR "%s\n", msg );
++			CL_Disconnect();
++			UI_ShowMessageBox( msg );
++			return;
+ 		}
+ 
+ 		CL_SendGoldSrcConnectPacket( adr, challenge, NULL, 0 );
+@@ -1881,6 +2011,8 @@ static void CL_InternetServers_f( void )
+ 
+ 	cls.internetservers_nat = cl_nat.value != 0.0f;
+ 	cls.internetservers_pending = true;
++	cls.gs_scan_time = host.realtime;
++	cls.gs_master_pages = 0;
+ 	Q_strncpy( cls.internetservers_customfilter, Cmd_Argv( 1 ), sizeof( cls.internetservers_customfilter ));
+ 
+ 	// the key is dead extension, keep for compatibility until we use UDP based master server protocol
+@@ -2344,7 +2476,20 @@ static void CL_NetRequestChallenge( netadr_t from, sizebuf_t *msg )
+ 
+ 		nr->challenge = challenge;
+ 		CL_NetRequestSend( nr );
+-		break;
++		return;
++	}
++
++	// cstest: server browser info query (sent by NET_QueryServerByAddress),
++	// Steam servers answer A2S_INFO with a challenge since 2020
++	if( host.realtime - cls.gs_scan_time < 60.0 )
++	{
++		byte buf[64];
++		sizebuf_t req;
++
++		MSG_Init( &req, "InfoChallenge", buf, sizeof( buf ));
++		MSG_WriteString( &req, A2S_GOLDSRC_INFO );
++		MSG_WriteLong( &req, challenge );
++		Netchan_OutOfBand( NS_CLIENT, from, MSG_GetNumBytesWritten( &req ), MSG_GetData( &req ));
+ 	}
+ }
+ 
+@@ -2822,6 +2967,9 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
+ 		}
+ 	}
+ 
++	netadr_t lastadr = { 0 };
++	qboolean list_ended = false;
++
+ 	// serverlist got from masterserver
+ 	while( MSG_GetNumBitsLeft( msg ) > 8 )
+ 	{
+@@ -2844,12 +2992,25 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
+ 
+ 		// list is ends here
+ 		if( !servadr.port )
++		{
++			list_ended = true;
+ 			break;
++		}
+ 
++		lastadr = servadr;
+ 		NET_Config( true, false ); // allow remote
+ 		NET_QueryServerByAddress( servadr, proto );
+ 	}
+ 
++	// cstest: Steam master replies in pages of ~230 servers, the last address
++	// is used as the seed of the next page, until it sends 0.0.0.0:0
++	if( proto == PROTO_GOLDSRC && !list_ended && lastadr.port && cls.gs_master_pages < 20 )
++	{
++		cls.gs_master_pages++;
++		cls.gs_scan_time = host.realtime;
++		NET_MasterQueryGoldSrcPage( from, lastadr, cls.internetservers_customfilter );
++	}
++
+ 	CL_NotifyServerListResponse();
+ }
+ 
+@@ -3142,6 +3303,7 @@ static void CL_ReadPackets( void )
+ 		if( host.realtime - cls.netchan.last_received > cl_timeout.value )
+ 		{
+ 			Con_Printf( "\nServer connection timed out.\n" );
++			SteamBroker_NoteServerDrop( ); // cstest: ranked host check
+ 			CL_Disconnect();
+ 			return;
+ 		}
+@@ -3738,11 +3900,14 @@ static void CL_InitLocal( void )
+ 	Cvar_RegisterVariable( &cl_smoothtime );
+ 	Cvar_RegisterVariable( &cl_cmdbackup );
+ 	Cvar_RegisterVariable( &cl_cmdrate );
++	Cvar_RegisterVariable( &cl_fixedtick );
++	Cvar_RegisterVariable( &cl_netchoke );
+ 	Cvar_RegisterVariable( &cl_draw_particles );
+ 	Cvar_RegisterVariable( &cl_draw_tracers );
+ 	Cvar_RegisterVariable( &cl_draw_beams );
+ 	Cvar_RegisterVariable( &cl_lightstyle_lerping );
+ 	Cvar_RegisterVariable( &cl_showerror );
++	Cvar_RegisterVariable( &cl_predstats );
+ 	Cvar_RegisterVariable( &cl_bmodelinterp );
+ 	Cvar_RegisterVariable( &cl_clockreset );
+ 	Cvar_RegisterVariable( &cl_fixtimerate );
+diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
+index 51b5def..dae7ea5 100644
+--- a/engine/client/cl_steam.c
++++ b/engine/client/cl_steam.c
+@@ -45,6 +45,24 @@ GNU General Public License for more details.
+ #define SBRK_CONNECT_RETRY_DELAY	5.0
+ #define SBRK_TICKET_SIZE_MAX 		2048
+ 
++// cstest: matchmaking through the broker (Steam lobbies + ping locations)
++#define MM_VERSION "cstest1"
++#define SBRK_MM_HEADER "sb_mm\n"
++static CVAR_DEFINE_AUTO( mm_size, "10", FCVAR_ARCHIVE, "matchmaking: players per match" );
++static CVAR_DEFINE_AUTO( mm_maxping, "50", FCVAR_ARCHIVE, "matchmaking: highest ping (ms) allowed between the host and any player" );
++static CVAR_DEFINE_AUTO( mm_map, "de_dust2", 0, "matchmaking: map of the last match found" );
++// competitive map pool, in the order of the bits of the map mask sent to the broker
++static const char *mm_pool[] = { "de_dust2", "de_inferno", "de_nuke", "de_train", "de_cbble", "de_aztec" };
++static CVAR_DEFINE_AUTO( mm_maps, "de_dust2 de_inferno de_nuke de_train de_cbble de_aztec", FCVAR_ARCHIVE, "matchmaking: maps the player accepts (competitive pool)" );
++static CVAR_DEFINE_AUTO( mm_elo, "1000", 0, "matchmaking: player ELO, set by the client from its signed match history" );
++static CVAR_DEFINE_AUTO( mm_status, "idle", FCVAR_READ_ONLY, "matchmaking state: idle, searching <n> <size> <ping>, confirm <left> <accepted> <players> <me>, found ..., error ..." );
++static CVAR_DEFINE_AUTO( mm_party, "none", FCVAR_READ_ONLY, "party (Steam lobby of friends searching together): none | <leader> <me-leader> <n> <id:name,...>" );
++static CVAR_DEFINE_AUTO( mm_friends, "", FCVAR_READ_ONLY, "online Steam friends running cstest: <id:name,...>" );
++static CVAR_DEFINE_AUTO( mm_invite, "none", FCVAR_READ_ONLY, "pending party invite: none | <lobby> <leader name>" );
++static CVAR_DEFINE_AUTO( mm_inmatch, "0", FCVAR_READ_ONLY, "1 while playing a ranked (matchmaking) match, read by the client to record the result" );
++static CVAR_DEFINE_AUTO( mm_matchdone, "0", 0, "1 once the client recorded the end of the ranked match (set by client.dll)" );
++static CVAR_DEFINE_AUTO( mm_search_start, "0", FCVAR_READ_ONLY, "matchmaking: time (host.realtime) the search started, for the menu timer" );
++
+ static CVAR_DEFINE_AUTO( cl_steam_broker_addr, "127.0.0.1:27420", FCVAR_PRIVILEGED|FCVAR_ARCHIVE, "address of steam broker instance" );
+ 
+ typedef enum
+@@ -210,6 +228,149 @@ static qboolean SteamBroker_SendFrame( const char *payload, size_t payload_size
+ 	return true;
+ }
+ 
++static void SteamBroker_MatchmakingCancel_f( void );
++static qboolean mm_serve_pending; // host: tell the broker once the listen server is up
++static qboolean mm_match_active;  // the ranked match has been joined (connection active)
++static qboolean mm_is_host;       // we host the ranked match
++static qboolean mm_server_dropped;// the connection was ended by the server / timed out
++static double   mm_end_at;        // host: when to close the finished match
++
++// cstest: the server ended our connection (svc_disconnect, timeout): during
++// a ranked match the broker then checks whether the host failed
++void SteamBroker_NoteServerDrop( void )
++{
++	if( mm_inmatch.value )
++		mm_server_dropped = true;
++}
++
++static void SteamBroker_SendText( const char *text )
++{
++	if( broker.state == SBRK_STATE_CONNECTED )
++		SteamBroker_SendFrame( text, Q_strlen( text ));
++}
++
++static void SteamBroker_MatchmakingStatus( const char *line )
++{
++	const qboolean was_confirm = !Q_strncmp( mm_status.string, "confirm ", 8 );
++
++	// party lines (helper running in the background, not a search state)
++	if( !Q_strncmp( line, "party ", 6 ))
++	{
++		Cvar_FullSet( mm_party.name, line + 6, mm_party.flags );
++		return;
++	}
++	if( !Q_strncmp( line, "friends", 7 ))
++	{
++		Cvar_FullSet( mm_friends.name, line[7] ? line + 8 : "", mm_friends.flags );
++		return;
++	}
++	if( !Q_strncmp( line, "pinvite ", 8 ))
++	{
++		if( Q_strcmp( line + 8, "none" ) && Q_strcmp( mm_invite.string, line + 8 ))
++		{
++			Con_Printf( S_NOTE "Party invite: %s (mm_party_accept / mm_party_decline)\n", line + 8 );
++			Cbuf_AddText( "play buttons/blip1.wav\n" );
++		}
++		Cvar_FullSet( mm_invite.name, line + 8, mm_invite.flags );
++		return;
++	}
++
++	// lines that aren't a state for the menu
++	if( Q_strncmp( line, "assign ", 7 ))
++		Cvar_FullSet( mm_status.name, line, mm_status.flags );
++
++	if( !Q_strncmp( line, "confirm ", 8 ) && !was_confirm )
++	{
++		// match ready: get the player's attention, the menu shows the accept screen
++		Con_Printf( S_NOTE "Matchmaking: match ready! Accept it within 20 seconds (mm_accept / mm_decline)\n" );
++		Cbuf_AddText( "play buttons/bell1.wav\n" );
++		if( !UI_IsVisible( ))
++			UI_SetActiveMenu( true );
++		return;
++	}
++
++	if( !Q_strncmp( line, "found ", 6 ))
++	{
++		unsigned long long host;
++		int ping, is_me;
++		char name[128] = "", map[64] = "";
++
++		if( sscanf( line + 6, "%llu %d %d %63s %127[^\n]", &host, &ping, &is_me, map, name ) >= 4 )
++		{
++			Cvar_FullSet( mm_inmatch.name, "1", mm_inmatch.flags );
++			Cvar_FullSet( mm_matchdone.name, "0", mm_matchdone.flags );
++			mm_match_active = false;
++			mm_is_host = is_me != 0;
++			mm_server_dropped = false;
++			mm_end_at = 0;
++			Con_Printf( S_NOTE "Match found! Host: %s (worst ping %d ms)%s\n", name, ping, is_me ? " - you are the host" : "" );
++
++			if( is_me )
++			{
++				// start the match server on this machine, the broker relays
++				// the other players to it once it's up (see SteamBroker_Frame)
++				// ranked rules come from mm_server.cfg (executed before the map,
++				// then locked, see Cmd_RankedBlocked)
++				// warmup settings on top of the ranked rules until everyone is
++				// in (sv_ranked.c), on the map drawn among the players' maps
++				Cvar_DirectSet( &mm_map, map );
++				SV_RankedReset( );
++				Cbuf_AddTextf( "disconnect\nmaxplayers %d\nexec mm_server.cfg\nexec mm_warmup.cfg\nmap %s\n", (int)bound( 2, mm_size.value, 32 ), map );
++				mm_serve_pending = true;
++			}
++			else
++			{
++				Con_Printf( "Matchmaking: waiting for %s to start the match, then connecting through the Steam relay...\n", name );
++			}
++		}
++	}
++	else if( !Q_strncmp( line, "assign ", 7 ))
++	{
++		// host: team of a relayed player ("self" = the host)
++		char adr[64];
++		int team;
++		if( sscanf( line + 7, "%63s %d", adr, &team ) == 2 )
++			SV_RankedAssign( adr, team );
++	}
++	else if( !Q_strcmp( line, "abandon" ))
++	{
++		// reconnection window over (or unfinished match left before): penalty
++		Con_Printf( S_WARN "Ranked: abandon confirmed\n" );
++		Cbuf_AddText( "ranked_flush\n" );
++		SteamBroker_MatchmakingCancel_f( ); // stops a pending reconnection
++	}
++	else if( !Q_strncmp( line, "hostlost", 8 ))
++	{
++		int bonus = atoi( line + 8 );
++		Con_Printf( S_NOTE "Ranked: the host left, the match is cancelled (no penalty%s)\n", bonus ? ", small compensation" : "" );
++		Cbuf_AddTextf( "ranked_void %d\n", bonus );
++		SteamBroker_SendText( "sb_mm_done void" );
++		SteamBroker_MatchmakingCancel_f( );
++		UI_ShowMessageBox( bonus ? va( "The host left the match.\nThe match is cancelled: no penalty, +%d ELO compensation.", bonus )
++			: "The host left the match.\nThe match is cancelled: no penalty." );
++	}
++	else if( !Q_strcmp( line, "selflost" ))
++	{
++		// we lost the connection, not the host: reconnection window
++		Con_Printf( S_WARN "Ranked: connection lost, reconnect from the Ranked page within 5 minutes\n" );
++		SteamBroker_SendText( "sb_mm_left" );
++	}
++	else if( !Q_strncmp( line, "relay ", 6 ))
++	{
++		Cvar_FullSet( mm_inmatch.name, "1", mm_inmatch.flags );
++		mm_match_active = false;
++		// non-host: the broker relays a local port to the host through Steam
++		Con_Printf( S_NOTE "Matchmaking: connecting to the host through the Steam relay (%s)\n", line + 6 );
++		Cbuf_AddTextf( "connect %s\n", line + 6 );
++	}
++	else if( !Q_strncmp( line, "error ", 6 ))
++	{
++		Con_Printf( S_ERROR "Matchmaking: %s\n", line + 6 );
++		UI_ShowMessageBox( va( "Matchmaking: %s", line + 6 ));
++	}
++	else Con_Reportf( "Matchmaking: %s\n", line );
++}
++
+ static qboolean SteamBroker_ProcessFrame( void )
+ {
+ 	if( broker.rx_buffer_pos < SBRK_FRAME_HEADER_SIZE + SBRK_FRAME_LENGTH_SIZE )
+@@ -236,6 +397,21 @@ static qboolean SteamBroker_ProcessFrame( void )
+ 	if( MSG_GetNumBytesLeft( &sb ) < payload_size )
+ 		return false; // need more data
+ 
++	// cstest: matchmaking status line
++	if( payload_size > sizeof( SBRK_MM_HEADER ) - 1 && !memcmp( broker.rx_buffer + SBRK_FRAME_HEADER_SIZE + SBRK_FRAME_LENGTH_SIZE, SBRK_MM_HEADER, sizeof( SBRK_MM_HEADER ) - 1 ))
++	{
++		char line[512];
++		size_t len = payload_size - ( sizeof( SBRK_MM_HEADER ) - 1 );
++		if( len >= sizeof( line )) len = sizeof( line ) - 1;
++		memcpy( line, broker.rx_buffer + SBRK_FRAME_HEADER_SIZE + SBRK_FRAME_LENGTH_SIZE + sizeof( SBRK_MM_HEADER ) - 1, len );
++		line[len] = 0;
++		SteamBroker_MatchmakingStatus( line );
++
++		memmove( broker.rx_buffer, broker.rx_buffer + frame_size, broker.rx_buffer_pos - frame_size );
++		broker.rx_buffer_pos -= frame_size;
++		return true;
++	}
++
+ 	char response_header[SBRK_RESPONSE_HEADER_SIZE];
+ 	if( MSG_ReadBytes( &sb, response_header, sizeof( response_header ), SBRK_RESPONSE_HEADER_SIZE ))
+ 	{
+@@ -331,6 +507,16 @@ static void SteamBroker_HandleDataRx( void )
+ 	{
+ 		Con_Printf( S_NOTE "%s: connection closed by broker\n", __func__ );
+ 		SteamBroker_Disconnect( );
++
++		// cstest: the broker drops the session when Steam refuses the ticket
++		if( cls.broker_wait )
++		{
++			const char *msg = "Steam refused to authenticate you on this server.\nCheck that Steam is running and your account owns the game (see steam-broker.log).";
++			cls.broker_wait = false;
++			Con_Printf( S_ERROR "%s\n", msg );
++			CL_Disconnect();
++			UI_ShowMessageBox( msg );
++		}
+ 		return;
+ 	}
+ 
+@@ -501,6 +687,81 @@ void SteamBroker_Frame( void )
+ 	if( Q_stricmp( cl_ticket_generator.string, "steam" ) != 0 )
+ 		return;
+ 
++	// cstest: matchmaking host, the listen server is running: open the relay
++	if( mm_serve_pending && broker.state == SBRK_STATE_CONNECTED && SV_Active( ) && cls.state == ca_active )
++	{
++		char buf[64];
++		int len = Q_snprintf( buf, sizeof( buf ), "sb_mm_serve %d", Cvar_VariableInteger( "hostport" ));
++		SteamBroker_SendFrame( buf, len );
++		mm_serve_pending = false;
++		host_ranked_lock = true;
++		SV_RankedStart( (int)bound( 1, mm_size.value, 32 ));
++		Con_Printf( S_NOTE "Matchmaking: you are hosting, players are joining through the Steam relay. Server rules are locked.\n" );
++	}
++
++	// cstest: ranked match bookkeeping
++	if( host_ranked_lock && !SV_Active( ))
++	{
++		host_ranked_lock = false;
++		SV_RankedReset( );
++	}
++	if( mm_inmatch.value )
++	{
++		if( cls.state == ca_active && !mm_match_active )
++		{
++			mm_match_active = true;
++			mm_server_dropped = false;
++			Cvar_FullSet( mm_status.name, "ingame", mm_status.flags );
++			if( !mm_is_host )
++				SteamBroker_SendText( "sb_mm_back" ); // in the match (again)
++		}
++		else if( mm_match_active && cls.state == ca_disconnected )
++		{
++			// left the ranked match
++			const qboolean done = mm_matchdone.value != 0.0f;
++			Cvar_FullSet( mm_inmatch.name, "0", mm_inmatch.flags );
++			mm_match_active = false;
++
++			if( mm_is_host )
++			{
++				// the host can't come back: its match is over for everyone
++				if( !done )
++					Cbuf_AddText( "ranked_flush\n" ); // abandon
++				SteamBroker_MatchmakingCancel_f( );
++			}
++			else if( done )
++			{
++				SteamBroker_SendText( "sb_mm_done clean" );
++				SteamBroker_MatchmakingCancel_f( );
++			}
++			else if( mm_server_dropped )
++			{
++				// host failure or our connection? the broker asks the lobby
++				Cvar_FullSet( mm_status.name, "found 0 0 0 - checking", mm_status.flags );
++				SteamBroker_SendText( "sb_mm_hostcheck" );
++			}
++			else
++			{
++				// left on purpose: 5 minutes to reconnect
++				SteamBroker_SendText( "sb_mm_left" );
++			}
++			mm_server_dropped = false;
++		}
++	}
++
++	// host: close the finished match a few seconds after its end
++	if( mm_is_host && host_ranked_lock && mm_matchdone.value )
++	{
++		if( !mm_end_at )
++			mm_end_at = host.realtime + 10.0;
++		else if( host.realtime >= mm_end_at )
++		{
++			mm_end_at = 0;
++			Con_Printf( S_NOTE "Ranked: match over, closing the server\n" );
++			Cbuf_AddText( "disconnect\n" );
++		}
++	}
++
+ 	// update state machine
+ 	switch( broker.state )
+ 	{
+@@ -519,8 +780,150 @@ void SteamBroker_Frame( void )
+ 	}
+ }
+ 
++static void SteamBroker_MatchmakingFind_f( void )
++{
++	if( Q_stricmp( cl_ticket_generator.string, "steam" ) || broker.state != SBRK_STATE_CONNECTED )
++	{
++		Con_Printf( S_ERROR "Matchmaking needs Steam: start Steam and launch the game with Jouer.bat\n" );
++		UI_ShowMessageBox( "Matchmaking needs Steam.\nStart Steam and launch the game with Jouer.bat." );
++		return;
++	}
++
++	int mask = 0;
++	for( int i = 0; i < (int)ARRAYSIZE( mm_pool ); i++ )
++	{
++		if( Q_strstr( mm_maps.string, mm_pool[i] ))
++			mask |= BIT( i );
++	}
++	if( !mask )
++	{
++		Con_Printf( S_ERROR "Matchmaking: select at least one map (mm_maps)\n" );
++		UI_ShowMessageBox( "Select at least one map to play." );
++		return;
++	}
++
++	char buf[160];
++	int len = Q_snprintf( buf, sizeof( buf ), "sb_mm_find %s %d %d %d %d", MM_VERSION, (int)bound( 1, mm_size.value, 32 ), (int)bound( 10, mm_maxping.value, 500 ), mask, (int)bound( 0, mm_elo.value, 5000 ));
++	Cvar_FullSet( mm_status.name, "searching 0 0 -1", mm_status.flags );
++	Cvar_FullSet( mm_search_start.name, va( "%f", host.realtime ), mm_search_start.flags );
++	SteamBroker_SendFrame( buf, len );
++	Con_Printf( "Matchmaking: searching for %d players, max %d ms...\n", (int)mm_size.value, (int)mm_maxping.value );
++}
++
++static void SteamBroker_MatchmakingAccept_f( void )
++{
++	if( broker.state == SBRK_STATE_CONNECTED )
++		SteamBroker_SendFrame( "sb_mm_accept", sizeof( "sb_mm_accept" ) - 1 );
++}
++
++static void SteamBroker_PartyCommand( const char *what )
++{
++	char text[128];
++	if( broker.state != SBRK_STATE_CONNECTED )
++	{
++		Con_Printf( S_WARN "Party: Steam broker not connected\n" );
++		return;
++	}
++	Q_snprintf( text, sizeof( text ), "sb_mm_party %s", what );
++	SteamBroker_SendFrame( text, Q_strlen( text ));
++}
++
++static void SteamBroker_Presence_f( void )
++{
++	// starts the background helper: friends list, invites
++	if( broker.state == SBRK_STATE_CONNECTED )
++		SteamBroker_SendFrame( "sb_mm_presence", sizeof( "sb_mm_presence" ) - 1 );
++}
++
++static void SteamBroker_PartyInvite_f( void )
++{
++	char what[64];
++	if( Cmd_Argc( ) < 2 || !Q_isdigit( Cmd_Argv( 1 )))
++	{
++		Con_Printf( S_USAGE "mm_party_invite <steamid64>\n" );
++		return;
++	}
++	Q_snprintf( what, sizeof( what ), "invite %s", Cmd_Argv( 1 ));
++	SteamBroker_PartyCommand( what );
++}
++
++static void SteamBroker_PartyAccept_f( void )
++{
++	char what[64], lobby[32];
++	if( !Q_strcmp( mm_invite.string, "none" ))
++		return;
++	Q_strncpy( lobby, mm_invite.string, sizeof( lobby ));
++	for( char *p = lobby; *p; p++ )
++		if( *p == ' ' ) { *p = 0; break; }
++	Q_snprintf( what, sizeof( what ), "accept %s", lobby );
++	SteamBroker_PartyCommand( what );
++	Cvar_FullSet( mm_invite.name, "none", mm_invite.flags );
++}
++
++static void SteamBroker_PartyDecline_f( void )
++{
++	char what[64], lobby[32];
++	if( !Q_strcmp( mm_invite.string, "none" ))
++		return;
++	Q_strncpy( lobby, mm_invite.string, sizeof( lobby ));
++	for( char *p = lobby; *p; p++ )
++		if( *p == ' ' ) { *p = 0; break; }
++	Q_snprintf( what, sizeof( what ), "decline %s", lobby );
++	SteamBroker_PartyCommand( what );
++	Cvar_FullSet( mm_invite.name, "none", mm_invite.flags );
++}
++
++static void SteamBroker_PartyLeave_f( void )
++{
++	SteamBroker_PartyCommand( "leave" );
++	Cvar_FullSet( mm_party.name, "none", mm_party.flags );
++}
++
++static void SteamBroker_MatchmakingDecline_f( void )
++{
++	if( broker.state == SBRK_STATE_CONNECTED )
++		SteamBroker_SendFrame( "sb_mm_decline", sizeof( "sb_mm_decline" ) - 1 );
++	Cvar_FullSet( mm_status.name, "idle declined", mm_status.flags );
++}
++
++static void SteamBroker_MatchmakingReconnect_f( void )
++{
++	SteamBroker_SendText( "sb_mm_reconnect" );
++}
++
++static void SteamBroker_MatchmakingCancel_f( void )
++{
++	if( broker.state == SBRK_STATE_CONNECTED )
++		SteamBroker_SendFrame( "sb_mm_cancel", sizeof( "sb_mm_cancel" ) - 1 );
++	Cvar_FullSet( mm_status.name, "idle", mm_status.flags );
++	mm_serve_pending = false;
++}
++
+ void SteamBroker_Init( void )
+ {
++	Cvar_RegisterVariable( &mm_size );
++	Cvar_RegisterVariable( &mm_maxping );
++	Cvar_RegisterVariable( &mm_map );
++	Cvar_RegisterVariable( &mm_maps );
++	Cvar_RegisterVariable( &mm_elo );
++	Cvar_RegisterVariable( &mm_status );
++	Cvar_RegisterVariable( &mm_inmatch );
++	Cvar_RegisterVariable( &mm_search_start );
++	Cvar_RegisterVariable( &mm_matchdone );
++	Cvar_RegisterVariable( &mm_party );
++	Cvar_RegisterVariable( &mm_friends );
++	Cvar_RegisterVariable( &mm_invite );
++	Cmd_AddCommand( "mm_presence", SteamBroker_Presence_f, "party: start the background matchmaking helper (friends list, invites)" );
++	Cmd_AddCommand( "mm_party_invite", SteamBroker_PartyInvite_f, "party: invite a Steam friend (steamid64) to search together" );
++	Cmd_AddCommand( "mm_party_accept", SteamBroker_PartyAccept_f, "party: join the party you were invited to" );
++	Cmd_AddCommand( "mm_party_decline", SteamBroker_PartyDecline_f, "party: decline the party invite" );
++	Cmd_AddCommand( "mm_party_leave", SteamBroker_PartyLeave_f, "party: leave the current party" );
++	Cmd_AddCommand( "mm_reconnect", SteamBroker_MatchmakingReconnect_f, "matchmaking: go back to the ranked match in progress" );
++	Cmd_AddCommand( "mm_accept", SteamBroker_MatchmakingAccept_f, "matchmaking: accept the match that was found" );
++	Cmd_AddCommand( "mm_decline", SteamBroker_MatchmakingDecline_f, "matchmaking: decline the match that was found" );
++	Cmd_AddCommand( "mm_find", SteamBroker_MatchmakingFind_f, "matchmaking: search a match (Steam lobby, host elected by ping)" );
++	Cmd_AddCommand( "mm_cancel", SteamBroker_MatchmakingCancel_f, "matchmaking: stop searching" );
++
+ 	broker.state = SBRK_STATE_IDLE;
+ 	broker.socket = INVALID_SOCKET;
+ 	broker.rx_buffer_pos = 0;
+diff --git a/engine/client/client.h b/engine/client/client.h
+index ecb69a1..46381fa 100644
+--- a/engine/client/client.h
++++ b/engine/client/client.h
+@@ -278,6 +278,17 @@ typedef struct
+ 
+ 	double frametime_remainder;
+ 
++	// cl_fixedtick: movement commands of a fixed duration, independent from the render framerate
++	double fixedtick_accum;     // ms elapsed since the last real command
++	int    fixedtick_buttons;   // buttons seen during render-only frames, merged into the next command
++	int    fixedtick_impulse;   // first impulse seen during render-only frames
++	int    fixedtick_lastbuttons; // buttons of the last real command (to keep press/release edges)
++	qboolean fixedtick_pending; // a render-only command sits in the next slot: repredictions must include it
++	int    fixedtick_heldbuttons; // buttons really held at the last input read (repeated ticks keep only these)
++	int    fixedtick_upseen;      // buttons seen released at least once since the last tick
++	qboolean fixedtick_haveangles; // an attack was pressed during render-only frames...
++	vec3_t fixedtick_fireangles;   // ...and these were the view angles at that exact frame
++
+ 	uint worldmapCRC;
+ } client_t;
+ 
+@@ -648,6 +659,8 @@ typedef struct
+ 	qboolean internetservers_pending; // if true, clean master server pings
+ 	qboolean internetservers_nat;
+ 	string   internetservers_customfilter;
++	double   gs_scan_time;    // cstest: last GoldSrc master query (answer A2S_INFO challenges)
++	int      gs_master_pages; // cstest: Steam master pages requested this scan
+ 
+ 	// multiprotocol support
+ 	connprotocol_t net_protocol;
+@@ -699,6 +712,7 @@ extern convar_t	cl_timeout;
+ extern convar_t	cl_interp;
+ extern convar_t cl_nointerp;
+ extern convar_t	cl_showerror;
++extern convar_t	cl_predstats;
+ extern convar_t	cl_nosmooth;
+ extern convar_t	cl_smoothtime;
+ extern convar_t	cl_crosshair;
+@@ -1225,6 +1239,7 @@ void CL_GetSecuredClientAPI( CL_EXPORT_FUNCS F );
+ void SteamBroker_Init( void );
+ void SteamBroker_Shutdown( void );
+ void SteamBroker_Frame( void );
++void SteamBroker_NoteServerDrop( void ); // cstest
+ qboolean SteamBroker_InitiateGameConnection( netadr_t serveradr, int challenge );
+ void SteamBroker_TerminateGameConnection( void );
+ 
+diff --git a/engine/client/dll_int/cl_gameui.c b/engine/client/dll_int/cl_gameui.c
+index 1f83e67..e71bde8 100644
+--- a/engine/client/dll_int/cl_gameui.c
++++ b/engine/client/dll_int/cl_gameui.c
+@@ -805,9 +805,18 @@ pfnClearScene
+ for drawing playermodel previews
+ ====================
+ */
++// cstest: the menu may call ClearScene without a matching RenderScene (e.g.
++// when the preview model isn't loaded yet); never push the scene twice,
++// otherwise the second frame fails with "draw stack overflow"
++static qboolean menu_scene_pushed;
++
+ static void GAME_EXPORT pfnClearScene( void )
+ {
+-	ref.dllFuncs.R_PushScene();
++	if( !menu_scene_pushed )
++	{
++		ref.dllFuncs.R_PushScene();
++		menu_scene_pushed = true;
++	}
+ 	ref.dllFuncs.R_ClearScene();
+ }
+ 
+@@ -823,18 +832,24 @@ static void GAME_EXPORT pfnRenderScene( const ref_viewpass_t *rvp )
+ 	ref_viewpass_t copy;
+ 
+ 	// to avoid division by zero
+-	if( !rvp || rvp->fov_x <= 0.0f || rvp->fov_y <= 0.0f )
+-		return;
++	if( rvp && rvp->fov_x > 0.0f && rvp->fov_y > 0.0f )
++	{
++		copy = *rvp;
+ 
+-	copy = *rvp;
++		// don't allow special modes from menu
++		copy.flags = 0;
+ 
+-	// don't allow special modes from menu
+-	copy.flags = 0;
++		ref.dllFuncs.R_Set2DMode( false );
++		GL_RenderFrame( &copy );
++		ref.dllFuncs.R_Set2DMode( true );
++	}
+ 
+-	ref.dllFuncs.R_Set2DMode( false );
+-	GL_RenderFrame( &copy );
+-	ref.dllFuncs.R_Set2DMode( true );
+-	ref.dllFuncs.R_PopScene();
++	// cstest: always balance pfnClearScene, even when nothing was rendered
++	if( menu_scene_pushed )
++	{
++		ref.dllFuncs.R_PopScene();
++		menu_scene_pushed = false;
++	}
+ }
+ 
+ /*
+diff --git a/engine/client/dll_int/cl_pmove.c b/engine/client/dll_int/cl_pmove.c
+index 9ca1f79..0de8b99 100644
+--- a/engine/client/dll_int/cl_pmove.c
++++ b/engine/client/dll_int/cl_pmove.c
+@@ -207,6 +207,28 @@ void CL_CheckPredictionError( void )
+ 	VectorSubtract( cl.frames[cmd].playerstate[cl.playernum].origin, cl.local.predicted_origins[frame], delta );
+ 	dist = VectorLength( delta );
+ 
++	// cl_predstats: summary of prediction errors (with fakelag / fakeloss to test the network path)
++	if( cl_predstats.value > 0.0f )
++	{
++		static int checks, errors, teleports;
++		static float maxerr, sumerr;
++		static double next_report;
++
++		checks++;
++		if( dist > MAX_PREDICTION_ERROR ) teleports++;
++		else if( dist > MIN_PREDICTION_EPSILON ) { errors++; sumerr += dist; maxerr = Q_max( maxerr, dist ); }
++
++		if( host.realtime >= next_report )
++		{
++			if( checks > 1 )
++				Con_Printf( "predstats: %d server frames, %d errors > %.1f u (avg %.2f, max %.2f u), %d teleports\n",
++					checks, errors, MIN_PREDICTION_EPSILON, errors ? sumerr / errors : 0.0f, maxerr, teleports );
++			checks = errors = teleports = 0;
++			maxerr = sumerr = 0.0f;
++			next_report = host.realtime + 10.0;
++		}
++	}
++
+ 	// save the prediction error for interpolation
+ 	if( dist > MAX_PREDICTION_ERROR )
+ 	{
+@@ -1025,7 +1047,9 @@ void CL_PredictMovement( qboolean repredicting )
+ 	if( !frame->valid ) return;
+ 
+ 	time = frame->time;
+-	stoppoint = ( repredicting ) ? 0 : 1;
++	// cl_fixedtick: the render-only command is stored in the slot that is not sent yet,
++	// a reprediction (new server frame) must include it or the view falls back to the last tick
++	stoppoint = ( repredicting && !cl.fixedtick_pending ) ? 0 : 1;
+ 	cl.local.repredicting = repredicting;
+ 	cl.local.onground = -1;
+ 
+diff --git a/engine/client/gamma.c b/engine/client/gamma.c
+index 65d340c..a1eaf30 100644
+--- a/engine/client/gamma.c
++++ b/engine/client/gamma.c
+@@ -30,7 +30,7 @@ static CVAR_DEFINE( v_direct, "direct", "0.9", 0, "direct studio lighting" );
+ static CVAR_DEFINE( v_texgamma, "texgamma", "2.0", 0, "texgamma amount" );
+ static CVAR_DEFINE( v_lightgamma, "lightgamma", "2.5", 0, "lightgamma amount" );
+ static CVAR_DEFINE( v_brightness, "brightness", "0.0", FCVAR_ARCHIVE, "brightness factor" );
+-static CVAR_DEFINE( v_gamma, "gamma", "2.5", FCVAR_ARCHIVE, "gamma amount" );
++static CVAR_DEFINE( v_gamma, "gamma", "2.2", FCVAR_ARCHIVE, "gamma amount (2.2 = modern displays, as recommended by the Half-Life 25th anniversary update)" );
+ 
+ static void BuildGammaTable( const float gamma, const float brightness, const float texgamma, const float lightgamma )
+ {
+diff --git a/engine/client/parse/cl_parse.c b/engine/client/parse/cl_parse.c
+index 61de1f4..9d75849 100644
+--- a/engine/client/parse/cl_parse.c
++++ b/engine/client/parse/cl_parse.c
+@@ -2572,6 +2572,7 @@ void CL_ParseServerMessage( sizebuf_t *msg )
+ 		switch( cmd )
+ 		{
+ 		case svc_disconnect:
++			SteamBroker_NoteServerDrop( ); // cstest: ranked host check
+ 			CL_Drop ();
+ 			Host_AbortCurrentFrame ();
+ 			break;
+diff --git a/engine/common/cmd.c b/engine/common/cmd.c
+index d640a99..142b82d 100644
+--- a/engine/common/cmd.c
++++ b/engine/common/cmd.c
+@@ -860,6 +860,54 @@ Cmd_ExecuteString
+ A complete command line has been parsed, so try to execute it
+ ============
+ */
++/*
++============
++Cmd_RankedBlocked
++
++cstest: while hosting a ranked (matchmaking) match, the host can't change the
++server rules or use admin commands from the console/config. The match config
++(mm_server.cfg) is executed before the lock is enabled.
++============
++*/
++qboolean host_ranked_lock;
++
++static qboolean Cmd_RankedBlocked( const char *name, const cmd_t *cmd, const convar_t *cvar )
++{
++	static const char *blocked_cmds[] = {
++		"map", "changelevel", "changelevel2", "restart", "reload", "kick", "kickall",
++		"banid", "banip", "addip", "removeip", "removeid", "writeid", "writeip",
++		"maxplayers", "pause", "unpause", "setpause", "meta", "rcon", "sv_cheats",
++	};
++	static const char *server_prefixes[] = { "mp_", "sv_", "yb_", "amx_", "host_framerate", "sys_timescale", "edgefriction", "pausable", "decalfrequency" };
++
++	if( !host_ranked_lock || !SV_Active( ))
++		return false;
++
++	if( cvar )
++	{
++		if( Cmd_Argc( ) < 2 )
++			return false; // reading a value is fine
++
++		if( FBitSet( cvar->flags, FCVAR_SERVER ))
++			return true;
++
++		for( size_t i = 0; i < ARRAYSIZE( server_prefixes ); i++ )
++			if( !Q_strnicmp( name, server_prefixes[i], Q_strlen( server_prefixes[i] )))
++				return true;
++		return false;
++	}
++
++	for( size_t i = 0; i < ARRAYSIZE( blocked_cmds ); i++ )
++		if( !Q_stricmp( name, blocked_cmds[i] ))
++			return true;
++
++	// game dll admin commands (forwarded to the server dll)
++	if( !cmd && ( !Q_strnicmp( name, "amx_", 4 ) || !Q_strnicmp( name, "yb", 2 ) || !Q_strnicmp( name, "bot_", 4 )))
++		return true;
++
++	return false;
++}
++
+ static void Cmd_ExecuteStringWithPrivilegeCheck( const char *text, qboolean isPrivileged )
+ {
+ 	cmd_t	*cmd = NULL;
+@@ -921,6 +969,12 @@ static void Cmd_ExecuteStringWithPrivilegeCheck( const char *text, qboolean isPr
+ 
+ 	BaseCmd_FindAll( cmd_argv[0], &cmd, &a, &cvar );
+ 
++	if( Cmd_RankedBlocked( cmd_argv[0], cmd, cvar ))
++	{
++		Con_Printf( S_WARN "\"%s\" is locked during a ranked match\n", cmd_argv[0] );
++		return;
++	}
++
+ 	// check aliases
+ 	if( a )
+ 	{
+diff --git a/engine/common/common.h b/engine/common/common.h
+index 965ccc3..6798eee 100644
+--- a/engine/common/common.h
++++ b/engine/common/common.h
+@@ -323,6 +323,7 @@ typedef struct host_parm_s
+ 	double   realframetime;  // for some system events, e.g. console animations
+ 	double   starttime;      // measure time to first frame
+ 	double   pureframetime;  // count of sleeps can be inserted between frames
++	double   prev_pureframetime_ms; // previous frame engine time, for host_hitchlog
+ 	double   force_draw_version_time;
+ 
+ 	char   draw_decals[MAX_DECALS][MAX_QPATH]; // list of unique decal indexes
+@@ -634,6 +635,10 @@ void SV_Shutdown( const char *finalmsg );
+ void SV_ShutdownFilter( void );
+ void Host_ServerFrame( void );
+ qboolean SV_Active( void );
++extern qboolean host_ranked_lock; // cstest: hosting a ranked match, server rules locked
++void SV_RankedReset( void );                          // cstest: sv_ranked.c
++void SV_RankedAssign( const char *address, int team );
++void SV_RankedStart( int expected );
+ 
+ /*
+ ==============================================================
+@@ -916,6 +921,7 @@ void NET_MasterClear( void );
+ void NET_MasterShutdown( void );
+ qboolean NET_GetMaster( netadr_t from, uint *challenge, double *last_heartbeat );
+ qboolean NET_MasterQuery( uint32_t key, qboolean net, const char *filter );
++void NET_MasterQueryGoldSrcPage( netadr_t master, netadr_t seed, const char *filter );
+ void NET_QueryServerByAddress( netadr_t adr, connprotocol_t proto );
+ 
+ //
+diff --git a/engine/common/host.c b/engine/common/host.c
+index dc333c1..e4dd95d 100644
+--- a/engine/common/host.c
++++ b/engine/common/host.c
+@@ -71,6 +71,7 @@ static CVAR_DEFINE_AUTO( sv_hibernate_when_empty, "1", 0, "lower CPU usage when
+ static CVAR_DEFINE_AUTO( sv_hibernate_when_empty_sleep, "500", 0, "sleeptime value when sv_hibernate_when_empty is active" );
+ static CVAR_DEFINE_AUTO( sv_hibernate_when_empty_include_bots, "0", 0, "count bots as online players when sv_hibernate_when_empty is active" );
+ static CVAR_DEFINE_AUTO( host_serverstate, "0", FCVAR_READ_ONLY, "displays current server state" );
++static CVAR_DEFINE_AUTO( host_hitchlog, "0", FCVAR_ARCHIVE, "log frames longer than this many milliseconds (0 = off) with a per-stage breakdown, to find stutters" );
+ static CVAR_DEFINE_AUTO( host_gameloaded, "0", FCVAR_READ_ONLY, "inidcates a loaded game.dll" );
+ static CVAR_DEFINE_AUTO( host_clientloaded, "0", FCVAR_READ_ONLY, "inidcates a loaded client.dll" );
+ CVAR_DEFINE_AUTO( host_limitlocal, "0", 0, "apply cl_cmdrate and rate to loopback connection" );
+@@ -667,16 +668,42 @@ void Host_Frame( double time )
+ 	if( host.framecount == 0 )
+ 		Con_DPrintf( "Time to first frame: %.3f seconds\n", t1 - host.starttime );
+ 
++	static double last_t1;
++	double ts[6];
++
+ 	Host_InputFrame ();  // input frame
++	ts[0] = Platform_DoubleTime();
+ 	Host_ClientBegin (); // begin client
+ 	Host_GetCommands (); // dedicated in
++	ts[1] = Platform_DoubleTime();
+ 	Host_ServerFrame (); // server frame
++	ts[2] = Platform_DoubleTime();
+ 	Host_ClientFrame (); // client frame
++	ts[3] = Platform_DoubleTime();
+ 	HTTP_Run();			 // both server and client
+ 	XRcon_Frame();
+ 
+ 	host.framecount++;
+ 	host.pureframetime = Platform_DoubleTime() - t1;
++
++	// stutter diagnostics: gap = real time between two frame starts, the stages tell
++	// whether the time went into the engine (server = game dll/bots, client = render/client dll)
++	// or outside of it (OS, driver, sleep, external suspension)
++	if( host_hitchlog.value > 0.0f && last_t1 > 0.0 && host.framecount > 100 )
++	{
++		double gap = ( t1 - last_t1 ) * 1000.0;
++
++		if( gap >= host_hitchlog.value || host.pureframetime * 1000.0 >= host_hitchlog.value )
++		{
++			Con_Printf( S_WARN "hitch: gap %.0f ms, frame %.1f ms (input %.1f, cl_begin %.1f, server %.1f, client %.1f, other %.1f), outside engine %.1f ms\n",
++				gap, host.pureframetime * 1000.0,
++				( ts[0] - t1 ) * 1000.0, ( ts[1] - ts[0] ) * 1000.0, ( ts[2] - ts[1] ) * 1000.0,
++				( ts[3] - ts[2] ) * 1000.0, ( t1 + host.pureframetime - ts[3] ) * 1000.0,
++				gap - host.prev_pureframetime_ms );
++		}
++	}
++	host.prev_pureframetime_ms = host.pureframetime * 1000.0;
++	last_t1 = t1;
+ }
+ 
+ /*
+@@ -1012,6 +1039,12 @@ static void Host_CheckGameLibraries( void )
+ #endif // XASH_INTERNAL_GAMELIBS
+ }
+ 
++static void Host_ClipboardCopy_f( void )
++{
++	if( Cmd_Argc() > 1 )
++		Platform_SetClipboardText( Cmd_Argv( 1 ));
++}
++
+ /*
+ =================
+ Host_InitCommon
+@@ -1138,6 +1171,7 @@ static void Host_InitCommon( int argc, char **argv, const char *progname, qboole
+ 
+ 	host.bugcomp = Host_CheckBugcomp();
+ 
++	Cmd_AddCommand( "clipboard_copy", Host_ClipboardCopy_f, "copy the text given as argument to the system clipboard" );
+ 	Cmd_AddCommand( "memlist", Mem_Stats_f, "prints memory pool information" );
+ 
+ #if !XASH_DEDICATED
+@@ -1219,6 +1253,7 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+ 
+ 	Cvar_RegisterVariable( &host_allow_materials );
+ 	Cvar_RegisterVariable( &host_serverstate );
++	Cvar_RegisterVariable( &host_hitchlog );
+ 	Cvar_RegisterVariable( &host_maxfps );
+ 	Cvar_RegisterVariable( &fps_override );
+ 	Cvar_RegisterVariable( &host_framerate );
+diff --git a/engine/common/masterlist.c b/engine/common/masterlist.c
+index a95b573..f2b72c9 100644
+--- a/engine/common/masterlist.c
++++ b/engine/common/masterlist.c
+@@ -344,6 +344,29 @@ qboolean NET_MasterQuery( uint32_t key, qboolean nat, const char *filter )
+ 	return wait;
+ }
+ 
++/*
++=================
++NET_MasterQueryGoldSrcPage
++
++cstest: ask a GoldSrc (Steam) master for the next page of its list
++=================
++*/
++void NET_MasterQueryGoldSrcPage( netadr_t master, netadr_t seed, const char *filter )
++{
++	char buf[512];
++	size_t len;
++	char *info;
++
++	// "1" region(0xFF) "ip:port\0" filter
++	len = Q_snprintf( buf, sizeof( buf ), "1\xFF%s", NET_AdrToString( seed )) + 1;
++	info = buf + len;
++	Q_strncpy( info, filter ? filter : "", sizeof( buf ) - len );
++	Info_SetValueForKey( info, "gamedir", GI->gamefolder, sizeof( buf ) - len );
++	len += Q_strlen( info ) + 1;
++
++	NET_SendPacket( NS_CLIENT, len, buf, master );
++}
++
+ /*
+ ========================
+ NET_MasterHeartbeat
+@@ -770,6 +793,12 @@ void NET_InitMasters( void )
+ 	// NOTE: do not use fwgs.github.io for GitHub pages
+ 	// because org-wide URL is xash.su (for legacy reasons)
+ 	NET_AddMasterStatic( "http://xash.su/server-list" );
++
++	// cstest: Steam master server for GoldSrc games (Counter-Strike 1.6 servers)
++	{
++		master_t *gs = NET_AddMaster( "hl2master.steampowered.com:27011" );
++		gs->gs = true; // not saved, always present
++	}
+ 	// FIXME: https raw.githubcontent source
+ 	// FIXME: cloudflare'd sources both HTTP and HTTPS
+ 
+diff --git a/engine/common/net_ws.h b/engine/common/net_ws.h
+index d7cbec4..d7074ff 100644
+--- a/engine/common/net_ws.h
++++ b/engine/common/net_ws.h
+@@ -84,6 +84,12 @@ static inline qboolean NET_IsLocalAddress( netadr_t adr )
+ 	return NET_NetadrType( &adr ) == NA_LOOPBACK;
+ }
+ 
++// cstest: 127.0.0.0/8, e.g. players relayed by steam-broker (matchmaking)
++static inline qboolean NET_IsLoopbackIP( netadr_t adr )
++{
++	return NET_NetadrType( &adr ) == NA_IP && adr.ip[0] == 127;
++}
++
+ void NET_GetLocalAddress( netadr_t *ip4, netadr_t *ip6 );
+ 
+ #if !XASH_DEDICATED
+diff --git a/engine/platform/win32/crash_win.c b/engine/platform/win32/crash_win.c
+index f25ef0e..e71f9e8 100644
+--- a/engine/platform/win32/crash_win.c
++++ b/engine/platform/win32/crash_win.c
+@@ -60,18 +60,27 @@ static int Sys_ModuleName( HANDLE process, char *name, void *address, int len )
+ 		MODULEINFO info;
+ 		GetModuleInformation( process, moduleArray[i], &info, sizeof( MODULEINFO ));
+ 
+-		if( address > info.lpBaseOfDll && (DWORD64)address < (DWORD64)info.lpBaseOfDll + (DWORD64)info.SizeOfImage )
+-			return GetModuleBaseName( process, moduleArray[i], name, len );
++		if( address >= info.lpBaseOfDll && (DWORD64)address < (DWORD64)info.lpBaseOfDll + (DWORD64)info.SizeOfImage )
++		{
++			// print module+offset so MinGW builds (DWARF, unreadable by dbghelp) can be symbolized with addr2line
++			int n = GetModuleBaseName( process, moduleArray[i], name, len );
++			return n + Q_snprintf( name + n, len - n, "+0x%lx", (unsigned long)((DWORD64)address - (DWORD64)info.lpBaseOfDll ));
++		}
+ 	}
+ 
+ 	return Q_snprintf( name, len, "???" );
+ }
+ 
++static void Sys_StackTraceEx( PEXCEPTION_POINTERS pInfo, HANDLE thread, qboolean show_box );
+ static void Sys_StackTrace( PEXCEPTION_POINTERS pInfo )
++{
++	Sys_StackTraceEx( pInfo, GetCurrentThread(), true );
++}
++
++static void Sys_StackTraceEx( PEXCEPTION_POINTERS pInfo, HANDLE thread, qboolean show_box )
+ {
+ 	char    message[8192]; // match *nix Sys_Crash
+ 	HANDLE  process = GetCurrentProcess();
+-	HANDLE  thread = GetCurrentThread();
+ 	DWORD   dline = 0;
+ 	DWORD   options = SymGetOptions();
+ 	CONTEXT context = *pInfo->ContextRecord;
+@@ -148,6 +157,9 @@ static void Sys_StackTrace( PEXCEPTION_POINTERS pInfo )
+ 
+ 	len += Q_snprintf( message + len, sizeof( message ) - len, "Crash: address %p, code %p\n",
+ 		pInfo->ExceptionRecord->ExceptionAddress, (void*)pInfo->ExceptionRecord->ExceptionCode );
++	len += Q_snprintf( message + len, sizeof( message ) - len, "Module: " );
++	len += Sys_ModuleName( process, message + len, pInfo->ExceptionRecord->ExceptionAddress, sizeof( message ) - len );
++	len += Q_snprintf( message + len, sizeof( message ) - len, "\n" );
+ 
+ 	if( SymGetLineFromAddr64( process, (DWORD64)pInfo->ExceptionRecord->ExceptionAddress, &dline, &line ))
+ 	{
+@@ -200,13 +212,40 @@ static void Sys_StackTrace( PEXCEPTION_POINTERS pInfo )
+ 		len += Q_snprintf( message + len, sizeof( message ) - len, ")\n" );
+ 	}
+ 
+-#if XASH_SDL == 2
+-	if( host.type != HOST_DEDICATED ) // let system to restart server automaticly
+-		SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, "Sys_Crash", message, NULL );
++#ifdef _M_IX86
++	// raw stack scan: MinGW builds omit frame pointers, so StackWalk64 stops early;
++	// list every stack value that points inside a loaded module (heuristic call chain)
++	{
++		const DWORD *sp = (const DWORD *)context.Esp;
++		int found = 0;
++		len += Q_snprintf( message + len, sizeof( message ) - len, "Stack scan (ESP %p):\n", (void *)sp );
++		for( int i = 0; i < 4096 && found < 48 && len < (int)sizeof( message ) - 128; i++ )
++		{
++			DWORD val;
++			char mod[128];
++			if( IsBadReadPtr( sp + i, sizeof( DWORD )))
++				break;
++			val = sp[i];
++			if( val < 0x10000 )
++				continue;
++			mod[0] = 0;
++			Sys_ModuleName( process, mod, (void *)val, sizeof( mod ));
++			if( !Q_strncmp( mod, "???", 3 ) || !Q_strchr( mod, '+' ))
++				continue;
++			len += Q_snprintf( message + len, sizeof( message ) - len, "  [esp+%04x] %s\n", i * 4, mod );
++			found++;
++		}
++	}
+ #endif
+ 
++	// write to the log first: the message box blocks and may be hidden behind the game window
+ 	Sys_PrintLog( message );
+ 
++#if XASH_SDL == 2
++	if( show_box && host.type != HOST_DEDICATED ) // let system to restart server automaticly
++		SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, "Sys_Crash", message, NULL );
++#endif
++
+ 	SymCleanup( process );
+ }
+ 
+@@ -326,10 +365,65 @@ static long _stdcall Sys_Crash( PEXCEPTION_POINTERS pInfo )
+ 	return EXCEPTION_CONTINUE_EXECUTION;
+ }
+ 
++#if DBGHELP
++// -hangdump <seconds>: diagnostic watchdog, dumps the main thread call stack to the log
++// every <seconds> seconds (used to locate hangs such as an init that never returns)
++static HANDLE hang_main_thread;
++static DWORD  hang_interval;
++
++static DWORD WINAPI Sys_HangWatchdog( LPVOID unused )
++{
++	for( int n = 1; n <= 10; n++ )
++	{
++		Sleep( hang_interval * 1000 );
++
++		if( host.status == HOST_CRASHED )
++			break;
++
++		DWORD t_suspend = GetTickCount();
++		if( SuspendThread( hang_main_thread ) == (DWORD)-1 )
++			break;
++
++		CONTEXT ctx = { .ContextFlags = CONTEXT_FULL };
++		EXCEPTION_RECORD rec = { 0 };
++		EXCEPTION_POINTERS ptrs = { &rec, &ctx };
++
++		if( GetThreadContext( hang_main_thread, &ctx ))
++		{
++#ifdef _M_IX86
++			rec.ExceptionAddress = (PVOID)ctx.Eip;
++#elif _M_X64
++			rec.ExceptionAddress = (PVOID)ctx.Rip;
++#endif
++			Sys_PrintLog( va( "\n==== hangdump #%d (main thread, %lus) ====\n", n, (unsigned long)( n * hang_interval )));
++			Sys_StackTraceEx( &ptrs, hang_main_thread, false );
++		}
++
++		ResumeThread( hang_main_thread );
++		// the dump itself freezes the game while the main thread is suspended: report how long
++		Sys_PrintLog( va( "==== hangdump #%d: main thread suspended for %lu ms ====\n", n, (unsigned long)( GetTickCount() - t_suspend )));
++	}
++	return 0;
++}
++#endif
++
+ void Sys_SetupCrashHandler( const char *argv0 )
+ {
+ 	SetErrorMode( SEM_FAILCRITICALERRORS );	// no abort/retry/fail errors
+ 	oldFilter = SetUnhandledExceptionFilter( Sys_Crash );
++
++#if DBGHELP
++	{
++		string val;
++		if( Sys_GetParmFromCmdLine( "-hangdump", val ) && Q_atoi( val ) > 0 )
++		{
++			hang_interval = Q_atoi( val );
++			DuplicateHandle( GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &hang_main_thread,
++				THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0 );
++			CreateThread( NULL, 0, Sys_HangWatchdog, NULL, 0, NULL );
++		}
++	}
++#endif
+ }
+ 
+ void Sys_RestoreCrashHandler( void )
+diff --git a/engine/server/server.h b/engine/server/server.h
+index d61e51b..a39e4d8 100644
+--- a/engine/server/server.h
++++ b/engine/server/server.h
+@@ -228,6 +228,8 @@ typedef struct sv_client_s
+ 	uint listeners;   // which other clients does this guy's voice stream go to?
+ 
+ 	int ignorecmdtime_warns; // how many times client time was faster than server during this session
++	int fixedtick_bad, fixedtick_total; // sv_fixedtick: commands of the current window that did not last sv_fixedtick ms
++	double fixedtick_window;           // start of the current 5 s window
+ 	int userid;              // identifying number on server
+ 
+ 	netchan_t netchan;
+@@ -537,6 +539,8 @@ void SV_WaterMove( edict_t *ent );
+ //
+ void SV_SendClientMessages( void );
+ void SV_ClientPrintf( sv_client_t *cl, const char *fmt, ... ) FORMAT_CHECK( 2 );
++void SV_RankedThink( void );                                 // cstest: sv_ranked.c
++qboolean SV_RankedBlockClientCommand( sv_client_t *cl );
+ 
+ //
+ // sv_client.c
+@@ -698,6 +702,7 @@ void SV_ClearGameState( void );
+ // sv_pmove.c
+ //
+ void SV_InitClientMove( void );
++void SV_FireStats( const edict_t *invoker, const char *eventname );
+ void SV_RunCmd( sv_client_t *cl, usercmd_t *ucmd, int random_seed );
+ 
+ //
+diff --git a/engine/server/sv_client.c b/engine/server/sv_client.c
+index c95ce9a..f3e047f 100644
+--- a/engine/server/sv_client.c
++++ b/engine/server/sv_client.c
+@@ -463,7 +463,7 @@ static void SV_ConnectClient( netadr_t from )
+ 	// the slot will be wiped clean.
+ 	if( !newcl )
+ 	{
+-		if( sv_connect_max_per_ip.value > 0.0f && !NET_IsLocalAddress( from ) && SV_CountConnectingClients( from ) >= sv_connect_max_per_ip.value )
++		if( sv_connect_max_per_ip.value > 0.0f && !NET_IsLocalAddress( from ) && !NET_IsLoopbackIP( from ) && SV_CountConnectingClients( from ) >= sv_connect_max_per_ip.value )
+ 		{
+ 			SV_RejectConnection( from, "too many connections from your address\n" );
+ 			return;
+@@ -949,6 +949,10 @@ static qboolean SV_CheckRateLimit( netadr_t from MAYBE_UNUSED, sv_ratelimit_t ki
+ 	if( rate <= 0.0f )
+ 		return false;
+ 
++	// cstest: relayed matchmaking players all come from 127.0.0.1
++	if( NET_IsLoopbackIP( from ))
++		return false;
++
+ 	byte data[2 + 16]; // purpose, address type, address
+ 	const netadrtype_t type = NET_NetadrType( &from );
+ 	int len;
+@@ -3200,6 +3204,10 @@ static void SV_ExecuteClientCommand( sv_client_t *cl, const char *s )
+ 				return;
+ 		}
+ 
++		// cstest: teams are set by the matchmaking in ranked matches
++		if( SV_RankedBlockClientCommand( cl ))
++			return;
++
+ 		// custom client commands
+ 		svgame.dllFuncs.pfnClientCommand( cl->edict );
+ 
+diff --git a/engine/server/sv_game.c b/engine/server/sv_game.c
+index 37e79df..f990811 100644
+--- a/engine/server/sv_game.c
++++ b/engine/server/sv_game.c
+@@ -4032,6 +4032,9 @@ void GAME_EXPORT SV_PlaybackEventFull( int flags, const edict_t *pInvoker, word
+ 		return;
+ 	}
+ 
++	if( pInvoker && SV_IsValidEdict( pInvoker ) && FBitSet( pInvoker->v.flags, FL_CLIENT ))
++		SV_FireStats( pInvoker, sv.event_precache[eventindex] );
++
+ 	memset( &args, 0, sizeof( args ));
+ 
+ 	if( origin && !VectorIsNull( origin ))
+diff --git a/engine/server/sv_main.c b/engine/server/sv_main.c
+index 985e438..2a49d66 100644
+--- a/engine/server/sv_main.c
++++ b/engine/server/sv_main.c
+@@ -66,6 +66,9 @@ CVAR_DEFINE_AUTO( sv_trace_messages, "0", FCVAR_LATCH, "enable server usermessag
+ CVAR_DEFINE_AUTO( sv_master_response_timeout, "4", FCVAR_ARCHIVE, "master server heartbeat response timeout in seconds" );
+ CVAR_DEFINE_AUTO( sv_autosave, "1", FCVAR_ARCHIVE|FCVAR_SERVER|FCVAR_PRIVILEGED, "enable autosaving" );
+ CVAR_DEFINE_AUTO( sv_speedhack_kick, "10", FCVAR_ARCHIVE, "number of speedhack warns before automatic kick (0 to disable)" );
++CVAR_DEFINE_AUTO( sv_movestats, "0", 0, "print authoritative jump / acceleration / braking measurements of players (command time)" );
++CVAR_DEFINE_AUTO( sv_fixedtick, "0", 0, "if > 0, players must send movement commands of exactly this many ms (modern client: 10); see sv_fixedtick_kick" );
++CVAR_DEFINE_AUTO( sv_fixedtick_kick, "0", 0, "kick players whose commands keep breaking sv_fixedtick (1), or only warn (0)" );
+ 
+ // game-related cvars
+ static CVAR_DEFINE_AUTO( mapcyclefile, "mapcycle.txt", 0, "name of multiplayer map cycle configuration file" );
+@@ -393,6 +396,19 @@ static void SV_ReadPackets( void )
+ 			continue;
+ 		}
+ 
++		// cstest: several clients can share an IP (relayed matchmaking players
++		// all come from 127.0.0.1), so an exact ip:port match takes precedence
++		int exact = -1;
++		for( i = 0; i < svs.maxclients; i++ )
++		{
++			if( svs.clients[i].state != cs_free && !FBitSet( svs.clients[i].flags, FCL_FAKECLIENT )
++				&& NET_CompareAdr( net_from, svs.clients[i].netchan.remote_address ))
++			{
++				exact = i;
++				break;
++			}
++		}
++
+ 		// check for packets from connected clients
+ 		for( i = 0, sv.current_client = svs.clients; i < svs.maxclients; i++, sv.current_client++ )
+ 		{
+@@ -401,6 +417,9 @@ static void SV_ReadPackets( void )
+ 			if( cl->state == cs_free || FBitSet( cl->flags, FCL_FAKECLIENT ))
+ 				continue;
+ 
++			if( exact >= 0 && i != exact )
++				continue;
++
+ 			if( !NET_CompareBaseAdr( net_from, cl->netchan.remote_address ))
+ 				continue;
+ 
+@@ -699,6 +718,9 @@ void Host_ServerFrame( void )
+ 	// read packets from clients
+ 	SV_ReadPackets ();
+ 
++	// cstest: ranked match teams and warmup
++	SV_RankedThink ();
++
+ 	// refresh physic movevars on the client side
+ 	SV_UpdateMovevars ( false );
+ 
+@@ -987,6 +1009,9 @@ void SV_Init( void )
+ 	Cvar_RegisterVariable( &sv_enttools_maxfire );
+ 
+ 	Cvar_RegisterVariable( &sv_speedhack_kick );
++	Cvar_RegisterVariable( &sv_movestats );
++	Cvar_RegisterVariable( &sv_fixedtick );
++	Cvar_RegisterVariable( &sv_fixedtick_kick );
+ 
+ 	Cvar_RegisterVariable( &sv_allow_joystick );
+ 	Cvar_RegisterVariable( &sv_allow_mouse );
+diff --git a/engine/server/sv_pmove.c b/engine/server/sv_pmove.c
+index f146b9f..2111efc 100644
+--- a/engine/server/sv_pmove.c
++++ b/engine/server/sv_pmove.c
+@@ -891,6 +891,188 @@ static void SV_RestoreMoveInterpolant( sv_client_t *cl )
+ SV_RunCmd
+ ===========
+ */
++/*
++===========
++SV_MoveStats
++
++sv_movestats 1: authoritative movement measurements, computed on the commands the server really
++runs and timed in command time (sum of msec), so independent from the client render framerate.
++Prints sv_jump (apex from the takeoff point, air time, horizontal distance) and sv_move
++(ground acceleration 0 -> steady speed, braking -> stop), with the average command duration.
++===========
++*/
++extern convar_t sv_movestats; // sv_main.c
++extern convar_t sv_fixedtick, sv_fixedtick_kick; // sv_main.c
++
++typedef struct
++{
++	qboolean wasground, inair;
++	double   t_takeoff, t0, t_steady;
++	vec3_t   o_lastground, o_takeoff, o0, o_steady;
++	float    maxz, lastspeed, peak, takeoff_vz;
++	int      state; // 0 idle, 1 accelerating, 2 steady, 3 braking
++	int      cmds, msec_sum;
++	// weapon fire bursts (events played by this player)
++	int      fire_count;
++	double   fire_t0, fire_last;
++	float    punch_sum, punch_max; // view punch (recoil) magnitude when each shot is fired
++	char     fire_name[64];
++} sv_movestat_t;
++
++static sv_movestat_t sv_movestat[MAX_CLIENTS];
++
++static void SV_FlushFireStats( sv_movestat_t *m )
++{
++	if( m->fire_count > 0 )
++	{
++		double span = ( m->fire_last - m->fire_t0 ) * 1000.0;
++		Con_Printf( "sv_fire: %s %d shots in %.0f ms, avg interval %.2f ms, punch avg %.2f max %.2f deg\n", m->fire_name, m->fire_count, span,
++			m->fire_count > 1 ? span / ( m->fire_count - 1 ) : 0.0, m->punch_sum / m->fire_count, m->punch_max );
++	}
++	m->fire_count = 0;
++}
++
++// called from SV_PlaybackEventFull for events invoked by a player (one per weapon shot)
++void SV_FireStats( const edict_t *invoker, const char *eventname )
++{
++	int idx = NUM_FOR_EDICT( invoker ) - 1;
++	sv_movestat_t *m;
++	sv_client_t *cl;
++
++	if( sv_movestats.value <= 0.0f || idx < 0 || idx >= svs.maxclients || !eventname )
++		return;
++
++	cl = &svs.clients[idx];
++	if( FBitSet( cl->flags, FCL_FAKECLIENT ) || Q_strnicmp( eventname, "events/", 7 ))
++		return;
++
++	m = &sv_movestat[idx];
++	if( m->fire_count > 0 && ( Q_strcmp( m->fire_name, eventname ) || cl->timebase - m->fire_last > 0.5 ))
++		SV_FlushFireStats( m );
++
++	if( m->fire_count == 0 )
++	{
++		Q_strncpy( m->fire_name, eventname, sizeof( m->fire_name ));
++		m->fire_t0 = cl->timebase;
++		m->punch_sum = m->punch_max = 0.0f;
++	}
++	m->fire_last = cl->timebase;
++	m->fire_count++;
++	{
++		float punch = VectorLength( invoker->v.punchangle );
++		m->punch_sum += punch;
++		m->punch_max = Q_max( m->punch_max, punch );
++	}
++}
++
++static void SV_MoveStats( sv_client_t *cl, const usercmd_t *ucmd )
++{
++	int idx = cl - svs.clients;
++	sv_movestat_t *m;
++	const playermove_t *pm = svgame.pmove;
++	float speed, dx, dy;
++	double t = cl->timebase;
++	qboolean ground;
++
++	if( sv_movestats.value <= 0.0f || idx < 0 || idx >= MAX_CLIENTS || FBitSet( cl->flags, FCL_FAKECLIENT ))
++		return;
++
++	m = &sv_movestat[idx];
++	if( m->fire_count > 0 && t - m->fire_last > 0.5 )
++		SV_FlushFireStats( m ); // burst over
++	ground = ( pm->onground != -1 );
++	speed = sqrt( pm->velocity[0] * pm->velocity[0] + pm->velocity[1] * pm->velocity[1] );
++	m->cmds++;
++	m->msec_sum += ucmd->msec;
++
++	// --- jumps
++	if( m->wasground && !ground )
++	{
++		m->inair = true;
++		m->t_takeoff = t - ucmd->msec / 1000.0;
++		VectorCopy( m->o_lastground, m->o_takeoff );
++		m->maxz = pm->origin[2];
++		m->takeoff_vz = pm->velocity[2];
++		m->cmds = 1; m->msec_sum = ucmd->msec;
++	}
++	else if( m->inair && !ground )
++	{
++		m->maxz = Q_max( m->maxz, pm->origin[2] );
++	}
++	else if( m->inair && ground )
++	{
++		dx = pm->origin[0] - m->o_takeoff[0]; dy = pm->origin[1] - m->o_takeoff[1];
++		Con_Printf( "sv_jump: %s apex %.2f u, air %.0f ms, dist %.1f u, dz %.1f u, speed %.1f u/s, %d cmds of %.2f ms\n",
++			m->takeoff_vz > 100.0f ? "jump" : "fall", m->maxz - m->o_takeoff[2], ( t - m->t_takeoff ) * 1000.0,
++			sqrt( dx * dx + dy * dy ), pm->origin[2] - m->o_takeoff[2], speed, m->cmds, (float)m->msec_sum / m->cmds );
++		m->inair = false;
++		m->state = 0;
++	}
++	if( ground )
++		VectorCopy( pm->origin, m->o_lastground );
++	m->wasground = ground;
++
++	// --- ground acceleration / braking
++	if( !ground )
++	{
++		m->state = 0;
++		m->lastspeed = speed;
++		return;
++	}
++
++	switch( m->state )
++	{
++	case 0:
++	case 2:
++		if( speed > 1.0f && m->lastspeed <= 1.0f )
++		{
++			m->state = 1; m->t0 = t - ucmd->msec / 1000.0; VectorCopy( pm->origin, m->o0 );
++			m->t_steady = t; VectorCopy( pm->origin, m->o_steady );
++			m->cmds = 1; m->msec_sum = ucmd->msec;
++		}
++		else if( speed < m->lastspeed - 0.5f && m->lastspeed > 100.0f )
++		{
++			m->state = 3; m->t0 = t - ucmd->msec / 1000.0; VectorCopy( pm->origin, m->o0 ); m->peak = m->lastspeed;
++			m->cmds = 1; m->msec_sum = ucmd->msec;
++		}
++		break;
++	case 1:
++		if( fabs( speed - m->lastspeed ) >= 0.01f || speed <= 100.0f )
++		{
++			m->t_steady = t; VectorCopy( pm->origin, m->o_steady );
++			if( speed < m->lastspeed - 0.5f )
++			{
++				m->state = 3; m->t0 = t - ucmd->msec / 1000.0; VectorCopy( pm->origin, m->o0 ); m->peak = m->lastspeed;
++				m->cmds = 1; m->msec_sum = ucmd->msec;
++			}
++		}
++		else if( t - m->t_steady >= 0.03 )
++		{
++			dx = m->o_steady[0] - m->o0[0]; dy = m->o_steady[1] - m->o0[1];
++			Con_Printf( "sv_move: accel 0 -> %.1f u/s in %.0f ms, %.1f u, %d cmds of %.2f ms\n", speed,
++				( m->t_steady - m->t0 ) * 1000.0, sqrt( dx * dx + dy * dy ), m->cmds, (float)m->msec_sum / m->cmds );
++			m->state = 2;
++		}
++		break;
++	case 3:
++		if( speed > m->lastspeed + 0.5f )
++		{
++			m->state = 1; m->t0 = t - ucmd->msec / 1000.0; VectorCopy( pm->origin, m->o0 );
++			m->t_steady = t; VectorCopy( pm->origin, m->o_steady );
++			m->cmds = 1; m->msec_sum = ucmd->msec;
++		}
++		else if( speed <= 1.0f )
++		{
++			dx = pm->origin[0] - m->o0[0]; dy = pm->origin[1] - m->o0[1];
++			Con_Printf( "sv_move: brake %.1f -> 0 u/s in %.0f ms, %.1f u, %d cmds of %.2f ms\n", m->peak,
++				( t - m->t0 ) * 1000.0, sqrt( dx * dx + dy * dy ), m->cmds, (float)m->msec_sum / m->cmds );
++			m->state = 0;
++		}
++		break;
++	}
++	m->lastspeed = speed;
++}
++
+ void SV_RunCmd( sv_client_t *cl, usercmd_t *ucmd, int random_seed )
+ {
+ 	edict_t	*clent;
+@@ -924,6 +1106,34 @@ void SV_RunCmd( sv_client_t *cl, usercmd_t *ucmd, int random_seed )
+ 	cl->ignorecmdtime = 0.0;
+ 	cl->ignorecmdtime_warned = false;
+ 
++	// sv_fixedtick: modern clients send every movement command with the same duration (10 ms),
++	// which makes player physics identical at any framerate. Commands of another duration mean
++	// a legacy or modified client: over a 5 s window, more than 10 % of them -> warn or kick.
++	if( sv_fixedtick.value > 0.0f && !FBitSet( cl->flags, FCL_FAKECLIENT ) && ucmd->msec <= 50 )
++	{
++		cl->fixedtick_total++;
++		if( ucmd->msec != (int)sv_fixedtick.value )
++			cl->fixedtick_bad++;
++
++		if( host.realtime - cl->fixedtick_window >= 5.0 )
++		{
++			if( cl->fixedtick_total >= 50 && cl->fixedtick_bad * 10 > cl->fixedtick_total )
++			{
++				Con_Printf( S_WARN "%s: %d / %d commands were not %d ms long (sv_fixedtick)\n",
++					cl->name, cl->fixedtick_bad, cl->fixedtick_total, (int)sv_fixedtick.value );
++
++				if( sv_fixedtick_kick.value > 0.0f )
++				{
++					SV_KickPlayer( cl, "This server requires %d ms movement commands (cl_fixedtick %d)",
++						(int)sv_fixedtick.value, (int)sv_fixedtick.value );
++					return;
++				}
++			}
++			cl->fixedtick_bad = cl->fixedtick_total = 0;
++			cl->fixedtick_window = host.realtime;
++		}
++	}
++
+ 	// chop up very long commands
+ 	if( cmd.msec > 50 )
+ 	{
+@@ -974,6 +1184,8 @@ void SV_RunCmd( sv_client_t *cl, usercmd_t *ucmd, int random_seed )
+ 	// copy results back to client
+ 	SV_FinishPMove( svgame.pmove, cl );
+ 
++	SV_MoveStats( cl, ucmd );
++
+ 	if( clent->v.solid != SOLID_NOT && !sv.playersonly )
+ 	{
+ 		if( svgame.physFuncs.PM_PlayerTouch != NULL )
+diff --git a/engine/server/sv_ranked.c b/engine/server/sv_ranked.c
+new file mode 100644
+index 0000000..080ab58
+--- /dev/null
++++ b/engine/server/sv_ranked.c
+@@ -0,0 +1,208 @@
++/*
++sv_ranked.c - cstest: server side of ranked (matchmaking) matches on the host
++
++- teams: the lobby owner drafts balanced teams (by ELO) at the election; the
++  host's steam-broker maps every relayed player to its local address
++  (127.0.0.1:<port>) and sends "assign <address> <team>" lines. When such a
++  player is in the game, the server makes it join its team ("jointeam N",
++  "joinclass 5" = auto-select) and refuses later team changes.
++- warmup: the match starts with mm_warmup.cfg (money, no friendly fire...).
++  When every expected player is in its team (or after a timeout), the ranked
++  rules are applied again (mm_server.cfg), the game restarts and goes LIVE.
++*/
++#include "common.h"
++#include "server.h"
++
++#define RANKED_MAX_ASSIGN     32
++#define RANKED_WARMUP_TIMEOUT 180.0 // seconds before starting with the players present
++#define RANKED_JOIN_DELAY     1.5   // let the game dll show its team menu first
++
++typedef struct
++{
++	qboolean used;
++	qboolean self;      // the host itself (loopback client)
++	netadr_t adr;       // relayed player: 127.0.0.1:<port>
++	int team;           // 1 = T, 2 = CT
++	qboolean applied;
++	double seen;        // first time the client was seen in the game
++	double class_at;    // when to auto-select the class (after the team menu)
++	int userid;         // client the team was applied to (a reconnecting player gets a new one)
++} ranked_assign_t;
++
++static struct
++{
++	ranked_assign_t assign[RANKED_MAX_ASSIGN];
++	qboolean active;    // hosting a ranked match
++	qboolean live;      // warmup is over
++	int expected;       // players expected in the match
++	double start;       // warmup start
++	double next_notice;
++} ranked;
++
++void SV_RankedReset( void )
++{
++	memset( &ranked, 0, sizeof( ranked ));
++}
++
++void SV_RankedAssign( const char *address, int team )
++{
++	ranked_assign_t *a = NULL;
++	netadr_t adr = { 0 };
++	const qboolean self = !Q_stricmp( address, "self" );
++
++	if( team != 1 && team != 2 )
++		return;
++	if( !self && !NET_StringToAdr( address, &adr ))
++		return;
++
++	for( int i = 0; i < RANKED_MAX_ASSIGN; i++ )
++	{
++		ranked_assign_t *it = &ranked.assign[i];
++		if( it->used && (( self && it->self ) || ( !self && !it->self && NET_CompareAdr( it->adr, adr ))))
++		{
++			a = it;
++			break;
++		}
++		if( !it->used && !a )
++			a = it;
++	}
++	if( !a )
++		return;
++
++	if( !a->used || a->team != team )
++		a->applied = false;
++	a->used = true;
++	a->self = self;
++	a->adr = adr;
++	a->team = team;
++	Con_Reportf( "ranked: %s -> %s\n", address, team == 1 ? "T" : "CT" );
++}
++
++void SV_RankedStart( int expected )
++{
++	ranked.active = true;
++	ranked.live = false;
++	ranked.expected = bound( 1, expected, svs.maxclients );
++	ranked.start = host.realtime;
++	ranked.next_notice = host.realtime + 5.0;
++}
++
++static ranked_assign_t *SV_RankedFind( const sv_client_t *cl )
++{
++	const qboolean loop = NET_NetadrType( &cl->netchan.remote_address ) == NA_LOOPBACK;
++
++	for( int i = 0; i < RANKED_MAX_ASSIGN; i++ )
++	{
++		ranked_assign_t *a = &ranked.assign[i];
++		if( !a->used )
++			continue;
++		if( a->self ? loop : ( !loop && NET_CompareAdr( a->adr, cl->netchan.remote_address )))
++			return a;
++	}
++	return NULL;
++}
++
++static void SV_RankedInject( sv_client_t *cl, const char *cmd )
++{
++	Cmd_TokenizeString( cmd );
++	sv.current_client = cl;
++	svgame.globals->time = sv.time;
++	svgame.dllFuncs.pfnClientCommand( cl->edict );
++}
++
++// true when the command must not reach the game dll
++qboolean SV_RankedBlockClientCommand( sv_client_t *cl )
++{
++	if( !ranked.active || !host_ranked_lock )
++		return false;
++
++	const char *cmd = Cmd_Argv( 0 );
++	if( Q_stricmp( cmd, "jointeam" ) && Q_stricmp( cmd, "chooseteam" ))
++		return false;
++
++	ranked_assign_t *a = SV_RankedFind( cl );
++	if( !a || !a->applied )
++		return false;
++
++	SV_ClientPrintf( cl, "Teams are set by the matchmaking in ranked matches.\n" );
++	return true;
++}
++
++static void SV_RankedGoLive( int players )
++{
++	ranked.live = true;
++
++	// the ranked rules are locked: apply them from the engine itself
++	host_ranked_lock = false;
++	Cbuf_AddText( "exec mm_server.cfg\nsv_restart 3\n" );
++	Cbuf_Execute( );
++	host_ranked_lock = true;
++
++	SV_BroadcastPrintf( NULL, "*** %d players ready: the match is LIVE after the restart. Good luck! ***\n", players );
++	Con_Printf( S_NOTE "Ranked: warmup over (%d/%d players), match is live\n", players, ranked.expected );
++}
++
++void SV_RankedThink( void )
++{
++	int ready = 0;
++
++	if( !ranked.active || !host_ranked_lock || sv.state != ss_active )
++		return;
++
++	for( int i = 0; i < svs.maxclients; i++ )
++	{
++		sv_client_t *cl = &svs.clients[i];
++		if( cl->state != cs_spawned || FBitSet( cl->flags, FCL_FAKECLIENT ) || !cl->edict )
++			continue;
++
++		ranked_assign_t *a = SV_RankedFind( cl );
++		if( !a )
++			continue;
++
++		// reconnected player (same relay address, new client): apply the team again
++		if( a->applied && a->userid != cl->userid )
++		{
++			a->applied = false;
++			a->seen = 0;
++		}
++
++		if( !a->applied )
++		{
++			if( !a->seen )
++				a->seen = host.realtime;
++			if( host.realtime - a->seen >= RANKED_JOIN_DELAY )
++			{
++				SV_RankedInject( cl, a->team == 1 ? "jointeam 1" : "jointeam 2" );
++				a->class_at = host.realtime + 0.5; // once the class menu is open
++				a->applied = true;
++				a->userid = cl->userid;
++				SV_ClientPrintf( cl, "Ranked match: you play %s.\n", a->team == 1 ? "Terrorist" : "Counter-Terrorist" );
++			}
++		}
++		if( a->applied && a->class_at && host.realtime >= a->class_at )
++		{
++			SV_RankedInject( cl, "joinclass 5" ); // auto-select (the client hides its class menu in ranked)
++			a->class_at = 0;
++		}
++		if( a->applied )
++			ready++;
++	}
++
++	if( ranked.live )
++		return;
++
++	if( ready >= ranked.expected )
++	{
++		SV_RankedGoLive( ready );
++	}
++	else if( host.realtime - ranked.start > RANKED_WARMUP_TIMEOUT && ready >= 2 )
++	{
++		SV_BroadcastPrintf( NULL, "*** Warmup timeout: starting with %d/%d players ***\n", ready, ranked.expected );
++		SV_RankedGoLive( ready );
++	}
++	else if( host.realtime >= ranked.next_notice )
++	{
++		ranked.next_notice = host.realtime + 20.0;
++		SV_BroadcastPrintf( NULL, "Warmup: %d/%d players ready, the match starts when everyone is here.\n", ready, ranked.expected );
++	}
++}
+diff --git a/ref/gl/gl_studio.c b/ref/gl/gl_studio.c
+index 39873fb..72b5b66 100644
+--- a/ref/gl/gl_studio.c
++++ b/ref/gl/gl_studio.c
+@@ -3322,6 +3322,7 @@ R_DrawViewModel
+ void R_DrawViewModel( void )
+ {
+ 	cl_entity_t	*view = tr.viewent;
++	qboolean	vmProjection = false;
+ 
+ 	R_GatherPlayerLight( view );
+ 
+@@ -3348,6 +3349,32 @@ void R_DrawViewModel( void )
+ 	pglDepthRange( gldepthmin, gldepthmin + VIEWMODEL_DEPTH_RANGE * ( gldepthmax - gldepthmin ));
+ 	RI.currentmodel = RI.currententity->model;
+ 
++	// viewmodel_fov (client cvar, 0 = same as the view): the weapon gets its own projection,
++	// the world view is not changed
++	{
++		static cvar_t *vmfov = NULL;
++		float fov;
++
++		if( !vmfov )
++			vmfov = gEngfuncs.pfnGetCvarPointer( "viewmodel_fov" );
++		fov = vmfov ? vmfov->value : 0.0f;
++		if( fov >= 50.0f && fov <= 130.0f && !FBitSet( RI.rvp.flags, RF_DRAW_OVERVIEW ))
++		{
++			matrix4x4 proj;
++			const float zNear = 4.0f, zFar = Q_max( 256.0f, RI.farClip );
++			const float aspect = RI.rvp.viewport[3] ? (float)RI.rvp.viewport[2] / (float)RI.rvp.viewport[3] : 4.0f / 3.0f;
++			// viewmodel_fov is a 4:3 horizontal fov, like the classic fov cvar
++			const float yMax = zNear * tan( atan( tan( fov * M_PI_F / 360.0f ) * 3.0f / 4.0f ));
++			const float xMax = yMax * aspect;
++
++			Matrix4x4_CreateProjection( proj, xMax, -xMax, yMax, -yMax, zNear, zFar );
++			pglMatrixMode( GL_PROJECTION );
++			GL_LoadMatrix( proj );
++			pglMatrixMode( GL_MODELVIEW );
++			vmProjection = true;
++		}
++	}
++
+ 	switch( RI.currententity->model->type )
+ 	{
+ 	case mod_alias:
+@@ -3361,6 +3388,13 @@ void R_DrawViewModel( void )
+ 
+ 	// restore depth range
+ 	pglDepthRange( gldepthmin, gldepthmax );
++
++	if( vmProjection )
++	{
++		pglMatrixMode( GL_PROJECTION );
++		GL_LoadMatrix( RI.projectionMatrix );
++		pglMatrixMode( GL_MODELVIEW );
++	}
+ }
+ 
+ /*
