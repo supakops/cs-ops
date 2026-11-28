@@ -1,4 +1,4 @@
-J6 : nouveau lanceur CSTest (installation, mises à jour automatiques, journaux, règles).
-RANKED : onglets Matchmaking / Profile / History.
-Groupe : invite tes amis Steam et cherchez un match ensemble (même équipe).
-Format MR12.
+CS:OPS launcher: installation, automatic updates, bug report logs, rules (English interface).
+RANKED: Matchmaking / Profile / History tabs.
+Party: invite your Steam friends and search for a match together (same team).
+MR12 format.
