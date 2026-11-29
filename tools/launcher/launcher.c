@@ -19,7 +19,7 @@
 
  Config: launcher.cfg next to the exe:  update_url=<manifest url or path>
 
- Build: x86_64-w64-mingw32-gcc -O2 -municode -mwindows -static -o CSOPS.exe launcher.c launcher.res -lwinhttp -lshell32 -lole32 -lgdi32 -lcomctl32
+ Build: x86_64-w64-mingw32-gcc -O2 -municode -mwindows -static -o CSOPS.exe launcher.c launcher.res -lwinhttp -lshell32 -lole32 -lgdi32 -lcomctl32 -lmsimg32
 */
 #ifndef UNICODE
 #define UNICODE
@@ -40,7 +40,7 @@
 #include <wchar.h>
 #include <stdarg.h>
 
-#define LAUNCHER_VERSION L"1.5.1"
+#define LAUNCHER_VERSION L"1.6.0"
 #define DISCORD_URL L"https://discord.gg/crHBr2Bgfw"
 #define DEFAULT_UPDATE_URL L"https://raw.githubusercontent.com/supakops/cs-ops/main/release/manifest.txt"
 #define MAX_FILES 2048
@@ -148,6 +148,118 @@ static struct
 } ui;
 
 #define WM_APP_REFRESH ( WM_APP + 1 )
+
+/* ======================================================================= */
+/* language (English by default, French chosen with the flags at the top)  */
+/* ======================================================================= */
+static int g_fr; /* 1 = French: launcher texts and the game (-language french) */
+
+static const wchar_t *const LANG_FR[][2] = {
+	{ L"PLAY", L"JOUER" },
+	{ L"Join our Discord", L"Rejoindre notre Discord" },
+	{ L"Rules", L"Règles" },
+	{ L"Bug report logs", L"Logs pour signaler un bug" },
+	{ L"Game folder", L"Dossier du jeu" },
+	{ L"Clean downloaded content", L"Nettoyer les téléchargements" },
+	{ L"Check for updates", L"Rechercher des mises à jour" },
+	{ L"SELECT HALF-LIFE", L"CHOISIR HALF-LIFE" },
+	{ L"PLEASE WAIT...", L"PATIENTEZ..." },
+	{ L"WHAT'S NEW", L"NOUVEAUTÉS" },
+	{ L"Release notes will show up here after the first update.", L"Les notes de version s'afficheront ici après la première mise à jour." },
+	{ L"Starting...", L"Démarrage..." },
+	{ L"Steam Half-Life not found.", L"Half-Life (Steam) introuvable." },
+	{ L"Select your Steam Half-Life folder (Steam > Half-Life > Manage > Browse local files).", L"Choisissez votre dossier Half-Life de Steam (Steam > Half-Life > Gérer > Parcourir les fichiers locaux)." },
+	{ L"Installing: copying your Steam Half-Life...", L"Installation : copie de votre Half-Life Steam..." },
+	{ L"Your Steam folder is not modified.", L"Votre dossier Steam n'est pas modifié." },
+	{ L"%d file(s) could not be copied (see launcher.log). Close Steam or the game and try again.", L"%d fichier(s) n'ont pas pu être copiés (voir launcher.log). Fermez Steam ou le jeu et réessayez." },
+	{ L"The copy failed.", L"La copie a échoué." },
+	{ L"%lld / %lld files", L"%lld / %lld fichiers" },
+	{ L"Checking for updates...", L"Recherche de mises à jour..." },
+	{ L"Could not check for updates.", L"Impossible de vérifier les mises à jour." },
+	{ L"Updating the launcher...", L"Mise à jour du launcher..." },
+	{ L"Checking files...", L"Vérification des fichiers..." },
+	{ L"An update is available: close the game.", L"Une mise à jour est disponible : fermez le jeu." },
+	{ L"Then click \"Check for updates\".", L"Puis cliquez sur « Rechercher des mises à jour »." },
+	{ L"Updating to %ls...", L"Mise à jour vers %ls..." },
+	{ L"The update failed.", L"La mise à jour a échoué." },
+	{ L"Ready to play  -  version %ls", L"Prêt à jouer  -  version %ls" },
+	{ L"%ls. Check your connection / antivirus, then click \"Check for updates\".", L"%ls. Vérifiez votre connexion / antivirus, puis cliquez sur « Rechercher des mises à jour »." },
+	{ L"Could not download the game files.", L"Impossible de télécharger les fichiers du jeu." },
+	{ L"Client files are missing.", L"Des fichiers du client manquent." },
+	{ L"No update source provided the client (launcher.cfg).", L"Aucune source de mise à jour n'a fourni le client (launcher.cfg)." },
+	{ L"The game is already running.", L"Le jeu est déjà lancé." },
+	{ L"Could not start the game.", L"Impossible de lancer le jeu." },
+	{ L"See launcher.log.", L"Voir launcher.log." },
+	{ L"Starting the game...", L"Lancement du jeu..." },
+	{ L"Logs saved to your desktop.", L"Logs enregistrés sur votre bureau." },
+	{ L"Post the .zip in #bug-reports on our Discord (or a GitHub issue) and describe the problem.", L"Postez le .zip dans #bug-reports sur notre Discord (ou dans une issue GitHub) et décrivez le problème." },
+	{ L"Could not create the file on the desktop.", L"Impossible de créer le fichier sur le bureau." },
+	{ L"This folder does not contain Half-Life with Counter-Strike (valve and cstrike folders).", L"Ce dossier ne contient pas Half-Life avec Counter-Strike (dossiers valve et cstrike)." },
+	{ L"Select your Steam Half-Life folder (it contains hl.exe, valve and cstrike)", L"Choisissez votre dossier Half-Life de Steam (il contient hl.exe, valve et cstrike)" },
+	{ L"The game is not installed yet.", L"Le jeu n'est pas encore installé." },
+	{ L"Close the game first, then try again.", L"Fermez d'abord le jeu, puis réessayez." },
+	{ L"There is no downloaded content to clean.", L"Il n'y a aucun contenu téléchargé à nettoyer." },
+	{ L"Delete %lld file(s) (%.1f MB) downloaded from community servers?\n\nMaps, models, sounds and sprays from servers you joined. They will be downloaded again when you join a server that uses them.",
+	  L"Supprimer %lld fichier(s) (%.1f Mo) téléchargés depuis les serveurs communautaires ?\n\nCartes, modèles, sons et graffitis des serveurs rejoints. Ils seront retéléchargés si vous rejoignez un serveur qui les utilise." },
+	{ L"Done, but %d item(s) could not be removed (in use or protected).", L"Terminé, mais %d élément(s) n'ont pas pu être supprimés (utilisés ou protégés)." },
+	{ L"Done: %.1f MB freed.", L"Terminé : %.1f Mo libérés." },
+	{ L"CS:OPS - Beta rules", L"CS:OPS - Règles de la bêta" },
+	{ L"invalid address", L"adresse invalide" },
+	{ L"the server answered %lu", L"le serveur a répondu %lu" },
+	{ L"file too large", L"fichier trop volumineux" },
+	{ L"no connection", L"pas de connexion" },
+	{ L"server name not found (DNS, or the site is blocked)", L"serveur introuvable (DNS, ou site bloqué)" },
+	{ L"connection timed out", L"délai de connexion dépassé" },
+	{ L"connection refused or cut (firewall, antivirus or VPN)", L"connexion refusée ou coupée (pare-feu, antivirus ou VPN)" },
+	{ L"secure connection failed (TLS 1.2 missing, antivirus HTTPS scanning, or wrong system date)", L"échec de la connexion sécurisée (TLS 1.2 absent, analyse HTTPS de l'antivirus, ou date système incorrecte)" },
+	{ L"%ls (error %lu)", L"%ls (erreur %lu)" },
+	{ L"file not found", L"fichier introuvable" },
+	{ L"unreadable manifest", L"liste des fichiers illisible" },
+	{ L"downloaded file is corrupted or not published yet (try again in a few minutes)", L"fichier téléchargé corrompu ou pas encore publié (réessayez dans quelques minutes)" },
+	{ L"cannot write the file (permissions?)", L"impossible d'écrire le fichier (droits ?)" },
+	{ L"disk full?", L"disque plein ?" },
+	{ L"file in use by another program (close the game)", L"fichier utilisé par un autre programme (fermez le jeu)" },
+	{ L"Language", L"Langue" },
+};
+
+/* the French text of an English one (exact match), or the English text */
+static const wchar_t *T( const wchar_t *en )
+{
+	if( !g_fr || !en )
+		return en;
+	for( size_t i = 0; i < sizeof( LANG_FR ) / sizeof( LANG_FR[0] ); i++ )
+		if( !wcscmp( LANG_FR[i][0], en ))
+			return LANG_FR[i][1];
+	return en;
+}
+
+/* the choice is kept next to CSOPS.exe (csops_settings.txt: language=french) */
+static void LoadLanguage( void )
+{
+	wchar_t path[MAX_PATH];
+	char line[128];
+	FILE *f;
+	swprintf( path, MAX_PATH, L"%ls\\csops_settings.txt", g_root );
+	if( !( f = _wfopen( path, L"rb" )))
+		return;
+	while( fgets( line, sizeof( line ), f ))
+		if( !strncmp( line, "language=", 9 ))
+			g_fr = !strncmp( line + 9, "french", 6 );
+	fclose( f );
+}
+
+static void SaveLanguage( void )
+{
+	wchar_t path[MAX_PATH];
+	FILE *f;
+	swprintf( path, MAX_PATH, L"%ls\\csops_settings.txt", g_root );
+	if(( f = _wfopen( path, L"wb" )))
+	{
+		fprintf( f, "language=%s\r\n", g_fr ? "french" : "english" );
+		fclose( f );
+	}
+}
+
 #define WM_APP_RESTART ( WM_APP + 2 )
 
 static void LogLine( const wchar_t *fmt, ... )
@@ -256,6 +368,25 @@ static int ProcessRunning( const wchar_t *exe, int kill )
 	for( BOOL ok = Process32FirstW( snap, &pe ); ok; ok = Process32NextW( snap, &pe ))
 		if( !_wcsicmp( pe.szExeFile, exe ))
 		{
+			/* the game and its broker: only the ones of this install (another copy of CS:OPS may be running) */
+			if( _wcsicmp( exe, L"steam.exe" ))
+			{
+				wchar_t img[MAX_PATH * 2];
+				DWORD n = MAX_PATH * 2;
+				HANDLE q = OpenProcess( PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID );
+				int ours = 1;
+				if( q )
+				{
+					if( QueryFullProcessImageNameW( q, 0, img, &n ))
+					{
+						size_t gl = wcslen( g_game );
+						ours = !_wcsnicmp( img, g_game, gl ) && img[gl] == L'\\';
+					}
+					CloseHandle( q );
+				}
+				if( !ours )
+					continue;
+			}
 			found = 1;
 			if( kill )
 			{
@@ -317,7 +448,7 @@ static int FetchHttpOnce( const wchar_t *url, DWORD access, buf_t *out, fetchcb_
 	uc.lpszUrlPath = path; uc.dwUrlPathLength = 2048;
 	if( !WinHttpCrackUrl( url, 0, 0, &uc ))
 	{
-		swprintf( err, errlen, L"invalid address" );
+		swprintf( err, errlen, T( L"invalid address" ) );
 		return 0;
 	}
 
@@ -342,7 +473,7 @@ static int FetchHttpOnce( const wchar_t *url, DWORD access, buf_t *out, fetchcb_
 	WinHttpQueryHeaders( req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &slen, WINHTTP_NO_HEADER_INDEX );
 	if( status != 200 )
 	{
-		swprintf( err, errlen, L"the server answered %lu", status );
+		swprintf( err, errlen, T( L"the server answered %lu" ), status );
 		goto done;
 	}
 	for( ;; )
@@ -355,7 +486,7 @@ static int FetchHttpOnce( const wchar_t *url, DWORD access, buf_t *out, fetchcb_
 			break;
 		if( !BufAppend( out, chunk, got ) || out->len > 400u * 1024 * 1024 )
 		{
-			swprintf( err, errlen, L"file too large" );
+			swprintf( err, errlen, T( L"file too large" ) );
 			goto done;
 		}
 		if( cb ) cb( (long long)out->len, ctx );
@@ -365,15 +496,15 @@ static int FetchHttpOnce( const wchar_t *url, DWORD access, buf_t *out, fetchcb_
 fail:
 	{
 		DWORD e = GetLastError( );
-		const wchar_t *why = L"no connection";
+		const wchar_t *why = T( L"no connection" );
 		switch( e )
 		{
-		case 12007: why = L"server name not found (DNS, or the site is blocked)"; break;
-		case 12002: why = L"connection timed out"; break;
-		case 12029: case 12030: why = L"connection refused or cut (firewall, antivirus or VPN)"; break;
-		case 12175: case 12157: case 12045: case 12044: why = L"secure connection failed (TLS 1.2 missing, antivirus HTTPS scanning, or wrong system date)"; break;
+		case 12007: why = T( L"server name not found (DNS, or the site is blocked)" ); break;
+		case 12002: why = T( L"connection timed out" ); break;
+		case 12029: case 12030: why = T( L"connection refused or cut (firewall, antivirus or VPN)" ); break;
+		case 12175: case 12157: case 12045: case 12044: why = T( L"secure connection failed (TLS 1.2 missing, antivirus HTTPS scanning, or wrong system date)" ); break;
 		}
-		swprintf( err, errlen, L"%ls (error %lu)", why, e );
+		swprintf( err, errlen, T( L"%ls (error %lu)" ), why, e );
 	}
 done:
 	if( req ) WinHttpCloseHandle( req );
@@ -392,7 +523,7 @@ static int FetchHttp( const wchar_t *url, buf_t *out, fetchcb_t cb, void *ctx, w
 		err[0] = 0;
 		if( FetchHttpOnce( url, modes[i], out, cb, ctx, err, errlen ))
 			return 1;
-		if( !wcsncmp( err, L"the server answered 404", 23 ))
+		if( wcsstr( err, L" 404" ))
 			return 0; /* missing file: retrying will not help */
 		LogLine( L"download attempt %d failed: %ls (%ls)", i + 1, err, url );
 		if( i == 2 )
@@ -411,7 +542,7 @@ static int Fetch( const wchar_t *src, buf_t *out, fetchcb_t cb, void *ctx, wchar
 	DWORD got;
 	if( h == INVALID_HANDLE_VALUE )
 	{
-		swprintf( err, errlen, L"file not found" );
+		swprintf( err, errlen, T( L"file not found" ) );
 		return 0;
 	}
 	while( ReadFile( h, chunk, sizeof( chunk ), &got, NULL ) && got )
@@ -458,6 +589,7 @@ static struct
 	char launcher_sha[65], launcher_path[260];
 	long long launcher_size;
 	char notes[6000];
+	char notes_fr[6000]; /* "notefr <text>" lines (older launchers ignore them) */
 	int nfiles;
 	mfile_t files[MAX_FILES];
 } man;
@@ -498,6 +630,11 @@ static int ParseManifest( char *text )
 		{
 			size_t n = strlen( man.notes );
 			snprintf( man.notes + n, sizeof( man.notes ) - n, "%s\r\n", line[4] ? line + 5 : "" );
+		}
+		else if( !strncmp( line, "notefr", 6 ) && ( line[6] == ' ' || !line[6] ))
+		{
+			size_t n = strlen( man.notes_fr );
+			snprintf( man.notes_fr + n, sizeof( man.notes_fr ) - n, "%s\r\n", line[6] ? line + 7 : "" );
 		}
 		else if( !strncmp( line, "launcher ", 9 ))
 		{
@@ -577,6 +714,17 @@ static void WriteWhatsNew( const char *v, const char *notes )
 		fprintf( f, "%s\n%s", v, notes );
 		fclose( f );
 	}
+}
+
+/* release notes of the last manifest read, in both languages */
+static char g_notesVer[80], g_notesEn[6000], g_notesFr[6000];
+
+static void ApplyNotesLanguage( void )
+{
+	const char *n = ( g_fr && g_notesFr[0] ) ? g_notesFr : g_notesEn;
+	EnterCriticalSection( &ui.cs );
+	Utf8ToWide( n, ui.notes, 6000 );
+	LeaveCriticalSection( &ui.cs );
 }
 
 static void WriteInstalledVersion( const char *v )
@@ -737,7 +885,7 @@ static void CopyTree( const wchar_t *src, const wchar_t *dst, copystat_t *st, in
 		if( !( st->done_files & 15 ))
 		{
 			wchar_t det[128];
-			swprintf( det, 128, L"%lld / %lld files", st->done_files, st->files );
+			swprintf( det, 128, T( L"%lld / %lld files" ), st->done_files, st->files );
 			SetProgress( st->bytes ? (int)( st->done_bytes * 1000 / st->bytes ) : 0, det );
 		}
 	} while( FindNextFileW( h, &fd ));
@@ -770,7 +918,7 @@ static int InstallFromSteam( void )
 	if( st.failed || !GameInstalled( ))
 	{
 		wchar_t det[200];
-		swprintf( det, 200, L"%d file(s) could not be copied (see launcher.log). Close Steam or the game and try again.", st.failed );
+		swprintf( det, 200, T( L"%d file(s) could not be copied (see launcher.log). Close Steam or the game and try again." ), st.failed );
 		SetStatus( ST_ERROR, -1, L"The copy failed.", det );
 		return 0;
 	}
@@ -802,7 +950,7 @@ static int InstallBlob( const buf_t *b, const char *sha, long long size, const w
 	sha_hex( b->data, b->len, got );
 	if( (long long)b->len != size || strcmp( got, sha ))
 	{
-		swprintf( err, errlen, L"downloaded file is corrupted or not published yet (try again in a few minutes)" );
+		swprintf( err, errlen, T( L"downloaded file is corrupted or not published yet (try again in a few minutes)" ) );
 		return 0;
 	}
 	swprintf( tmp, MAX_PATH * 2, L"%ls.dl", dst );
@@ -810,14 +958,14 @@ static int InstallBlob( const buf_t *b, const char *sha, long long size, const w
 	h = CreateFileW( tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
 	if( h == INVALID_HANDLE_VALUE )
 	{
-		swprintf( err, errlen, L"cannot write the file (permissions?)" );
+		swprintf( err, errlen, T( L"cannot write the file (permissions?)" ) );
 		return 0;
 	}
 	if( !WriteFile( h, b->data, (DWORD)b->len, &wr, NULL ) || wr != b->len )
 	{
 		CloseHandle( h );
 		DeleteFileW( tmp );
-		swprintf( err, errlen, L"disk full?" );
+		swprintf( err, errlen, T( L"disk full?" ) );
 		return 0;
 	}
 	FlushFileBuffers( h );
@@ -825,7 +973,7 @@ static int InstallBlob( const buf_t *b, const char *sha, long long size, const w
 	if( !MoveFileExW( tmp, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH ))
 	{
 		DeleteFileW( tmp );
-		swprintf( err, errlen, L"file in use by another program (close the game)" );
+		swprintf( err, errlen, T( L"file in use by another program (close the game)" ) );
 		return 0;
 	}
 	return 1;
@@ -854,7 +1002,7 @@ static int UpdateFromManifest( void )
 	if( !Fetch( src, &b, NULL, NULL, err, 256 ) || !ParseManifest( (char *)b.data ))
 	{
 		BufFree( &b );
-		if( !err[0] ) wcscpy( err, L"unreadable manifest" );
+		if( !err[0] ) wcscpy( err, T( L"unreadable manifest" ));
 		wcsncpy( g_fetchErr, err, 255 );
 		SetStatus( GameInstalled( ) ? ST_READY : ST_ERROR, -1, L"Could not check for updates.", err );
 		g_updateWarn = 1;
@@ -864,9 +1012,10 @@ static int UpdateFromManifest( void )
 	LocationDir( src, dir, 2048 );
 
 	Utf8ToWide( man.version, wver, 80 );
-	EnterCriticalSection( &ui.cs );
-	Utf8ToWide( man.notes, ui.notes, 6000 );
-	LeaveCriticalSection( &ui.cs );
+	snprintf( g_notesVer, sizeof( g_notesVer ), "%s", man.version );
+	snprintf( g_notesEn, sizeof( g_notesEn ), "%s", man.notes );
+	snprintf( g_notesFr, sizeof( g_notesFr ), "%s", man.notes_fr );
+	ApplyNotesLanguage( );
 
 	/* launcher first: a new launcher may know how to update the rest */
 	if( man.launcher_path[0] )
@@ -956,7 +1105,7 @@ static int UpdateFromManifest( void )
 
 		long long done = 0;
 		wchar_t title[160];
-		swprintf( title, 160, L"Updating to %ls...", wver );
+		swprintf( title, 160, T( L"Updating to %ls..." ), wver );
 		SetStatus( ST_BUSY, 0, title, NULL );
 		for( int k = 0; k < ntodo; k++ )
 		{
@@ -983,7 +1132,7 @@ static int UpdateFromManifest( void )
 		}
 		LogLine( L"update %ls installed", wver );
 	}
-	WriteWhatsNew( man.version, man.notes );
+	WriteWhatsNew( man.version, ( g_fr && man.notes_fr[0] ) ? man.notes_fr : man.notes );
 	WriteInstalledVersion( man.version );
 	return 1;
 }
@@ -1022,7 +1171,7 @@ static DWORD WINAPI Worker( LPVOID unused )
 			{
 				wchar_t msg[160];
 				EnterCriticalSection( &ui.cs );
-				swprintf( msg, 160, L"Ready to play  -  version %ls", ui.version );
+				swprintf( msg, 160, T( L"Ready to play  -  version %ls" ), ui.version );
 				LeaveCriticalSection( &ui.cs );
 				SetStatus( ST_READY, -1, msg, NULL );
 			}
@@ -1030,7 +1179,7 @@ static DWORD WINAPI Worker( LPVOID unused )
 		else if( g_fetchErr[0] )
 		{
 			wchar_t det[300];
-			swprintf( det, 300, L"%ls. Check your connection / antivirus, then click \"Check for updates\".", g_fetchErr );
+			swprintf( det, 300, T( L"%ls. Check your connection / antivirus, then click \"Check for updates\"." ), g_fetchErr );
 			SetStatus( ST_ERROR, -1, L"Could not download the game files.", det );
 		}
 		else
@@ -1095,8 +1244,23 @@ static void ApplyPendingDevFiles( void )
 	}
 }
 
+/* the in-game "What's new" window in the chosen language (same version: it is not shown again) */
+static void RefreshWhatsNew( void )
+{
+	wchar_t v[80];
+	if( !g_notesVer[0] )
+		return;
+	Utf8ToWide( g_notesVer, v, 80 );
+	EnterCriticalSection( &ui.cs );
+	int same = !wcscmp( v, ui.version );
+	LeaveCriticalSection( &ui.cs );
+	if( same )
+		WriteWhatsNew( g_notesVer, ( g_fr && g_notesFr[0] ) ? g_notesFr : g_notesEn );
+}
+
 static int Play( void )
 {
+	RefreshWhatsNew( );
 	if( ProcessRunning( L"xash3d.exe", 0 ))
 	{
 		SetStatus( ST_READY, -1, L"The game is already running.", NULL );
@@ -1107,7 +1271,7 @@ static int Play( void )
 	if( !ProcessRunning( L"steam.exe", 0 ))
 		ShellExecuteW( NULL, L"open", L"steam://open/minigameslist", NULL, NULL, SW_SHOWMINNOACTIVE );
 	StartIn( L"steam-broker.exe", NULL );
-	if( !StartIn( L"xash3d.exe", L"-game cstrike -dll dlls/yapb.dll -log" ))
+	if( !StartIn( L"xash3d.exe", g_fr ? L"-game cstrike -dll dlls/yapb.dll -log -language french" : L"-game cstrike -dll dlls/yapb.dll -log -language english" ))
 	{
 		SetStatus( ST_ERROR, -1, L"Could not start the game.", L"See launcher.log." );
 		return 0;
@@ -1207,7 +1371,7 @@ static void CollectLogs( void )
 	swprintf( zipath, MAX_PATH * 2, L"%ls\\csops-logs-%04d%02d%02d-%02d%02d.zip", desk, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute );
 	if( !( z.f = _wfopen( zipath, L"wb" )))
 	{
-		MessageBoxW( g_wnd, L"Could not create the file on the desktop.", L"CS:OPS", MB_ICONERROR );
+		MessageBoxW( g_wnd, T( L"Could not create the file on the desktop." ), L"CS:OPS", MB_ICONERROR );
 		return;
 	}
 
@@ -1286,6 +1450,39 @@ static const wchar_t RULES_TEXT[] =
 	L"\r\n"
 	L"Community: https://discord.gg/crHBr2Bgfw\r\n";
 
+static const wchar_t RULES_TEXT_FR[] =
+	L"RÈGLES DE LA BÊTA - COUNTER-STRIKE: ONE POINT SIX (CS:OPS)\r\n"
+	L"Projet de fans, sans lien avec Valve. Nécessite Counter-Strike sur Steam.\r\n"
+	L"\r\n"
+	L"Fair-play\r\n"
+	L"- Pas de triche, pas de scripts, aucun programme tiers qui donne un avantage.\r\n"
+	L"- Respectez les autres joueurs : pas d'insultes, pas de sabotage de votre propre équipe.\r\n"
+	L"- C'est une bêta : si quelque chose ne marche pas, cliquez sur « Logs pour signaler un bug » et postez le fichier dans #bug-reports sur notre Discord.\r\n"
+	L"\r\n"
+	L"Matchs classés (onglet CLASSÉ)\r\n"
+	L"- 5 contre 5, format MR12 : la première équipe à gagner 13 manches l'emporte (24 manches au maximum).\r\n"
+	L"- Cartes officielles : Dust II, Inferno, Nuke, Train, Cobblestone, Aztec. Cochez celles que vous voulez jouer.\r\n"
+	L"- Quand un match est trouvé, vous avez 20 secondes pour l'accepter.\r\n"
+	L"- L'hôte est le joueur qui a la meilleure connexion pour tous ; les équipes sont équilibrées automatiquement selon l'ELO.\r\n"
+	L"- Un échauffement précède le match ; il commence quand tout le monde est là (3 minutes au maximum).\r\n"
+	L"- Les commandes d'administration et la triche sont bloquées pendant un match classé.\r\n"
+	L"\r\n"
+	L"Groupe\r\n"
+	L"- Invitez vos amis Steam depuis le panneau GROUPE (ils doivent avoir le jeu ouvert).\r\n"
+	L"- Le chef du groupe lance la recherche ; un groupe joue toujours dans la même équipe.\r\n"
+	L"\r\n"
+	L"Déconnexions et abandons\r\n"
+	L"- Si vous perdez la connexion ou quittez un match, vous avez 5 minutes pour revenir (bouton RECONNEXION), même après un redémarrage.\r\n"
+	L"- Passé ce délai, c'est un abandon : une défaite et une pénalité d'ELO.\r\n"
+	L"- Si l'hôte part, le match est annulé sans pénalité pour les autres joueurs (petite compensation d'ELO).\r\n"
+	L"- Un hôte qui abandonne perd l'ELO d'un abandon et devient moins prioritaire pour héberger ; chaque match joué en entier retire peu à peu cette pénalité.\r\n"
+	L"\r\n"
+	L"Classement\r\n"
+	L"- 5 matchs de placement, puis un rang selon votre ELO.\r\n"
+	L"- Le classement est stocké sur votre PC et signé : un historique modifié à la main est ignoré.\r\n"
+	L"\r\n"
+	L"Communauté : https://discord.gg/crHBr2Bgfw\r\n";
+
 static HFONT g_fontRules;
 
 static LRESULT CALLBACK RulesProc( HWND h, UINT msg, WPARAM wp, LPARAM lp )
@@ -1297,7 +1494,7 @@ static LRESULT CALLBACK RulesProc( HWND h, UINT msg, WPARAM wp, LPARAM lp )
 	{
 		RECT rc;
 		GetClientRect( h, &rc );
-		HWND e = CreateWindowExW( 0, L"EDIT", RULES_TEXT, WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+		HWND e = CreateWindowExW( 0, L"EDIT", g_fr ? RULES_TEXT_FR : RULES_TEXT, WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
 			16, 16, rc.right - 32, rc.bottom - 32, h, (HMENU)1, NULL, NULL );
 		SendMessageW( e, WM_SETFONT, (WPARAM)g_fontRules, TRUE );
 		SendMessageW( e, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM( 8, 8 ));
@@ -1334,6 +1531,9 @@ static float g_scale = 1.0f;
 enum { B_PLAY, B_DISCORD, B_RULES, B_LOGS, B_FOLDER, B_CLEAN, B_CHECK, B_COUNT };
 static RECT g_btn[B_COUNT];
 static int g_hot = -1, g_down = -1;
+static RECT g_flag[2]; /* EN, FR language flags in the top bar */
+#define B_FLAG_EN 100
+#define B_FLAG_FR 101
 static HFONT g_fTitle, g_fSub, g_fBody, g_fBtn, g_fPlay, g_fSmall;
 
 #define C_BG      RGB( 11, 17, 25 )
@@ -1350,6 +1550,8 @@ static HFONT g_fTitle, g_fSub, g_fBody, g_fBtn, g_fPlay, g_fSmall;
 
 static void Layout( void )
 {
+	SetRect( &g_flag[0], S( 766 ), S( 58 ), S( 794 ), S( 75 ));
+	SetRect( &g_flag[1], S( 802 ), S( 58 ), S( 830 ), S( 75 ));
 	SetRect( &g_btn[B_PLAY], S( 560 ), S( 150 ), S( 830 ), S( 232 ));
 	for( int i = B_DISCORD; i < B_COUNT; i++ )
 		SetRect( &g_btn[i], S( 560 ), S( 244 + ( i - B_DISCORD ) * 34 ), S( 830 ), S( 274 + ( i - B_DISCORD ) * 34 ));
@@ -1378,6 +1580,8 @@ static void Text( HDC dc, HFONT f, COLORREF c, RECT r, const wchar_t *s, UINT fm
 static int ButtonEnabled( int b )
 {
 	int en;
+	if( b == B_FLAG_EN || b == B_FLAG_FR )
+		return 1;
 	EnterCriticalSection( &ui.cs );
 	if( b == B_PLAY )
 		en = ui.state == ST_NEED_HL || ( ui.state != ST_BUSY && ui.playable );
@@ -1387,6 +1591,57 @@ static int ButtonEnabled( int b )
 		en = 1;
 	LeaveCriticalSection( &ui.cs );
 	return en;
+}
+
+static void DrawFlag( HDC dc, RECT r, int fr, int selected, int hot )
+{
+	int w = r.right - r.left, h = r.bottom - r.top;
+	if( fr )
+	{
+		Fill( dc, r.left, r.top, w / 3, h, RGB( 0, 85, 164 ));
+		Fill( dc, r.left + w / 3, r.top, w - 2 * ( w / 3 ), h, RGB( 255, 255, 255 ));
+		Fill( dc, r.right - w / 3, r.top, w / 3, h, RGB( 239, 65, 53 ));
+	}
+	else
+	{
+		/* simplified Union Jack */
+		HRGN clip = CreateRectRgn( r.left, r.top, r.right, r.bottom );
+		SelectClipRgn( dc, clip );
+		Fill( dc, r.left, r.top, w, h, RGB( 1, 33, 105 ));
+		int t = h / 5 > 1 ? h / 5 : 2;
+		HPEN pw = CreatePen( PS_SOLID, t + 1, RGB( 255, 255, 255 )), pr = CreatePen( PS_SOLID, ( t + 1 ) / 2, RGB( 200, 16, 46 ));
+		HGDIOBJ op = SelectObject( dc, pw );
+		MoveToEx( dc, r.left, r.top, NULL ); LineTo( dc, r.right, r.bottom );
+		MoveToEx( dc, r.left, r.bottom, NULL ); LineTo( dc, r.right, r.top );
+		SelectObject( dc, pr );
+		MoveToEx( dc, r.left, r.top, NULL ); LineTo( dc, r.right, r.bottom );
+		MoveToEx( dc, r.left, r.bottom, NULL ); LineTo( dc, r.right, r.top );
+		SelectObject( dc, op );
+		DeleteObject( pw ); DeleteObject( pr );
+		Fill( dc, r.left + w / 2 - t, r.top, 2 * t, h, RGB( 255, 255, 255 ));
+		Fill( dc, r.left, r.top + h / 2 - t, w, 2 * t, RGB( 255, 255, 255 ));
+		Fill( dc, r.left + w / 2 - t / 2, r.top, t, h, RGB( 200, 16, 46 ));
+		Fill( dc, r.left, r.top + h / 2 - t / 2, w, t, RGB( 200, 16, 46 ));
+		SelectClipRgn( dc, NULL );
+		DeleteObject( clip );
+	}
+	if( selected )
+	{
+		Fill( dc, r.left, r.bottom + S( 2 ), w, S( 2 ), C_ACCENT );
+	}
+	else if( !hot )
+	{
+		/* dim the flag that is not selected */
+		BLENDFUNCTION bf = { AC_SRC_OVER, 0, 150, 0 };
+		HDC mdc = CreateCompatibleDC( dc );
+		HBITMAP mb = CreateCompatibleBitmap( dc, 1, 1 );
+		HGDIOBJ ob = SelectObject( mdc, mb );
+		SetPixel( mdc, 0, 0, C_BG );
+		AlphaBlend( dc, r.left, r.top, w, h, mdc, 0, 0, 1, 1, bf );
+		SelectObject( mdc, ob );
+		DeleteObject( mb );
+		DeleteDC( mdc );
+	}
 }
 
 static void Paint( HWND h )
@@ -1416,15 +1671,17 @@ static void Paint( HWND h )
 	{
 		wchar_t v[160];
 		swprintf( v, 160, L"Client %ls  ·  launcher %ls", version, LAUNCHER_VERSION );
-		Text( dc, g_fSmall, C_DIS, (RECT){ S( 400 ), S( 30 ), S( 830 ), S( 56 ) }, v, DT_RIGHT | DT_VCENTER | DT_SINGLELINE );
+		Text( dc, g_fSmall, C_DIS, (RECT){ S( 400 ), S( 22 ), S( 830 ), S( 48 ) }, v, DT_RIGHT | DT_VCENTER | DT_SINGLELINE );
 	}
+	DrawFlag( dc, g_flag[0], 0, !g_fr, g_hot == B_FLAG_EN );
+	DrawFlag( dc, g_flag[1], 1, g_fr, g_hot == B_FLAG_FR );
 
 	/* notes panel */
 	Fill( dc, S( 36 ), S( 110 ), S( 500 ), S( 328 ), C_PANEL );
 	Fill( dc, S( 36 ), S( 110 ), S( 500 ), S( 2 ), C_ACCENT );
-	Text( dc, g_fSmall, C_MUTED, (RECT){ S( 56 ), S( 122 ), S( 520 ), S( 146 ) }, L"WHAT'S NEW", DT_LEFT | DT_SINGLELINE );
+	Text( dc, g_fSmall, C_MUTED, (RECT){ S( 56 ), S( 122 ), S( 520 ), S( 146 ) }, T( L"WHAT'S NEW" ), DT_LEFT | DT_SINGLELINE );
 	Text( dc, g_fBody, C_TEXT, (RECT){ S( 56 ), S( 152 ), S( 516 ), S( 428 ) },
-		notes[0] ? notes : L"Release notes will show up here after the first update.", DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS );
+		notes[0] ? notes : T( L"Release notes will show up here after the first update." ), DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS );
 
 	/* buttons */
 	static const wchar_t *labels[B_COUNT] = { L"PLAY", L"Join our Discord", L"Rules", L"Bug report logs", L"Game folder", L"Clean downloaded content", L"Check for updates" };
@@ -1434,7 +1691,7 @@ static void Paint( HWND h )
 		int en = ButtonEnabled( i ), hot = en && g_hot == i;
 		if( i == B_PLAY )
 		{
-			const wchar_t *lab = st == ST_NEED_HL ? L"SELECT HALF-LIFE" : ( st == ST_BUSY ? L"PLEASE WAIT..." : labels[i] );
+			const wchar_t *lab = T( st == ST_NEED_HL ? L"SELECT HALF-LIFE" : ( st == ST_BUSY ? L"PLEASE WAIT..." : labels[i] ));
 			Fill( dc, r.left, r.top, r.right - r.left, r.bottom - r.top, !en ? RGB( 74, 79, 87 ) : ( hot ? C_ACCHOT : C_ACCENT ));
 			Text( dc, st == ST_NEED_HL ? g_fBtn : g_fPlay, RGB( 16, 19, 24 ), r, lab, DT_CENTER | DT_VCENTER | DT_SINGLELINE );
 			(void)playable;
@@ -1447,15 +1704,15 @@ static void Paint( HWND h )
 				Fill( dc, r.left, r.top, r.right - r.left, r.bottom - r.top, hot ? C_HOT : C_SURFACE );
 			if( hot && i != B_DISCORD ) Fill( dc, r.left, r.top, S( 4 ), r.bottom - r.top, C_ACCENT );
 			RECT t = r; t.left += S( 18 );
-			Text( dc, g_fBtn, en ? C_TEXT : C_DIS, t, labels[i], DT_LEFT | DT_VCENTER | DT_SINGLELINE );
+			Text( dc, g_fBtn, en ? C_TEXT : C_DIS, t, T( labels[i] ), DT_LEFT | DT_VCENTER | DT_SINGLELINE );
 		}
 	}
 
 	/* status + progress */
 	Fill( dc, S( 36 ), S( 456 ), S( 794 ), 1, RGB( 48, 60, 72 ));
 	COLORREF sc = st == ST_ERROR || st == ST_NEED_HL ? C_ERR : ( st == ST_READY ? C_OK : C_TEXT );
-	Text( dc, g_fBtn, sc, (RECT){ S( 36 ), S( 466 ), S( 830 ), S( 492 ) }, status, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS );
-	Text( dc, g_fSmall, C_MUTED, (RECT){ S( 36 ), S( 492 ), S( 830 ), S( 514 ) }, detail, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS );
+	Text( dc, g_fBtn, sc, (RECT){ S( 36 ), S( 466 ), S( 830 ), S( 492 ) }, T( status ), DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS );
+	Text( dc, g_fSmall, C_MUTED, (RECT){ S( 36 ), S( 492 ), S( 830 ), S( 514 ) }, T( detail ), DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS );
 	if( prog >= 0 )
 	{
 		Fill( dc, S( 36 ), S( 522 ), S( 794 ), S( 6 ), C_SURFACE );
@@ -1482,7 +1739,7 @@ static void OpenRules( void )
 	GetWindowRect( g_wnd, &pr );
 	int x = ( pr.left + pr.right - w ) / 2, y = ( pr.top + pr.bottom - hh ) / 2;
 	if( y < 0 ) y = 0;
-	rules = CreateWindowExW( 0, L"CSTestRules", L"CS:OPS - Beta rules", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+	rules = CreateWindowExW( 0, L"CSTestRules", T( L"CS:OPS - Beta rules" ), WS_OVERLAPPEDWINDOW | WS_VISIBLE,
 		x, y, w, hh, g_wnd, NULL, GetModuleHandleW( NULL ), NULL );
 }
 
@@ -1491,7 +1748,7 @@ static void ChooseHalfLife( void )
 	BROWSEINFOW bi = { 0 };
 	wchar_t path[MAX_PATH];
 	bi.hwndOwner = g_wnd;
-	bi.lpszTitle = L"Select your Steam Half-Life folder (it contains hl.exe, valve and cstrike)";
+	bi.lpszTitle = T( L"Select your Steam Half-Life folder (it contains hl.exe, valve and cstrike)" );
 	bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
 	PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW( &bi );
 	if( !pidl )
@@ -1504,7 +1761,7 @@ static void ChooseHalfLife( void )
 			StartWorker( );
 		}
 		else
-			MessageBoxW( g_wnd, L"This folder does not contain Half-Life with Counter-Strike (valve and cstrike folders).", L"CS:OPS", MB_ICONWARNING );
+			MessageBoxW( g_wnd, T( L"This folder does not contain Half-Life with Counter-Strike (valve and cstrike folders)." ), L"CS:OPS", MB_ICONWARNING );
 	}
 	CoTaskMemFree( pidl );
 }
@@ -1581,12 +1838,12 @@ static void CleanDownloads( void )
 
 	if( !GameInstalled( ))
 	{
-		MessageBoxW( g_wnd, L"The game is not installed yet.", L"CS:OPS", MB_ICONINFORMATION );
+		MessageBoxW( g_wnd, T( L"The game is not installed yet." ), L"CS:OPS", MB_ICONINFORMATION );
 		return;
 	}
 	if( ProcessRunning( L"xash3d.exe", 0 ))
 	{
-		MessageBoxW( g_wnd, L"Close the game first, then try again.", L"CS:OPS", MB_ICONWARNING );
+		MessageBoxW( g_wnd, T( L"Close the game first, then try again." ), L"CS:OPS", MB_ICONWARNING );
 		return;
 	}
 
@@ -1609,15 +1866,15 @@ static void CleanDownloads( void )
 
 	if( !files )
 	{
-		MessageBoxW( g_wnd, L"There is no downloaded content to clean.", L"CS:OPS", MB_ICONINFORMATION );
+		MessageBoxW( g_wnd, T( L"There is no downloaded content to clean." ), L"CS:OPS", MB_ICONINFORMATION );
 		return;
 	}
 
 	wchar_t q[400];
-	swprintf( q, 400, L"Delete %lld file(s) (%.1f MB) downloaded from community servers?\n\n"
-		L"Maps, models, sounds and sprays from servers you joined. They will be downloaded again when you join a server that uses them.",
+	swprintf( q, 400, T( L"Delete %lld file(s) (%.1f MB) downloaded from community servers?\n\n"
+		L"Maps, models, sounds and sprays from servers you joined. They will be downloaded again when you join a server that uses them." ),
 		files, bytes / 1048576.0 );
-	if( MessageBoxW( g_wnd, q, L"Clean downloaded content", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2 ) != IDYES )
+	if( MessageBoxW( g_wnd, q, T( L"Clean downloaded content" ), MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2 ) != IDYES )
 		return;
 
 	HCURSOR old = SetCursor( LoadCursor( NULL, IDC_WAIT ));
@@ -1630,9 +1887,9 @@ static void CleanDownloads( void )
 
 	LogLine( L"clean downloads: %lld files, %.1f MB, %d not removed", files, bytes / 1048576.0, failed );
 	if( failed )
-		swprintf( q, 400, L"Done, but %d item(s) could not be removed (in use or protected).", failed );
+		swprintf( q, 400, T( L"Done, but %d item(s) could not be removed (in use or protected)." ), failed );
 	else
-		swprintf( q, 400, L"Done: %.1f MB freed.", bytes / 1048576.0 );
+		swprintf( q, 400, T( L"Done: %.1f MB freed." ), bytes / 1048576.0 );
 	MessageBoxW( g_wnd, q, L"CS:OPS", failed ? MB_ICONWARNING : MB_ICONINFORMATION );
 }
 
@@ -1668,12 +1925,28 @@ static void Click( int b )
 	case B_CHECK:
 		StartWorker( );
 		break;
+	case B_FLAG_EN:
+	case B_FLAG_FR:
+		if( g_fr != ( b == B_FLAG_FR ))
+		{
+			g_fr = b == B_FLAG_FR;
+			SaveLanguage( );
+			LogLine( L"language: %ls", g_fr ? L"french" : L"english" );
+			ApplyNotesLanguage( );
+			RefreshWhatsNew( );
+			if( ButtonEnabled( B_CHECK ))
+				StartWorker( ); /* the status line is rebuilt in the new language */
+			InvalidateRect( g_wnd, NULL, FALSE );
+		}
+		break;
 	}
 }
 
 static int HitTest( int x, int y )
 {
 	POINT p = { x, y };
+	if( PtInRect( &g_flag[0], p )) return B_FLAG_EN;
+	if( PtInRect( &g_flag[1], p )) return B_FLAG_FR;
 	for( int i = 0; i < B_COUNT; i++ )
 		if( PtInRect( &g_btn[i], p ))
 			return i;
@@ -1756,6 +2029,7 @@ int WINAPI wWinMain( HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show )
 	wcscpy( g_root, g_self );
 	*wcsrchr( g_root, L'\\' ) = 0;
 	swprintf( g_game, MAX_PATH, L"%ls\\game", g_root );
+	LoadLanguage( );
 
 	/* one launcher at a time (the updated one waits for the old to exit) */
 	for( int i = 0; i < 50; i++ )

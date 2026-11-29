@@ -1,8 +1,17 @@
 diff --git a/BaseMenu.cpp b/BaseMenu.cpp
-index db9e8bd..691612c 100755
+index db9e8bd..b7ac81f 100755
 --- a/BaseMenu.cpp
 +++ b/BaseMenu.cpp
-@@ -599,13 +599,17 @@ void UI_CloseMenu( void )
+@@ -288,6 +288,8 @@ int UI_DrawString( HFont font, int x, int y, int w, int h,
+ 	if( !string || !string[0] )
+ 		return x;
+ 
++	string = UI_LocalizeExact( string ); // CS:OPS: translated UI
++
+ 	if( flags & ETF_SHADOW )
+ 	{
+ 		shadowModulate = PackAlpha( uiColorBlack, UnpackAlpha( color ));
+@@ -599,13 +601,17 @@ void UI_CloseMenu( void )
  		EngFuncs::KEY_SetDest( KEY_GAME );
  }
  
@@ -21,7 +30,7 @@ index db9e8bd..691612c 100755
  	EngFuncs::KEY_SetDest( KEY_GAME );
  	EngFuncs::ClientCmd( false, "touch_setclientonly 0" );
  }
-@@ -704,6 +708,9 @@ void UI_UpdateMenu( float flTime )
+@@ -704,6 +710,9 @@ void UI_UpdateMenu( float flTime )
  	// advance global time
  	uiStatic.realTime = flTime * 1000;
  
@@ -31,7 +40,7 @@ index db9e8bd..691612c 100755
  	// let's use engine credits "feature" for drawing client windows
  	if( uiStatic.client.IsActive( ))
  		uiStatic.client.Update();
-@@ -1212,6 +1219,24 @@ void UI_Init( void )
+@@ -1212,6 +1221,24 @@ void UI_Init( void )
  	ui_showclassmodels = EngFuncs::CvarRegister( "ui_showclassmodels", "1", FCVAR_ARCHIVE );
  	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
  	ui_borderclip = EngFuncs::CvarRegister( "ui_borderclip", "0", FCVAR_ARCHIVE );
@@ -129,6 +138,94 @@ index 10c8c11..73cb644 100644
  install(TARGETS menu DESTINATION "${GAMEDIR}/${CLIENT_INSTALL_DIR}")
  
  if(MSVC)
+diff --git a/MenuStrings.cpp b/MenuStrings.cpp
+index f72f2cf..fa1bc9a 100644
+--- a/MenuStrings.cpp
++++ b/MenuStrings.cpp
+@@ -80,6 +80,58 @@ EMPTY_STRINGS_50, // 540..589
+ EMPTY_STRINGS_10, // 590..599
+ };
+ 
++// CS:OPS: exact lookup used by the text drawing functions, so every English UI string
++// found in the dictionary is translated without touching each call site. Unlike L(),
++// a leading '#' is kept (server names often start with it).
++const char *UI_LocalizeExact( const char *szStr )
++{
++	if( !szStr || !szStr[0] || szStr[0] == '#' || !hashed_cmds.Count( ))
++		return szStr;
++
++	int i = hashed_cmds.Find( szStr );
++	if( i == hashed_cmds.InvalidIndex() )
++		return szStr;
++
++	// the dictionary ignores case: an all-caps source ("SETTINGS") stays all-caps once translated
++	const char *tr = hashed_cmds[i];
++	int letters = 0;
++	for( const char *p = szStr; *p; p++ )
++	{
++		if( *p >= 'a' && *p <= 'z' )
++			return tr;
++		if( *p >= 'A' && *p <= 'Z' )
++			letters++;
++	}
++	if( letters < 2 )
++		return tr;
++
++	static char ring[8][512];
++	static int slot;
++	char *out = ring[slot++ & 7];
++	size_t o = 0;
++	for( const unsigned char *p = (const unsigned char *)tr; *p && o + 2 < sizeof( ring[0] ); p++ )
++	{
++		if( *p >= 'a' && *p <= 'z' )
++			out[o++] = (char)( *p - 32 );
++		else if( *p == 0xC3 && p[1] >= 0xA0 && p[1] <= 0xBE && p[1] != 0xB7 )
++		{
++			out[o++] = (char)0xC3;
++			out[o++] = (char)( p[1] - 0x20 );
++			p++;
++		}
++		else if( *p == 0xC5 && p[1] == 0x93 )
++		{
++			out[o++] = (char)0xC5;
++			out[o++] = (char)0x92;
++			p++;
++		}
++		else
++			out[o++] = (char)*p;
++	}
++	out[o] = 0;
++	return out;
++}
++
+ const char *L( const char *szStr ) // L means Localize!
+ {
+ 	if( szStr )
+@@ -479,6 +531,9 @@ static void Localize_InitLanguage( const char *language )
+ 
+ 	// mod strings override default ones
+ 	Localize_AddToDictionary( gamedir,  language );
++
++	// CS:OPS strings (menus, ranked, settings) override everything
++	Localize_AddToDictionary( "csops", language );
+ }
+ 
+ static void Localize_Init( void )
+diff --git a/Utils.h b/Utils.h
+index 5a5e59b..16a18e3 100644
+--- a/Utils.h
++++ b/Utils.h
+@@ -171,8 +171,10 @@ void UI_EnableTextInput( bool enable );
+ void UI_LoadCustomStrings( void );
+ #if defined( __GNUC__ ) || defined( __clang__ )
+ const char *L( const char *szStr ) __attribute__(( format_arg( 1 ))); // L means Localize!
++const char *UI_LocalizeExact( const char *szStr );
+ #else
+ const char *L( const char *szStr ); // L means Localize!
++const char *UI_LocalizeExact( const char *szStr );
+ #endif
+ 
+ // like gettext's N_(), marks a key for dictgen.py where L() can't be called yet, e.g. in constant tables
 diff --git a/controls/BackgroundBitmap.cpp b/controls/BackgroundBitmap.cpp
 index 3c067e0..f44d568 100644
 --- a/controls/BackgroundBitmap.cpp
@@ -390,6 +487,20 @@ index 6489702..9a4d1be 100644
  
  	CMenuBaseWindow::Draw();
  }
+diff --git a/font/FontManager.cpp b/font/FontManager.cpp
+index 971cab5..3c7d458 100644
+--- a/font/FontManager.cpp
++++ b/font/FontManager.cpp
+@@ -374,6 +374,9 @@ int CFontManager::GetTextWide(HFont font, const char *text, int size)
+ {
+ 	int wide;
+ 
++	if( size < 0 )
++		text = UI_LocalizeExact( text ); // CS:OPS: measure what UI_DrawString will draw
++
+ 	GetTextSize( font, text, &wide, NULL, size );
+ 
+ 	return wide;
 diff --git a/font/FontRenderer.h b/font/FontRenderer.h
 index 6760f6a..d6b4daf 100644
 --- a/font/FontRenderer.h
@@ -827,6 +938,19 @@ index 152fb47..4fea22d 100644
  }
  
  ADD_MENU( menu_audio, CMenuAudio, UI_Audio_Menu );
+diff --git a/menus/ConnectionProgress.cpp b/menus/ConnectionProgress.cpp
+index 3581908..79d432b 100644
+--- a/menus/ConnectionProgress.cpp
++++ b/menus/ConnectionProgress.cpp
+@@ -71,7 +71,7 @@ public:
+ 		if( strstr( pszFileName, ".bsp" ) )
+ 			uiStatic.needMapListUpdate = true;
+ 		snprintf( sDownloadString, sizeof( sDownloadString ) - 1, L( "Downloading %s \nfrom %s" ), pszFileName, pszServerName );
+-		snprintf( sCommonString, sizeof( sCommonString ) - 1, "%d of %d %s", iCurrent + 1, iTotal, comment );
++		snprintf( sCommonString, sizeof( sCommonString ) - 1, L( "%d of %d %s" ), iCurrent + 1, iTotal, comment );
+ 		m_iState = STATE_DOWNLOAD;
+ 		commonProgress.SetValue( (float)iCurrent/iTotal +  0.01f / iTotal * EngFuncs::GetCvarFloat("scr_download") );
+ 	}
 diff --git a/menus/Controls.cpp b/menus/Controls.cpp
 index afd48c9..bf255b9 100644
 --- a/menus/Controls.cpp
@@ -1174,7 +1298,7 @@ index afd48c9..bf255b9 100644
  
  ADD_MENU( menu_controls, CMenuControls, UI_Controls_Menu );
 diff --git a/menus/CreateGame.cpp b/menus/CreateGame.cpp
-index 237a633..bbef412 100644
+index 237a633..80b51e1 100644
 --- a/menus/CreateGame.cpp
 +++ b/menus/CreateGame.cpp
 @@ -20,23 +20,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -1332,7 +1456,7 @@ index 237a633..bbef412 100644
 +	const int rh = RowH(), y0 = RowsTop(), vis = Visible(), count = maps.Count();
 +	char text[96];
 +
-+	snprintf( text, sizeof( text ), "MAP  (%d)", count > 0 ? count - 1 : 0 );
++	snprintf( text, sizeof( text ), L( "MAP  (%d)" ), count > 0 ? count - 1 : 0 );
 +	UI_DrawString( uiStatic.hBoldFont, m_scPos.x, m_scPos.y, m_scSize.w, (int)( 38 * sy ), text, MM_MUTED, (int)( 19 * sy ), QM_LEFT | QM_BOTTOM, ETF_NOSIZELIMIT );
 +	UI_FillRect( m_scPos.x, y0 - (int)( 4 * sy ), m_scSize.w, 1, MM_SEP );
 +
@@ -4027,7 +4151,7 @@ index 1ed8bbd..0000000
 -	menu_gyro->Show();
 -}
 diff --git a/menus/Main.cpp b/menus/Main.cpp
-index 3f1fa58..4ad1324 100644
+index 3f1fa58..d9efacc 100644
 --- a/menus/Main.cpp
 +++ b/menus/Main.cpp
 @@ -38,6 +38,121 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -4099,7 +4223,7 @@ index 3f1fa58..4ad1324 100644
 +
 +	if( !version[0] || !text[0] )
 +		return false;
-+	snprintf( title, sizeof( title ), "WHAT'S NEW IN CS:OPS %s", version );
++	snprintf( title, sizeof( title ), L( "WHAT'S NEW IN CS:OPS %s" ), version );
 +	return strcmp( version, EngFuncs::GetCvarString( "ui_whatsnew_seen" )) != 0;
 +}
 +
@@ -4389,10 +4513,10 @@ index 3f1fa58..4ad1324 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..db1949f
+index 0000000..4d1cc3e
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,337 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -4452,11 +4576,31 @@ index 0000000..db1949f
 +	}
 +}
 +
++// translated first, then upper-cased (UTF-8 aware for the accented Latin letters: é -> É)
 +static inline void MM_Upper( const char *src, char *dst, size_t len )
 +{
 +	size_t i = 0;
++	src = UI_LocalizeExact( src );
 +	for( ; src && src[i] && i + 1 < len; i++ )
-+		dst[i] = ( src[i] >= 'a' && src[i] <= 'z' ) ? (char)( src[i] - 32 ) : src[i];
++	{
++		unsigned char c = (unsigned char)src[i];
++		if( c >= 'a' && c <= 'z' )
++			dst[i] = (char)( c - 32 );
++		else if( c == 0xC3 && i + 2 < len && (unsigned char)src[i + 1] >= 0xA0 && (unsigned char)src[i + 1] <= 0xBE && (unsigned char)src[i + 1] != 0xB7 )
++		{
++			dst[i] = (char)c;
++			dst[i + 1] = (char)( (unsigned char)src[i + 1] - 0x20 );
++			i++;
++		}
++		else if( c == 0xC5 && i + 2 < len && (unsigned char)src[i + 1] == 0x93 )
++		{
++			dst[i] = (char)c;
++			dst[i + 1] = (char)0x92;
++			i++;
++		}
++		else
++			dst[i] = (char)c;
++	}
 +	dst[i] = 0;
 +}
 +
@@ -5284,7 +5428,7 @@ index 616065d..d99763a 100644
  ADD_MENU( menu_playersetup, CMenuPlayerSetup, UI_PlayerSetup_Menu );
 diff --git a/menus/Ranked.cpp b/menus/Ranked.cpp
 new file mode 100644
-index 0000000..85c0004
+index 0000000..ff0e6d6
 --- /dev/null
 +++ b/menus/Ranked.cpp
 @@ -0,0 +1,1187 @@
@@ -5385,14 +5529,14 @@ index 0000000..85c0004
 +	{
 +	case RS_SEARCHING:
 +		Ranked_FormatElapsed( t, sizeof( t ));
-+		snprintf( badge, sizeof( badge ), "SEARCHING %d/%d  %s", st.players, st.size, t );
++		snprintf( badge, sizeof( badge ), L( "SEARCHING %d/%d  %s" ), st.players, st.size, t );
 +		return badge;
 +	case RS_CONFIRM:
 +		return "MATCH READY";
 +	case RS_FOUND:
 +		return EngFuncs::GetCvarFloat( "mm_inmatch" ) && CL_IsActive( ) ? "IN RANKED MATCH" : "MATCH FOUND";
 +	case RS_RECONNECT:
-+		snprintf( badge, sizeof( badge ), "RECONNECT  %d:%02d", st.reconnectLeft / 60, st.reconnectLeft % 60 );
++		snprintf( badge, sizeof( badge ), L( "RECONNECT  %d:%02d" ), st.reconnectLeft / 60, st.reconnectLeft % 60 );
 +		return badge;
 +	default:
 +	{
@@ -5517,7 +5661,7 @@ index 0000000..85c0004
 +	if( p.matches < RANKED_PLACEMENTS )
 +	{
 +		color = MM_MUTED;
-+		snprintf( name, sizeof( name ), "UNRANKED" );
++		snprintf( name, sizeof( name ), L( "UNRANKED" ) );
 +		return name;
 +	}
 +
@@ -5843,7 +5987,7 @@ index 0000000..85c0004
 +		int y, mo, d, h, mi;
 +		char map[48];
 +		if( sscanf( name, "ranked_%4d%2d%2d_%2d%2d_%47s", &y, &mo, &d, &h, &mi, map ) == 6 )
-+			snprintf( demoLabels[i], sizeof( demoLabels[i] ), "%02d/%02d/%04d %02d:%02d   %s   (ranked)", d, mo, y, h, mi, map );
++			snprintf( demoLabels[i], sizeof( demoLabels[i] ), L( "%02d/%02d/%04d %02d:%02d   %s   (ranked)" ), d, mo, y, h, mi, map );
 +		else
 +			snprintf( demoLabels[i], sizeof( demoLabels[i] ), "%s", name );
 +	}
@@ -6031,7 +6175,7 @@ index 0000000..85c0004
 +	case RS_RECONNECT:
 +	{
 +		static char sub[64];
-+		snprintf( sub, sizeof( sub ), "%d:%02d left - %s", status.reconnectLeft / 60, status.reconnectLeft % 60, status.map );
++		snprintf( sub, sizeof( sub ), L( "%d:%02d left - %s" ), status.reconnectLeft / 60, status.reconnectLeft % 60, status.map );
 +		findBtn.szName = L( "Reconnect" );
 +		findBtn.subtitle = sub;
 +		findBtn.SetGrayed( false );
@@ -6053,9 +6197,9 @@ index 0000000..85c0004
 +		{
 +			static char sub[64];
 +			if( party.in && party.n > 1 )
-+				snprintf( sub, sizeof( sub ), "party of %d - 5v5", party.n );
++				snprintf( sub, sizeof( sub ), L( "party of %d - 5v5" ), party.n );
 +			else
-+				snprintf( sub, sizeof( sub ), "5v5 - competitive" );
++				snprintf( sub, sizeof( sub ), L( "5v5 - competitive" ) );
 +			findBtn.szName = L( "Find match" );
 +			findBtn.subtitle = sub;
 +			findBtn.SetGrayed( false );
@@ -6138,22 +6282,22 @@ index 0000000..85c0004
 +	case RS_SEARCHING:
 +		Ranked_FormatElapsed( t, sizeof( t ));
 +		R_Text( uiStatic.hBoldFont, 70, 304, 290, 36, t, MM_TEXT, 30 );
-+		snprintf( buf, sizeof( buf ), "%d / %d players found", st.players, st.size );
++		snprintf( buf, sizeof( buf ), L( "%d / %d players found" ), st.players, st.size );
 +		R_Text( uiStatic.hDefaultFont, 70, 338, 290, 24, buf, MM_MUTED, 18 );
 +		if( st.ping > 0 )
-+			snprintf( buf, sizeof( buf ), "Ping to the lobby: %d ms", st.ping );
++			snprintf( buf, sizeof( buf ), L( "Ping to the lobby: %d ms" ), st.ping );
 +		else
-+			snprintf( buf, sizeof( buf ), "Looking for players close to you" );
++			snprintf( buf, sizeof( buf ), L( "Looking for players close to you" ) );
 +		R_Text( uiStatic.hDefaultFont, 70, 362, 290, 24, buf, MM_MUTED, 18 );
 +		break;
 +	case RS_FOUND:
 +		R_Text( uiStatic.hBoldFont, 70, 304, 290, 36, "MATCH FOUND", MM_OK, 26 );
 +		if( !strcmp( st.map, "-" ))
-+			snprintf( buf, sizeof( buf ), "Server lost, checking the host..." );
++			snprintf( buf, sizeof( buf ), L( "Server lost, checking the host..." ) );
 +		else if( st.host[0] )
-+			snprintf( buf, sizeof( buf ), st.isHost ? "You are the host" : "Host: %s", st.host );
++			snprintf( buf, sizeof( buf ), st.isHost ? L( "You are the host" ) : L( "Host: %s" ), st.host );
 +		else
-+			snprintf( buf, sizeof( buf ), "In the match" );
++			snprintf( buf, sizeof( buf ), L( "In the match" ) );
 +		R_Text( uiStatic.hDefaultFont, 70, 338, 290, 24, buf, MM_MUTED, 18 );
 +		R_Text( uiStatic.hDefaultFont, 70, 362, 290, 24, "Through the Steam relay", MM_MUTED, 18 );
 +		break;
@@ -6172,7 +6316,7 @@ index 0000000..85c0004
 +		R_Text( uiStatic.hDefaultFont, 70, 338, 290, 24, "Steam must be running", MM_MUTED, 18 );
 +		break;
 +	}
-+	snprintf( buf, sizeof( buf ), "%d players - max %d ms - MR12", (int)EngFuncs::GetCvarFloat( "mm_size" ), (int)EngFuncs::GetCvarFloat( "mm_maxping" ));
++	snprintf( buf, sizeof( buf ), L( "%d players - max %d ms - MR12" ), (int)EngFuncs::GetCvarFloat( "mm_size" ), (int)EngFuncs::GetCvarFloat( "mm_maxping" ));
 +	R_Text( uiStatic.hSmallFont, 70, 398, 290, 20, buf, MM_DISABLED, 14 );
 +
 +	R_Panel( 50, 440, 330, 220, "MAPS" );
@@ -6182,9 +6326,9 @@ index 0000000..85c0004
 +			if( Ranked_MapSelected( i ))
 +				sel++;
 +		if( ps.in && ps.n > 1 && !ps.leader )
-+			snprintf( buf, sizeof( buf ), "chosen by the leader" );
++			snprintf( buf, sizeof( buf ), L( "chosen by the leader" ) );
 +		else
-+			snprintf( buf, sizeof( buf ), sel ? "%d / %d selected" : "select at least one", sel, POOL_COUNT );
++			snprintf( buf, sizeof( buf ), sel ? L( "%d / %d selected" ) : L( "select at least one" ), sel, POOL_COUNT );
 +		R_Text( uiStatic.hSmallFont, 200, 450, 160, 24, buf, sel ? MM_DISABLED : MM_ERR, 14, QM_RIGHT );
 +	}
 +
@@ -6248,9 +6392,9 @@ index 0000000..85c0004
 +	R_Fill( 70, 214, 6, 92, tierColor );
 +	R_Text( uiStatic.hBoldFont, 92, 214, 500, 52, tier, tierColor, 42 );
 +	if( p.matches < RANKED_PLACEMENTS )
-+		snprintf( buf, sizeof( buf ), "%d / %d placement matches", p.matches, RANKED_PLACEMENTS );
++		snprintf( buf, sizeof( buf ), L( "%d / %d placement matches" ), p.matches, RANKED_PLACEMENTS );
 +	else
-+		snprintf( buf, sizeof( buf ), "%d ELO", p.elo );
++		snprintf( buf, sizeof( buf ), L( "%d ELO" ), p.elo );
 +	R_Text( uiStatic.hDefaultFont, 92, 270, 400, 28, buf, MM_MUTED, 20 );
 +	R_Text( uiStatic.hSmallFont, 600, 220, 354, 20, p.tampered ? "edited history ignored" : "signed local rating", p.tampered ? MM_ERR : MM_DISABLED, 14, QM_RIGHT );
 +
@@ -6361,8 +6505,8 @@ index 0000000..85c0004
 +{
 +	char buf[160];
 +	R_Panel( 50, 172, 924, 488, "DEMOS" );
-+	snprintf( buf, sizeof( buf ), "Ranked matches are recorded automatically in cstrike/demos.  %d demo(s)%s",
-+		page->demoTotal, page->demoTotal > DEMOS_MAX ? ", the 10 most recent are shown" : "" );
++	snprintf( buf, sizeof( buf ), L( "Ranked matches are recorded automatically in cstrike/demos.  %d demo(s)%s" ),
++		page->demoTotal, page->demoTotal > DEMOS_MAX ? L( ", the 10 most recent are shown" ) : "" );
 +	R_Text( uiStatic.hSmallFont, 74, 204, 880, 22, buf, MM_MUTED, 14 );
 +	R_Fill( 70, 232, 884, 1, MM_SEP );
 +	if( !page->ndemos )
@@ -6392,7 +6536,7 @@ index 0000000..85c0004
 +		R_Fill( 287, 250, 450, 370, MM_PANEL_SOLID );
 +		R_Fill( 287, 250, 450, 3, MM_ACCENT );
 +		R_Text( uiStatic.hBoldFont, 287, 280, 450, 44, "MATCH FOUND", MM_TEXT, 36, QM_CENTER );
-+		snprintf( buf, sizeof( buf ), "%d / %d players accepted", st.accepted, st.total );
++		snprintf( buf, sizeof( buf ), L( "%d / %d players accepted" ), st.accepted, st.total );
 +		R_Text( uiStatic.hDefaultFont, 287, 330, 450, 26, buf, MM_MUTED, 18, QM_CENTER );
 +
 +		// one box per player, filled when accepted
@@ -6438,14 +6582,14 @@ index 0000000..85c0004
 +	R_ResultInfo( m.result, res, rc );
 +	const int d = m.eloAfter - m.eloBefore;
 +
-+	snprintf( title, tlen, "RANKED MATCH:  %s", res );
-+	snprintf( body, blen,
++	snprintf( title, tlen, L( "RANKED MATCH:  %s" ), L( res ));
++	snprintf( body, blen, L(
 +		"Map:  %s\n\n"
 +		"Score:  %d - %d%s%s\n\n"
 +		"Kills / deaths:  %d / %d\n\n"
 +		"ELO:  %d  (%+d)\n\n"
-+		"Your matches and demos are in the Ranked page (History, Demos).",
-+		m.map, m.myScore, m.enemyScore, m.side[0] ? "   playing " : "", m.side,
++		"Your matches and demos are in the Ranked page (History, Demos)." ),
++		m.map, m.myScore, m.enemyScore, m.side[0] ? L( "   playing " ) : "", m.side,
 +		m.kills, m.deaths, m.eloAfter, d );
 +	return true;
 +}
@@ -9353,7 +9497,7 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..c173ff2 100644
+index c8713a1..e814a2b 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
 @@ -19,35 +19,266 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -9458,7 +9602,7 @@ index c8713a1..c173ff2 100644
 +		else if( left != lastShown )
 +		{
 +			lastShown = left;
-+			snprintf( message, sizeof( message ), "Keep these display settings?\nGoing back to the previous ones in %d s", left );
++			snprintf( message, sizeof( message ), L( "Keep these display settings?\nGoing back to the previous ones in %d s" ), left );
 +			confirm.SetMessage( message );
 +		}
 +	}
@@ -9585,7 +9729,7 @@ index c8713a1..c173ff2 100644
 +
 +	list.AddHeader( "Interface" );
 +
-+	r = list.AddChoice( "HUD style", "hud_style", 0 );
++	r = list.AddChoice( "HUD style", "hud_style", 2 );
 +	L::AddOption( r, "Classic", 0 );
 +	L::AddOption( r, "Modern", 1 );
 +	L::AddOption( r, "Custom", 2 );
@@ -10869,7 +11013,7 @@ index 35f984c..e0e4555 100644
  void CClientMainBuyMenu::_Init()
  {
 diff --git a/menus/client/ClientWindow.cpp b/menus/client/ClientWindow.cpp
-index 7d67022..18167c0 100644
+index 7d67022..7cb90ed 100644
 --- a/menus/client/ClientWindow.cpp
 +++ b/menus/client/ClientWindow.cpp
 @@ -1,3 +1,6 @@
@@ -11005,7 +11149,7 @@ index 7d67022..18167c0 100644
  		{
  			int lower = key - 'A' + 'a';
  			keys[lower] = callback;
-@@ -143,3 +225,149 @@ CMenuAction *CClientWindow::AddButton( int key, const char *name, Point pos, CEv
+@@ -143,3 +225,155 @@ CMenuAction *CClientWindow::AddButton( int key, const char *name, Point pos, CEv
  
  	return act;
  }
@@ -11119,8 +11263,14 @@ index 7d67022..18167c0 100644
 +			const int ksz = (int)( 22 * uiStatic.scaleY );
 +			if( key )
 +				CB_DrawKey( m_scPos.x + line * 2, m_scPos.y + line * 2, ksz, key, focused, (int)( 13 * uiStatic.scaleY ) );
-+			UI_DrawString( uiStatic.hSmallFont, m_scPos.x + line * 2, ly + line, m_scSize.w - line * 4, labelH - line * 2, label,
-+				grayed ? MM_MUTED : MM_TEXT, (int)( 12 * uiStatic.scaleY ), QM_CENTER, 0 );
++			// longer names (translations) shrink to fit on one line instead of wrapping out of the card
++			int chH = (int)( 12 * uiStatic.scaleY );
++			const int avail = m_scSize.w - line * 4;
++			const int tw = g_FontMgr->GetTextWideScaled( uiStatic.hSmallFont, label, chH );
++			if( tw > avail && tw > 0 )
++				chH = Q_max( (int)( 9 * uiStatic.scaleY ), chH * avail / tw );
++			UI_DrawString( uiStatic.hSmallFont, m_scPos.x + line * 2, ly + line, avail, labelH - line * 2, label,
++				grayed ? MM_MUTED : MM_TEXT, chH, QM_CENTER, ETF_NOSIZELIMIT );
 +			return;
 +		}
 +		int x = m_scPos.x + (int)( 12 * uiStatic.scaleX );
@@ -11341,18 +11491,20 @@ index 9234322..41351ee 100644
  		Point( 100, 180 ));
  	AddButton( '2', L( "Cstrike_GSG9" ), "gsg9",
 diff --git a/menus/client/JoinGame.cpp b/menus/client/JoinGame.cpp
-index c413e90..a72e89d 100644
+index c413e90..a3a3732 100644
 --- a/menus/client/JoinGame.cpp
 +++ b/menus/client/JoinGame.cpp
-@@ -16,6 +16,7 @@ GNU General Public License for more details.
+@@ -16,7 +16,9 @@ GNU General Public License for more details.
  
  #include "BaseMenu.h"
  #include "ClientWindow.h"
 +#include "../ModernUI.h"
  #include "ScrollView.h"
++#include "utflib.h"
  
  static class CClientJoinGame : public CClientWindow
-@@ -33,7 +34,21 @@ public:
+ {
+@@ -33,7 +35,21 @@ public:
  	CMenuAction *spectate;
  	CMenuAction *vipbutton;
  	CMenuAction *cancel;
@@ -11374,7 +11526,7 @@ index c413e90..a72e89d 100644
  	CMenuScrollView scroll;
  
  	CEventCallback MakeCb( const char *cmd )
-@@ -61,16 +76,20 @@ private:
+@@ -61,16 +77,20 @@ private:
  void CClientJoinGame::_Init()
  {
  	CMenuAction *btn;
@@ -11398,6 +11550,31 @@ index c413e90..a72e89d 100644
  	                 Point( 100, 380 ), MakeCb( "jointeam 5" ) );
  
  	spectate = AddButton( '6', L( "Cstrike_Menu_Spectate" ),
+@@ -138,9 +158,22 @@ void CClientJoinGame::Reload()
+ 		char buf[256];
+ 		snprintf( buf, 256, "maps/%s.txt", mapname );
+ 
+-		char *txt = (char*)EngFuncs::COM_LoadFile( buf );
++		int len = 0;
++		char *txt = (char*)EngFuncs::COM_LoadFile( buf, &len );
+ 
+-		if( txt )
++		if( txt && len >= 2 && (unsigned char)txt[0] == 0xFF && (unsigned char)txt[1] == 0xFE )
++		{
++			// CS:OPS: localized map descriptions (cstrike_french...) are UTF-16
++			size_t chars = ( len - 2 ) / 2;
++			size_t need = Q_UTF16ToUTF8( NULL, 0, (const uint16_t *)( txt + 2 ), chars );
++			char *u8 = new char[need + 1];
++			Q_UTF16ToUTF8( u8, need + 1, (const uint16_t *)( txt + 2 ), chars );
++			u8[need] = 0;
++			text.SetText( u8 );
++			delete[] u8;
++			EngFuncs::COM_FreeFile( txt );
++		}
++		else if( txt )
+ 		{
+ 			text.SetText( txt );
+ 
 diff --git a/menus/dynamic/ScriptMenu.cpp b/menus/dynamic/ScriptMenu.cpp
 index 2c601f7..e1b7195 100644
 --- a/menus/dynamic/ScriptMenu.cpp

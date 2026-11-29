@@ -333,7 +333,7 @@ index 117e099..fb87913 100644
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..02fda45 100644
+index 9ae956c..aaab485 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
@@ -361,7 +361,7 @@ index 9ae956c..02fda45 100644
  	// The cvar was taken from the OpenAG client
  	m_pCvarColor = CVAR_CREATE( "hud_color", "255 160 0", FCVAR_ARCHIVE );
 +	m_pCvarSafe = CVAR_CREATE( "hud_safezone", "0", FCVAR_ARCHIVE );
-+	m_pCvarStyle = CVAR_CREATE( "hud_style", "0", FCVAR_ARCHIVE );
++	m_pCvarStyle = CVAR_CREATE( "hud_style", "2", FCVAR_ARCHIVE ); // CS:OPS: Custom by default on a fresh install
 +	m_pCvarPanel = CVAR_CREATE( "hud_panel", "45", FCVAR_ARCHIVE );
 +	m_pCvarSaturation = CVAR_CREATE( "hud_saturation", "100", FCVAR_ARCHIVE );
 +	m_pCvarAlpha = CVAR_CREATE( "hud_alpha", "1", FCVAR_ARCHIVE ); // global HUD opacity, applied in DrawUtils::ScaleColors
@@ -2444,7 +2444,7 @@ index 0000000..a2b57d1
 +
 +#endif // RANKED_SIG_H
 diff --git a/cl_dll/saytext.cpp b/cl_dll/saytext.cpp
-index f903c70..51ef87a 100644
+index f903c70..500227e 100644
 --- a/cl_dll/saytext.cpp
 +++ b/cl_dll/saytext.cpp
 @@ -524,3 +524,81 @@ void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
@@ -2496,7 +2496,7 @@ index f903c70..51ef87a 100644
 +	int y = base + lh * MAX_LINES; // 6th line: right under the 5 chat lines
 +
 +	char label[80];
-+	snprintf( label, sizeof( label ), "%s: ", !strcmp( cmd, "say_team" ) ? "Say (team)" : "Say" );
++	snprintf( label, sizeof( label ), "%s: ", !strcmp( cmd, "say_team" ) ? Localize( "Say (team)" ) : Localize( "Say" ));
 +
 +	// keep the end of a long line visible (cursor normally at the end)
 +	const int maxw = ScreenWidth * 6 / 10;
@@ -2588,6 +2588,20 @@ index 6a7a2c6..5df1099 100644
 +		g_ColorBlue[0] = 0.6f; g_ColorBlue[1] = 0.8f; g_ColorBlue[2] = 1.0f;
 +	}
 +}
+diff --git a/cl_dll/vgui_parser.cpp b/cl_dll/vgui_parser.cpp
+index 244d533..86be3d9 100644
+--- a/cl_dll/vgui_parser.cpp
++++ b/cl_dll/vgui_parser.cpp
+@@ -248,6 +248,9 @@ static void Localize_InitLanguage( const char *language )
+ 	
+ 	// mod strings override default ones
+ 	Localize_AddToDictionary( gamedir,  language );
++
++	// CS:OPS HUD strings
++	Localize_AddToDictionary( "csops", language );
+ }
+ 
+ void Localize_Init( void )
 diff --git a/cl_dll/view.cpp b/cl_dll/view.cpp
 index b3a5651..581e063 100644
 --- a/cl_dll/view.cpp
