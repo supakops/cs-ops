@@ -40,7 +40,7 @@
 #include <wchar.h>
 #include <stdarg.h>
 
-#define LAUNCHER_VERSION L"1.4.0"
+#define LAUNCHER_VERSION L"1.5.0"
 #define DISCORD_URL L"https://discord.gg/crHBr2Bgfw"
 #define DEFAULT_UPDATE_URL L"https://raw.githubusercontent.com/supakops/cs-ops/main/release/manifest.txt"
 #define MAX_FILES 2048
@@ -527,6 +527,21 @@ static void ReadInstalledVersion( void )
 	LeaveCriticalSection( &ui.cs );
 }
 
+/* the game shows these notes once on its main menu (cstrike/csops_whatsnew.txt) */
+static void WriteWhatsNew( const char *v, const char *notes )
+{
+	wchar_t path[MAX_PATH];
+	FILE *f;
+	if( !v || !v[0] || !notes || !notes[0] )
+		return;
+	swprintf( path, MAX_PATH, L"%ls\\cstrike\\csops_whatsnew.txt", g_game );
+	if(( f = _wfopen( path, L"wb" )))
+	{
+		fprintf( f, "%s\n%s", v, notes );
+		fclose( f );
+	}
+}
+
 static void WriteInstalledVersion( const char *v )
 {
 	wchar_t path[MAX_PATH];
@@ -928,6 +943,7 @@ static int UpdateFromManifest( void )
 		}
 		LogLine( L"update %ls installed", wver );
 	}
+	WriteWhatsNew( man.version, man.notes );
 	WriteInstalledVersion( man.version );
 	return 1;
 }

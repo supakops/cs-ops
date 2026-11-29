@@ -1,5 +1,5 @@
 diff --git a/BaseMenu.cpp b/BaseMenu.cpp
-index db9e8bd..089a5ed 100755
+index db9e8bd..7618ec3 100755
 --- a/BaseMenu.cpp
 +++ b/BaseMenu.cpp
 @@ -599,13 +599,17 @@ void UI_CloseMenu( void )
@@ -31,11 +31,14 @@ index db9e8bd..089a5ed 100755
  	// let's use engine credits "feature" for drawing client windows
  	if( uiStatic.client.IsActive( ))
  		uiStatic.client.Update();
-@@ -1212,6 +1219,14 @@ void UI_Init( void )
+@@ -1212,6 +1219,17 @@ void UI_Init( void )
  	ui_showclassmodels = EngFuncs::CvarRegister( "ui_showclassmodels", "1", FCVAR_ARCHIVE );
  	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
  	ui_borderclip = EngFuncs::CvarRegister( "ui_borderclip", "0", FCVAR_ARCHIVE );
 +	// bot settings of the Create server page (copied to the YaPB cvars when a server starts)
++	EngFuncs::CvarRegister( "ui_sb_hidefake", "1", FCVAR_ARCHIVE ); // CS:OPS: hide server farms in the browser
++	EngFuncs::CvarRegister( "ui_whatsnew_seen", "", FCVAR_ARCHIVE ); // CS:OPS: last version whose notes were shown
++	EngFuncs::CvarRegister( "ui_ranked_seen", "", FCVAR_ARCHIVE ); // CS:OPS: newest ranked match already recapped
 +	EngFuncs::CvarRegister( "ui_bot_quota", "9", FCVAR_ARCHIVE );
 +	EngFuncs::CvarRegister( "ui_bot_difficulty", "2", FCVAR_ARCHIVE );
 +	EngFuncs::CvarRegister( "ui_bot_quota_mode", "normal", FCVAR_ARCHIVE );
@@ -341,6 +344,45 @@ index 391b363..b005447 100644
  	int upFocus, downFocus, scrollbarFocus;
  
  	// HACKHACK: recalc iNumRows, to be not greater than iNumItems
+diff --git a/controls/YesNoMessageBox.cpp b/controls/YesNoMessageBox.cpp
+index 6489702..9a4d1be 100644
+--- a/controls/YesNoMessageBox.cpp
++++ b/controls/YesNoMessageBox.cpp
+@@ -18,6 +18,7 @@ GNU General Public License for more details.
+ #include "Action.h"
+ #include "PicButton.h"
+ #include "YesNoMessageBox.h"
++#include "../menus/ModernUI.h"
+ #include "Utils.h"
+ 
+ static void ToggleInactiveInternalCb( CMenuBaseItem *pSelf, void *pExtra );
+@@ -77,6 +78,7 @@ CMenuYesNoMessageBox::Init
+ void CMenuYesNoMessageBox::_Init()
+ {
+ 	SetRect( DLG_X + 192, 256, 640, 256 );
++	modernChrome = true; // CS:OPS: flat Tactical Classic buttons
+ 
+ 	if( !m_bSetYes )
+ 		SetPositiveButton( L( "GameUI_OK" ), PC_OK );
+@@ -119,10 +121,14 @@ CMenuYesNoMessageBox::Draw
+ */
+ void CMenuYesNoMessageBox::Draw()
+ {
+-	UI_FillRect( 0, 0, gpGlobals->scrWidth, gpGlobals->scrHeight, 0x40000000 );
+-
+-	EngFuncs::FillRGBA( m_scPos.x, m_scPos.y, m_scSize.w, m_scSize.h, 20, 20, 20, 235 );
+-	UI_DrawRectangle( m_scPos, m_scSize, uiInputFgColor );
++	// CS:OPS: Tactical Classic dialog (dark panel, orange accent line, flat buttons)
++	UI_FillRect( 0, 0, gpGlobals->scrWidth, gpGlobals->scrHeight, 0x90000000 );
++	UI_FillRect( m_scPos, m_scSize, MM_BG );
++	UI_FillRect( m_scPos.x, m_scPos.y, m_scSize.w, (int)( 3 * uiStatic.scaleY ), MM_ACCENT );
++	UI_DrawRectangle( m_scPos, m_scSize, MM_BORDER );
++
++	dlgMessage1.colorBase = MM_TEXT;
++	dlgMessage1.iFlags &= ~QMF_DROPSHADOW;
+ 
+ 	CMenuBaseWindow::Draw();
+ }
 diff --git a/font/FontRenderer.h b/font/FontRenderer.h
 index 6760f6a..d6b4daf 100644
 --- a/font/FontRenderer.h
@@ -2981,10 +3023,10 @@ index 0000000..8aaeb11
 +
 +#endif
 diff --git a/menus/GameOptions.cpp b/menus/GameOptions.cpp
-index 202e98b..e8ff7fc 100644
+index 202e98b..0454a7d 100644
 --- a/menus/GameOptions.cpp
 +++ b/menus/GameOptions.cpp
-@@ -19,187 +19,105 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,187 +19,139 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -2999,26 +3041,19 @@ index 202e98b..e8ff7fc 100644
 +#include "FriendlyText.h"
  
 -#define ART_BANNER			"gfx/shell/head_advoptions"
-+static float GetInvertMouse() { return EngFuncs::GetCvarFloat( "m_pitch" ) < 0.0f ? 1.0f : 0.0f; }
-+static void SetInvertMouse( float v )
-+{
-+	float pitch = fabsf( EngFuncs::GetCvarFloat( "m_pitch" ));
-+	if( pitch == 0.0f ) pitch = 0.022f;
-+	EngFuncs::CvarSetValue( "m_pitch", v != 0.0f ? -pitch : pitch );
-+}
++// CS:OPS network presets: { rate, cl_cmdrate, cl_updaterate }
++static const float s_netPresets[4][3] = { { 0, 0, 0 }, { 100000, 100, 101 }, { 25000, 60, 60 }, { 7500, 30, 30 } }; // the engine caps cl_cmdrate at 100;
  
 -class CMenuGameOptions : public CMenuFramework
-+class CMenuGameOptions : public CMenuSettingsPage
++static float GetNetPreset( void )
  {
- public:
+-public:
 -	CMenuGameOptions() : CMenuFramework("CMenuGameOptions") { }
 -
 -	bool KeyDown( int key ) override;
 -	void SetNetworkMode( int maxpacket, int maxpayload, int cmdrate, int updaterate, int rate );
-+	CMenuGameOptions() : CMenuSettingsPage( "CMenuGameOptions" ) { }
-+	void DoApply() override;
- private:
- 	void _Init() override;
+-private:
+-	void _Init() override;
 -	void SaveCb( );
 -	void RestoreCb( );
 -	void Restore();
@@ -3032,8 +3067,8 @@ index 202e98b..e8ff7fc 100644
 -	CMenuSpinControl	cmdrate, updaterate, rate;
 -	CMenuAction networkMode;
 -	CMenuCheckBox normal, dsl, slowest;
- };
- 
+-};
+-
 -/*
 -=================
 -UI_GameOptions_KeyFunc
@@ -3044,18 +3079,32 @@ index 202e98b..e8ff7fc 100644
 -	if( UI::Key::IsEscape( key ) )
 -		Restore();
 -	return CMenuFramework::KeyDown( key );
--}
--
++	float rate = EngFuncs::GetCvarFloat( "rate" ), cmd = EngFuncs::GetCvarFloat( "cl_cmdrate" ), upd = EngFuncs::GetCvarFloat( "cl_updaterate" );
++	for( int i = 1; i < 4; i++ )
++		if( rate == s_netPresets[i][0] && cmd == s_netPresets[i][1] && upd == s_netPresets[i][2] )
++			return i;
++	return 0;
+ }
+ 
 -void CMenuGameOptions::SetNetworkMode( int maxpacket1, int maxpayload1, int cmdrate1, int updaterate1, int rate1 )
--{
++static void SetNetPreset( float v )
+ {
 -	normal.bChecked = dsl.bChecked = slowest.bChecked = false;
 -	cmdrate.SetCurrentValue( cmdrate1 );
 -	updaterate.SetCurrentValue( updaterate1 );
 -	rate.SetCurrentValue( rate1 );
--}
--
++	int i = (int)v;
++	if( i < 1 || i > 3 )
++		return; // "Custom": keep the values below
++	EngFuncs::CvarSetValue( "rate", s_netPresets[i][0] );
++	EngFuncs::CvarSetValue( "cl_cmdrate", s_netPresets[i][1] );
++	EngFuncs::CvarSetValue( "cl_updaterate", s_netPresets[i][2] );
+ }
+ 
 -void CMenuGameOptions::SaveCb()
--{
++static float GetInvertMouse() { return EngFuncs::GetCvarFloat( "m_pitch" ) < 0.0f ? 1.0f : 0.0f; }
++static void SetInvertMouse( float v )
+ {
 -	maxFPS.WriteCvar();
 -	//hand.WriteCvar();
 -	allowDownload.WriteCvar();
@@ -3064,10 +3113,13 @@ index 202e98b..e8ff7fc 100644
 -	rate.WriteCvar();
 -
 -	SaveAndPopMenu();
--}
--
++	float pitch = fabsf( EngFuncs::GetCvarFloat( "m_pitch" ));
++	if( pitch == 0.0f ) pitch = 0.022f;
++	EngFuncs::CvarSetValue( "m_pitch", v != 0.0f ? -pitch : pitch );
+ }
+ 
 -void CMenuGameOptions::Restore()
-+void CMenuGameOptions::_Init()
++class CMenuGameOptions : public CMenuSettingsPage
  {
 -	maxFPS.DiscardChanges();
 -	//hand.DiscardChanges();
@@ -3076,73 +3128,18 @@ index 202e98b..e8ff7fc 100644
 -	updaterate.DiscardChanges();
 -	rate.DiscardChanges();
 -}
-+	typedef CMenuSettingsList SL;
-+	CMenuSettingsList::Row *r;
-+
-+	BeginPage( MMTAB_GAME );
-+
-+	list.AddHeader( "Mouse" );
-+	list.AddSlider( "Mouse sensitivity", "sensitivity", 0.1f, 20.0f, 0.1f, 1, 3.0f );
-+	list.AddToggle( "Invert mouse", "m_pitch", false );
-+	list.Last()->get = GetInvertMouse;
-+	list.Last()->set = SetInvertMouse;
-+	list.AddToggle( "Raw input", "m_rawinput", true );
-+	list.AddToggle( "Mouse filter", "m_filter", false );
-+
-+	list.AddHeader( "Gameplay" );
-+	list.AddToggle( "Fixed-tick movement", "cl_fixedtick", true );
-+	list.AddToggle( "Allow file downloads from servers", "cl_allowdownload", true );
-+	list.AddToggle( "Auto-buy ammo with weapons", "ui_cs_autofill", false );
-+
-+	list.AddHeader( "Network" );
-+	r = list.AddChoice( "Connection", "rate", 25000 );
-+	SL::AddOption( r, "Slow (64 kbps)", 7500 );
-+	SL::AddOption( r, "DSL", 15000 );
-+	SL::AddOption( r, "Normal", 25000 );
-+	SL::AddOption( r, "Fast", 100000 );
-+	list.AddSlider( "Command rate", "cl_cmdrate", 20, 128, 1, 0, 60 );
-+	list.AddSlider( "Update rate", "cl_updaterate", 20, 128, 1, 0, 60 );
-+
-+	// options declared by the game in user.scr (formerly "Game options" in the profile menu)
-+	bool header = false;
-+	for( scrvardef_t *var = UI_GetUserScriptVars(); var; var = var->next )
-+	{
-+		if( !var->name[0] )
-+			continue;
-+		const char *label = MM_Friendly( var->desc[0] ? var->desc : var->name );
-+		if( var->type != T_BOOL && var->type != T_NUMBER && var->type != T_LIST )
-+			continue;
-+		if( !header )
-+		{
-+			list.AddHeader( "Game options" );
-+			header = true;
-+		}
-+		float def = (float)atof( var->value );
-+		if( var->type == T_BOOL )
-+			list.AddToggle( label, var->name, var->value[0] == '1' );
-+		else if( var->type == T_NUMBER )
-+		{
-+			float lo = var->number.fMin == -1 ? 0 : var->number.fMin;
-+			float hi = var->number.fMax == -1 ? 100 : var->number.fMax;
-+			if( hi <= lo ) hi = lo + 1;
-+			list.AddSlider( label, var->name, lo, hi, hi - lo > 20 ? 1.0f : 0.1f, hi - lo > 20 ? 0 : 1, def );
-+		}
-+		else
-+		{
-+			r = list.AddChoice( label, var->name, def );
-+			for( scrvarlistentry_t *e = var->list.pEntries; e; e = e->next )
-+				SL::AddOption( r, MM_Friendly( e->szName ), e->flValue );
-+			if( !strcmp( var->name, "_vgui_menus" ))
-+				SL::AddOption( r, "Custom", 2 ); // third style: single page buy menu (served as a VGUI menu by the game)
-+		}
-+	}
- 
+-
 -void CMenuGameOptions::RestoreCb()
 -{
 -	Restore();
 -	Hide();
-+	EndPage();
- }
+-}
++public:
++	CMenuGameOptions() : CMenuSettingsPage( "CMenuGameOptions" ) { }
++	void DoApply() override;
++private:
++	void _Init() override;
++};
  
 -/*
 -=================
@@ -3150,7 +3147,7 @@ index 202e98b..e8ff7fc 100644
 -=================
 -*/
 -void CMenuGameOptions::_Init( void )
-+void CMenuGameOptions::DoApply()
++void CMenuGameOptions::_Init()
  {
 -	banner.SetPicture( ART_BANNER );
 -	maxFPS.SetNameAndStatus( L( "FPS limit" ), L( "Cap your game frame rate" ));
@@ -3202,12 +3199,85 @@ index 202e98b..e8ff7fc 100644
 -	dsl.SetRect( 77, 530, 32, 32 );
 -	dsl.szName = L( "DSL or PPTP with limited packet size" );	// И такое тоже уже было !
 -	SET_EVENT_MULTI( dsl.onChanged,
--	{
++	typedef CMenuSettingsList SL;
++	CMenuSettingsList::Row *r;
++
++	BeginPage( MMTAB_GAME );
++
++	list.AddHeader( "Mouse" );
++	list.AddSlider( "Mouse sensitivity", "sensitivity", 0.1f, 20.0f, 0.1f, 1, 3.0f );
++	list.AddToggle( "Invert mouse", "m_pitch", false );
++	list.Last()->get = GetInvertMouse;
++	list.Last()->set = SetInvertMouse;
++	list.AddToggle( "Raw input (no Windows acceleration)", "m_rawinput", true );
++	list.AddToggle( "Mouse filter", "m_filter", false );
++
++	list.AddHeader( "Gameplay" );
++	list.AddToggle( "Fixed-tick movement", "cl_fixedtick", true );
++	list.AddToggle( "Allow file downloads from servers", "cl_allowdownload", true );
++	list.AddToggle( "Hide fake servers in the server browser", "ui_sb_hidefake", true );
++	list.AddToggle( "Auto-buy ammo with weapons", "ui_cs_autofill", false );
++
++	list.AddHeader( "Accessibility" );
++	list.AddToggle( "Colorblind team colors (orange / blue)", "cl_colorblind", false );
++
++	list.AddHeader( "Network" );
++	// CS:OPS: one choice that sets rate, cl_cmdrate and cl_updaterate together
++	r = list.AddChoice( "Network preset", "", 0 );
++	SL::AddOption( r, "Custom", 0 );
++	SL::AddOption( r, "Fast (recommended)", 1 );
++	SL::AddOption( r, "Standard", 2 );
++	SL::AddOption( r, "Slow connection", 3 );
++	r->get = GetNetPreset;
++	r->set = SetNetPreset;
++	r = list.AddChoice( "Connection", "rate", 25000 );
++	SL::AddOption( r, "Slow (64 kbps)", 7500 );
++	SL::AddOption( r, "DSL", 15000 );
++	SL::AddOption( r, "Normal", 25000 );
++	SL::AddOption( r, "Fast", 100000 );
++	list.AddSlider( "Command rate", "cl_cmdrate", 20, 100, 1, 0, 60 ); // engine maximum: 100
++	list.AddSlider( "Update rate", "cl_updaterate", 20, 128, 1, 0, 60 );
++
++	// options declared by the game in user.scr (formerly "Game options" in the profile menu)
++	bool header = false;
++	for( scrvardef_t *var = UI_GetUserScriptVars(); var; var = var->next )
+ 	{
 -		pSelf->GetParent(CMenuGameOptions)->SetNetworkMode( 1200, 1000, 30, 60, 25000 );
 -		((CMenuCheckBox*)pSelf)->bChecked = true;
 -	});
--
--
++		if( !var->name[0] )
++			continue;
++		const char *label = MM_Friendly( var->desc[0] ? var->desc : var->name );
++		if( var->type != T_BOOL && var->type != T_NUMBER && var->type != T_LIST )
++			continue;
++		if( !header )
++		{
++			list.AddHeader( "Game options" );
++			header = true;
++		}
++		float def = (float)atof( var->value );
++		if( var->type == T_BOOL )
++			list.AddToggle( label, var->name, var->value[0] == '1' );
++		else if( var->type == T_NUMBER )
++		{
++			float lo = var->number.fMin == -1 ? 0 : var->number.fMin;
++			float hi = var->number.fMax == -1 ? 100 : var->number.fMax;
++			if( hi <= lo ) hi = lo + 1;
++			list.AddSlider( label, var->name, lo, hi, hi - lo > 20 ? 1.0f : 0.1f, hi - lo > 20 ? 0 : 1, def );
++		}
++		else
++		{
++			r = list.AddChoice( label, var->name, def );
++			for( scrvarlistentry_t *e = var->list.pEntries; e; e = e->next )
++				SL::AddOption( r, MM_Friendly( e->szName ), e->flValue );
++			if( !strcmp( var->name, "_vgui_menus" ))
++				SL::AddOption( r, "Custom", 2 ); // third style: single page buy menu (served as a VGUI menu by the game)
++		}
++	}
+ 
++	EndPage();
++}
+ 
 -	slowest.SetRect( 77, 580, 32, 32 );
 -	slowest.szName = L( "Slow connection mode (64kbps)" );	// Было, повтор !
 -	SET_EVENT_MULTI( slowest.onChanged,
@@ -3238,6 +3308,8 @@ index 202e98b..e8ff7fc 100644
 -	{
 -		rate.Hide();
 -	}
++void CMenuGameOptions::DoApply()
++{
 +	list.Apply();
  
 -	if( EngFuncs::GetCvarFloat( "developer" ) < 2 )
@@ -3943,20 +4015,132 @@ index 1ed8bbd..0000000
 -	menu_gyro->Show();
 -}
 diff --git a/menus/Main.cpp b/menus/Main.cpp
-index 3f1fa58..6a5fce7 100644
+index 3f1fa58..4ad1324 100644
 --- a/menus/Main.cpp
 +++ b/menus/Main.cpp
-@@ -38,6 +38,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -38,6 +38,121 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  #define ART_CLOSEBTN_F	"gfx/shell/cls_f"
  #define ART_CLOSEBTN_D	"gfx/shell/cls_d"
  
 +
 +#include "ModernUI.h"
 +
++/*
++CS:OPS: "what's new" window, shown once on the main menu after an update.
++The launcher writes cstrike/csops_whatsnew.txt (first line: version, then one note
++per line); the version seen last is kept in ui_whatsnew_seen.
++*/
++bool UI_Ranked_NewResult( char *title, size_t tlen, char *body, size_t blen );
++
++class CMenuWhatsNew : public CMenuBaseWindow
++{
++public:
++	CMenuWhatsNew() : CMenuBaseWindow( "CMenuWhatsNew" ) { }
++	void Draw() override;
++	bool KeyDown( int key ) override;
++	bool Load(); // true when there is something new to show
++
++	char version[48] = "";
++	char title[96] = "";
++	char text[4096] = "";
++	CMenuPicButton ok;
++private:
++	void _Init() override;
++	void _VidInit() override;
++};
++
++bool CMenuWhatsNew::Load()
++{
++	int len = 0;
++	char *buf = (char *)EngFuncs::COM_LoadFile( "csops_whatsnew.txt", &len );
++	if( !buf )
++		return false;
++
++	char *p = buf, *end = buf + len;
++	char *nl = (char *)memchr( p, '\n', end - p );
++	size_t vl = ( nl ? nl : end ) - p;
++	if( vl >= sizeof( version ))
++		vl = sizeof( version ) - 1;
++	memcpy( version, p, vl );
++	version[vl] = 0;
++	version[strcspn( version, "\r" )] = 0;
++
++	text[0] = 0;
++	size_t tl = 0;
++	for( p = nl ? nl + 1 : end; p < end; )
++	{
++		char *e = (char *)memchr( p, '\n', end - p );
++		if( !e ) e = end;
++		size_t n = e - p;
++		while( n && ( p[n - 1] == '\r' || p[n - 1] == ' ' )) n--;
++		if( n && tl + n + 8 < sizeof( text ))
++		{
++			memcpy( text + tl, "-  ", 3 ); tl += 3;
++			memcpy( text + tl, p, n ); tl += n;
++			text[tl++] = '\n';
++			text[tl++] = '\n';
++			text[tl] = 0;
++		}
++		p = e + 1;
++	}
++	EngFuncs::COM_FreeFile( buf );
++
++	if( !version[0] || !text[0] )
++		return false;
++	snprintf( title, sizeof( title ), "WHAT'S NEW IN CS:OPS %s", version );
++	return strcmp( version, EngFuncs::GetCvarString( "ui_whatsnew_seen" )) != 0;
++}
++
++void CMenuWhatsNew::_Init()
++{
++	SetRect( 152, 120, 720, 528 );
++	modernChrome = true;
++	ok.SetNameAndStatus( "Got it", NULL );
++	ok.SetRect( 520, 466, 180, 44 );
++	SET_EVENT_MULTI( ok.onReleased, { ((CMenuWhatsNew *)pSelf->Parent())->Hide(); } );
++	AddItem( ok );
++}
++
++void CMenuWhatsNew::_VidInit()
++{
++	SetRect( 152, 120, 720, 528 );
++	pos.x += uiStatic.xOffset;
++	pos.y += uiStatic.yOffset;
++	CalcPosition();
++	CalcSizes();
++}
++
++void CMenuWhatsNew::Draw()
++{
++	UI_FillRect( 0, 0, gpGlobals->scrWidth, gpGlobals->scrHeight, 0xA0000000 );
++	UI_FillRect( m_scPos, m_scSize, MM_BG );
++	UI_FillRect( m_scPos.x, m_scPos.y, m_scSize.w, (int)( 3 * uiStatic.scaleY ), MM_ACCENT );
++	UI_DrawRectangle( m_scPos, m_scSize, MM_BORDER );
++
++	const int pad = (int)( 28 * uiStatic.scaleX );
++	UI_DrawString( uiStatic.hBoldFont, m_scPos.x + pad, m_scPos.y + (int)( 18 * uiStatic.scaleY ), m_scSize.w - pad * 2, (int)( 34 * uiStatic.scaleY ),
++		title, MM_TEXT, (int)( 24 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
++	UI_FillRect( m_scPos.x + pad, m_scPos.y + (int)( 60 * uiStatic.scaleY ), m_scSize.w - pad * 2, 1, MM_SEP );
++	UI_DrawString( uiStatic.hSmallFont, m_scPos.x + pad, m_scPos.y + (int)( 74 * uiStatic.scaleY ), m_scSize.w - pad * 2, (int)( 380 * uiStatic.scaleY ),
++		text, MM_TEXT, (int)( 17 * uiStatic.scaleY ), QM_TOPLEFT, 0 );
++
++	CMenuBaseWindow::Draw();
++}
++
++bool CMenuWhatsNew::KeyDown( int key )
++{
++	if( UI::Key::IsEscape( key ) || UI::Key::IsEnter( key ))
++	{
++		Hide();
++		return true;
++	}
++	return CMenuBaseWindow::KeyDown( key );
++}
++
  class CMenuMain: public CMenuFramework
  {
  public:
-@@ -63,6 +66,13 @@ private:
+@@ -63,6 +178,13 @@ private:
  	CMenuMovieBanner movieBanner;
  
  	CMenuPicButton	console;
@@ -3970,7 +4154,17 @@ index 3f1fa58..6a5fce7 100644
  	CMenuPicButton	resumeGame;
  	CMenuPicButton	disconnect;
  	CMenuPicButton	newGame;
-@@ -182,6 +192,73 @@ void CMenuMain::_Init( void )
+@@ -82,6 +204,9 @@ private:
+ 
+ 	// quit dialog
+ 	CMenuYesNoMessageBox dialog;
++	CMenuWhatsNew whatsNew; // CS:OPS
++	bool whatsNewChecked = false;
++	double nextRecapCheck = 0;
+ 
+ 	bool bTrainMap;
+ 	bool bCustomGame;
+@@ -182,6 +307,73 @@ void CMenuMain::_Init( void )
  		EngFuncs::KEY_SetDest( KEY_CONSOLE );
  	});
  
@@ -4044,14 +4238,12 @@ index 3f1fa58..6a5fce7 100644
  	resumeGame.SetNameAndStatus( L( "GameUI_GameMenu_ResumeGame" ), L( "StringsList_188" ) );
  	resumeGame.SetPicture( PC_RESUME_GAME );
  	resumeGame.iFlags |= QMF_NOTIFY;
-@@ -292,35 +369,61 @@ void CMenuMain::_Init( void )
+@@ -291,36 +483,63 @@ void CMenuMain::_Init( void )
+ 	}
  
  	dialog.Link( this );
- 
--	AddItem( banner );
--	AddItem( console );
--	AddItem( disconnect );
--	AddItem( resumeGame );
++	whatsNew.Link( this );
++
 +	// the old picture buttons are no longer added: the modern layout replaces them
 +	AddItem( backdrop );
 +
@@ -4069,6 +4261,11 @@ index 3f1fa58..6a5fce7 100644
 +	AddItem( mmCreate );
 +}
  
+-	AddItem( banner );
+-	AddItem( console );
+-	AddItem( disconnect );
+-	AddItem( resumeGame );
+-
 -	if ( bShowNewGame )
 -		AddItem( newGame );
 +/*
@@ -4127,7 +4324,7 @@ index 3f1fa58..6a5fce7 100644
  }
  
  /*
-@@ -330,6 +433,8 @@ UI_Main_Init
+@@ -330,6 +549,8 @@ UI_Main_Init
  */
  void CMenuMain::VidInit( bool connected )
  {
@@ -4136,8 +4333,32 @@ index 3f1fa58..6a5fce7 100644
  	int hoffset = ( 70 / 640.0 ) * 1024.0;
  
  	// in original menu Previews is located at specific point
-@@ -434,13 +539,13 @@ void CMenuMain::Think()
+@@ -432,15 +653,37 @@ void CMenuMain::_VidInit()
+ 
+ void CMenuMain::Think()
  {
++	// CS:OPS: once per session, on the main menu out of a game
++	if( !whatsNewChecked && !CL_IsActive( ))
++	{
++		whatsNewChecked = true;
++		if( whatsNew.Load( ))
++		{
++			EngFuncs::CvarSetString( "ui_whatsnew_seen", whatsNew.version );
++			EngFuncs::ClientCmd( false, "host_writeconfig\n" );
++			whatsNew.Show();
++		}
++	}
++	// CS:OPS: recap of a ranked match that just ended (back on the menu, disconnected)
++	if( !CL_IsActive( ) && !whatsNew.IsVisible( ) && uiStatic.realTime >= nextRecapCheck )
++	{
++		nextRecapCheck = uiStatic.realTime + 3000;
++		if( UI_Ranked_NewResult( whatsNew.title, sizeof( whatsNew.title ), whatsNew.text, sizeof( whatsNew.text )))
++		{
++			EngFuncs::ClientCmd( false, "host_writeconfig\n" );
++			whatsNew.Show();
++		}
++	}
++
  	if( gpGlobals->developer )
  	{
 -		if( !console.IsVisible( ))
@@ -4156,10 +4377,10 @@ index 3f1fa58..6a5fce7 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..c98f6e1
+index 0000000..db1949f
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,317 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -4196,6 +4417,10 @@ index 0000000..c98f6e1
 +#define MM_OK          0xFF77C68AU
 +#define MM_ERR         0xFFD96B61U
 +#define MM_OFF         0xFF45515DU // toggle / slider track off
++
++// CS:OPS: team card colors (RGB), colorblind-safe pair with cl_colorblind 1
++static inline unsigned int MM_TeamT( void ) { return EngFuncs::GetCvarFloat( "cl_colorblind" ) ? 0xC88000U : 0xA54A43U; }
++static inline unsigned int MM_TeamCT( void ) { return EngFuncs::GetCvarFloat( "cl_colorblind" ) ? 0x3896CDU : 0x477FAFU; }
 +
 +static inline int MM_X( int vx ) { return (int)( uiStatic.xOffset + vx * uiStatic.scaleX ); }
 +static inline int MM_Y( int vy ) { return (int)( uiStatic.yOffset + vy * uiStatic.scaleY ); }
@@ -5047,10 +5272,10 @@ index 616065d..d99763a 100644
  ADD_MENU( menu_playersetup, CMenuPlayerSetup, UI_PlayerSetup_Menu );
 diff --git a/menus/Ranked.cpp b/menus/Ranked.cpp
 new file mode 100644
-index 0000000..d416083
+index 0000000..85c0004
 --- /dev/null
 +++ b/menus/Ranked.cpp
-@@ -0,0 +1,1050 @@
+@@ -0,0 +1,1187 @@
 +/*
 +Ranked.cpp - cstest: ranked (matchmaking) page
 +
@@ -5465,7 +5690,8 @@ index 0000000..d416083
 +	return false;
 +}
 +
-+enum { RT_MATCH = 0, RT_PROFILE, RT_HISTORY, RT_COUNT };
++enum { RT_MATCH = 0, RT_PROFILE, RT_HISTORY, RT_DEMOS, RT_COUNT };
++#define DEMOS_MAX 10
 +
 +class CMenuFriendButton : public CMenuModernButton
 +{
@@ -5520,6 +5746,15 @@ index 0000000..d416083
 +	CMenuFriendButton friendBtns[FRIENDS_MAX];
 +	char friendNames[FRIENDS_MAX][48];
 +
++	// CS:OPS: Demos tab (ranked matches are recorded automatically, mm_autorecord)
++	CMenuFriendButton demoBtns[DEMOS_MAX];
++	char demoFiles[DEMOS_MAX][64];
++	char demoLabels[DEMOS_MAX][96];
++	int ndemos = 0;
++	int demoTotal = 0;
++	double nextDemoScan = 0;
++	void ScanDemos();
++
 +private:
 +	void _Init() override;
 +	void _VidInit() override;
@@ -5560,9 +5795,64 @@ index 0000000..d416083
 +	Party_NoteInvited( id );
 +}
 +
++static int Demo_CmpDesc( const void *a, const void *b )
++{
++	return -strcmp( (const char *)a, (const char *)b );
++}
++
++void CMenuRanked::ScanDemos()
++{
++	int n = 0;
++	char **files = EngFuncs::GetFilesList( "demos/*.dem", &n, false );
++	static char all[256][64];
++	int count = 0;
++	for( int i = 0; files && i < n && count < 256; i++ )
++	{
++		const char *base = strrchr( files[i], '/' );
++		base = base ? base + 1 : files[i];
++		strncpy( all[count], base, 63 );
++		all[count][63] = 0;
++		count++;
++	}
++	qsort( all, count, sizeof( all[0] ), Demo_CmpDesc ); // ranked_YYYYMMDD_HHMM_map: newest first
++	demoTotal = count;
++	ndemos = count < DEMOS_MAX ? count : DEMOS_MAX;
++
++	for( int i = 0; i < DEMOS_MAX; i++ )
++	{
++		if( i >= ndemos )
++			continue;
++		strncpy( demoFiles[i], all[i], 63 );
++		demoFiles[i][63] = 0;
++		char name[64];
++		strncpy( name, all[i], 63 ); name[63] = 0;
++		char *ext = strrchr( name, '.' );
++		if( ext ) *ext = 0;
++		int y, mo, d, h, mi;
++		char map[48];
++		if( sscanf( name, "ranked_%4d%2d%2d_%2d%2d_%47s", &y, &mo, &d, &h, &mi, map ) == 6 )
++			snprintf( demoLabels[i], sizeof( demoLabels[i] ), "%02d/%02d/%04d %02d:%02d   %s   (ranked)", d, mo, y, h, mi, map );
++		else
++			snprintf( demoLabels[i], sizeof( demoLabels[i] ), "%s", name );
++	}
++}
++
++static void Ranked_DemoClicked( CMenuBaseItem *pSelf, void * )
++{
++	CMenuRanked *page = (CMenuRanked *)pSelf->Parent();
++	CMenuFriendButton *b = (CMenuFriendButton *)pSelf;
++	if( b->index >= page->ndemos )
++		return;
++	char cmd[128];
++	snprintf( cmd, sizeof( cmd ), "playdemo \"demos/%s\"\n", page->demoFiles[b->index] );
++	EngFuncs::ClientCmd( false, cmd );
++}
++
 +void CMenuRanked::SetTab( int t )
 +{
 +	tab = t;
++	if( t == RT_DEMOS )
++		nextDemoScan = 0;
 +	for( int i = 0; i < RT_COUNT; i++ )
 +		tabBtns[i].active = i == t;
 +}
@@ -5575,7 +5865,7 @@ index 0000000..d416083
 +	view.SetRect( 0, 0, 1024, 768 );
 +	AddItem( view );
 +
-+	static const char *tabNames[RT_COUNT] = { "Matchmaking", "Profile", "History" };
++	static const char *tabNames[RT_COUNT] = { "Matchmaking", "Profile", "History", "Demos" };
 +	for( int i = 0; i < RT_COUNT; i++ )
 +	{
 +		tabBtns[i].style = CMenuModernButton::STYLE_NAV;
@@ -5584,6 +5874,15 @@ index 0000000..d416083
 +		AddItem( tabBtns[i] );
 +	}
 +	SetTab( RT_MATCH );
++
++	for( int i = 0; i < DEMOS_MAX; i++ )
++	{
++		demoBtns[i].index = i;
++		demoBtns[i].label = "WATCH";
++		demoBtns[i].SetNameAndStatus( "", L( "Watch this demo" ));
++		demoBtns[i].onReleased = Ranked_DemoClicked;
++		AddItem( demoBtns[i] );
++	}
 +
 +	findBtn.style = CMenuModernButton::STYLE_PRIMARY;
 +	findBtn.SetNameAndStatus( L( "Find match" ), L( "Search a 5v5 ranked match against players close to you" ));
@@ -5639,6 +5938,8 @@ index 0000000..d416083
 +{
 +	for( int i = 0; i < RT_COUNT; i++ )
 +		tabBtns[i].SetRect( 50 + i * 170, 112, 160, 40 );
++	for( int i = 0; i < DEMOS_MAX; i++ )
++		demoBtns[i].SetRect( 60, 242 + i * 40, 904, 36 );
 +	findBtn.SetRect( 50, 172, 330, 90 );
 +	acceptBtn.SetRect( 337, 470, 350, 70 );
 +	declineBtn.SetRect( 412, 556, 200, 42 );
@@ -5682,6 +5983,17 @@ index 0000000..d416083
 +	if( confirm && tab != RT_MATCH )
 +		SetTab( RT_MATCH );
 +	const bool mmTab = tab == RT_MATCH && !confirm;
++
++	if( tab == RT_DEMOS && uiStatic.realTime >= nextDemoScan )
++	{
++		ScanDemos();
++		nextDemoScan = uiStatic.realTime + 3000;
++	}
++	for( int i = 0; i < DEMOS_MAX; i++ )
++	{
++		demoBtns[i].SetVisibility( tab == RT_DEMOS && !confirm && i < ndemos );
++		demoBtns[i].szName = demoLabels[i];
++	}
 +	const bool idle = status.state == RS_IDLE || status.state == RS_ERROR;
 +	const bool member = party.in && party.n > 1 && !party.leader;
 +
@@ -6033,6 +6345,18 @@ index 0000000..d416083
 +	}
 +}
 +
++static void R_DrawDemosTab( const CMenuRanked *page )
++{
++	char buf[160];
++	R_Panel( 50, 172, 924, 488, "DEMOS" );
++	snprintf( buf, sizeof( buf ), "Ranked matches are recorded automatically in cstrike/demos.  %d demo(s)%s",
++		page->demoTotal, page->demoTotal > DEMOS_MAX ? ", the 10 most recent are shown" : "" );
++	R_Text( uiStatic.hSmallFont, 74, 204, 880, 22, buf, MM_MUTED, 14 );
++	R_Fill( 70, 232, 884, 1, MM_SEP );
++	if( !page->ndemos )
++		R_Text( uiStatic.hDefaultFont, 74, 248, 860, 26, "No demo yet. Play a ranked match, or record one with the console: record demos/name", MM_MUTED, 17 );
++}
++
 +void CMenuRankedView::Draw()
 +{
 +	const rankedStatus_t &st = page->status;
@@ -6045,6 +6369,7 @@ index 0000000..d416083
 +	{
 +	case RT_PROFILE: R_DrawProfileTab( page ); break;
 +	case RT_HISTORY: R_DrawHistoryTab( page ); break;
++	case RT_DEMOS: R_DrawDemosTab( page ); break;
 +	default: R_DrawMatchTab( page ); break;
 +	}
 +
@@ -6075,6 +6400,43 @@ index 0000000..d416083
 +}
 +
 +ADD_MENU( menu_ranked, CMenuRanked, UI_Ranked_Menu );
++
++/*
++CS:OPS: end-of-match recap. Returns true once per new entry of the ranked history
++(newest match time kept in ui_ranked_seen), with the texts to show on the main menu.
++*/
++bool UI_Ranked_NewResult( char *title, size_t tlen, char *body, size_t blen )
++{
++	rankedProfile_t p;
++	Ranked_LoadProfile( p );
++	if( !p.count )
++		return false;
++
++	const rankedMatch_t &m = p.history[0];
++	char stamp[32];
++	snprintf( stamp, sizeof( stamp ), "%lld", m.time );
++	if( !strcmp( stamp, EngFuncs::GetCvarString( "ui_ranked_seen" )))
++		return false;
++	const bool first = !EngFuncs::GetCvarString( "ui_ranked_seen" )[0];
++	EngFuncs::CvarSetString( "ui_ranked_seen", stamp );
++	if( first )
++		return false; // first run with this feature: don't show an old match
++
++	const char *res; unsigned int rc;
++	R_ResultInfo( m.result, res, rc );
++	const int d = m.eloAfter - m.eloBefore;
++
++	snprintf( title, tlen, "RANKED MATCH:  %s", res );
++	snprintf( body, blen,
++		"Map:  %s\n\n"
++		"Score:  %d - %d%s%s\n\n"
++		"Kills / deaths:  %d / %d\n\n"
++		"ELO:  %d  (%+d)\n\n"
++		"Your matches and demos are in the Ranked page (History, Demos).",
++		m.map, m.myScore, m.enemyScore, m.side[0] ? "   playing " : "", m.side,
++		m.kills, m.deaths, m.eloAfter, d );
++	return true;
++}
 +
 +// called every frame by UI_UpdateMenu: search timer and automatic confirmation screen
 +void UI_Ranked_Frame( void )
@@ -6246,7 +6608,7 @@ index 0000000..a2b57d1
 +
 +#endif // RANKED_SIG_H
 diff --git a/menus/ServerBrowser.cpp b/menus/ServerBrowser.cpp
-index 4115084..64c3fd7 100644
+index 4115084..42ba864 100644
 --- a/menus/ServerBrowser.cpp
 +++ b/menus/ServerBrowser.cpp
 @@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -6265,7 +6627,15 @@ index 4115084..64c3fd7 100644
  
  class CMenuServerBrowser;
  
-@@ -321,14 +323,22 @@ public:
+@@ -60,6 +62,7 @@ struct server_t
+ 	float ping;
+ 	int  numcl;
+ 	int  maxcl;
++	int  bots;   // CS:OPS: bots among numcl (GoldSrc servers report it)
+ 	char name[64];
+ 	char mapname[64];
+ 	char clientsstr[64];
+@@ -321,14 +324,22 @@ public:
  			return false;
  		}
  
@@ -6293,7 +6663,30 @@ index 4115084..64c3fd7 100644
  		force = true;
  		return true;
  	}
-@@ -385,6 +395,12 @@ public:
+@@ -337,6 +348,7 @@ public:
+ 
+ 	void Flush()
+ 	{
++		farmNames.RemoveAll();
+ 		filterMaps.RemoveAll();
+ 		servers.RemoveAll();
+ 		serversRefreshTime = gpGlobals->time;
+@@ -365,6 +377,14 @@ public:
+ 
+ 	filterMap_t filterMap;
+ 	CUtlVector<filterMap_t> filterMaps;
++
++	// CS:OPS: fake / advertising servers. The same host name announced from several
++	// addresses is a "server farm" that floods the master list (fake player counts,
++	// redirects). Counted on every answer, filtered with ui_sb_hidefake 1 (default).
++	struct farmName_t { char name[64]; int count; };
++	CUtlVector<farmName_t> farmNames;
++	int CountFarmName( const char *name, bool add );
++	void DropFarm( const char *name );
+ private:
+ 	CMenuServerBrowser *parent;
+ 
+@@ -385,6 +405,12 @@ public:
  	{
  		m_bLanOnly = lanOnly;
  	}
@@ -6306,7 +6699,7 @@ index 4115084..64c3fd7 100644
  	void GetGamesList( void );
  	void ClearList( void );
  	void RefreshList( void );
-@@ -395,6 +411,7 @@ public:
+@@ -395,6 +421,7 @@ public:
  	}
  	void ViewGameInfo( void );
  	void OnTabSwitch( void );
@@ -6314,7 +6707,7 @@ index 4115084..64c3fd7 100644
  
  	void ParseServerListFromFile( const char *filename, CUtlVector<favlist_entry_t> &list );
  	void SaveServerListToFile( const char *filename, const CUtlVector<favlist_entry_t> &list );
-@@ -488,6 +505,11 @@ void UI_InternetGames_Menu( void )
+@@ -488,6 +515,11 @@ void UI_InternetGames_Menu( void )
  	UI_ServerBrowser_Menu();
  }
  
@@ -6326,7 +6719,73 @@ index 4115084..64c3fd7 100644
  void UI_LanGame_Menu( void )
  {
  	menu_internetgames->SetLANOnly( true );
-@@ -1007,10 +1029,37 @@ void CMenuServerBrowser::ViewGameInfo()
+@@ -510,7 +542,14 @@ void server_t::UpdateData( void )
+ 	Q_strncpy( ipstr, EngFuncs::NET_AdrToString( adr ), sizeof( ipstr ));
+ 	numcl = atoi( Info_ValueForKey( info, "numcl" ));
+ 	maxcl = atoi( Info_ValueForKey( info, "maxcl" ));
+-	snprintf( clientsstr, sizeof( clientsstr ), "%d\\%d", numcl, maxcl );
++	bots = atoi( Info_ValueForKey( info, "bots" ));
++	if( bots < 0 || bots > numcl )
++		bots = 0;
++	// CS:OPS: humans / slots, bots shown apart (the Steam browser has a Bots column)
++	if( bots > 0 )
++		snprintf( clientsstr, sizeof( clientsstr ), "%d/%d +%dB", numcl - bots, maxcl, bots ); // humans/slots +bots
++	else
++		snprintf( clientsstr, sizeof( clientsstr ), "%d/%d", numcl, maxcl );
+ 	havePassword = !strcmp( Info_ValueForKey( info, "password" ), "1" );
+ 	isGoldSrc = !strcmp( Info_ValueForKey( info, "gs" ), "1" );
+ }
+@@ -580,6 +619,33 @@ void CMenuGameListModel::Update( void )
+ 	}
+ }
+ 
++int CMenuGameListModel::CountFarmName( const char *name, bool add )
++{
++	for( int i = 0; i < farmNames.Count(); i++ )
++	{
++		if( !strcmp( farmNames[i].name, name ))
++		{
++			if( add )
++				farmNames[i].count++;
++			return farmNames[i].count;
++		}
++	}
++	if( !add )
++		return 0;
++	farmName_t f;
++	Q_strncpy( f.name, name, sizeof( f.name ));
++	f.count = 1;
++	farmNames.AddToTail( f );
++	return 1;
++}
++
++void CMenuGameListModel::DropFarm( const char *name )
++{
++	for( int i = servers.Count() - 1; i >= 0; i-- )
++		if( !servers[i].favorite && !strcmp( servers[i].name, name ))
++			servers.Remove( i );
++}
++
+ void CMenuGameListModel::OnActivateEntry( int line )
+ {
+ 	if( !servers.IsValidIndex( line ))
+@@ -644,6 +710,15 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
+ 	server.UpdateData();
+ 	server.SetPing( EngFuncs::DoubleTime() - serversRefreshTime );
+ 
++	if( !is_favorite && server.name[0] && EngFuncs::GetCvarFloat( "ui_sb_hidefake" ) != 0.0f )
++	{
++		if( CountFarmName( server.name, true ) >= 3 )
++		{
++			DropFarm( server.name );
++			return;
++		}
++	}
++
+ 	if( server.ping > filterPing )
+ 		return;
+ 
+@@ -1007,10 +1082,37 @@ void CMenuServerBrowser::ViewGameInfo()
  	UI_ServerInfo_Menu( gameListModel.servers[idx].adr, gameListModel.servers[idx].name );
  }
  
@@ -6364,7 +6823,7 @@ index 4115084..64c3fd7 100644
  	switch( idx )
  	{
  	case 0: // Direct
-@@ -1129,10 +1178,100 @@ void CMenuServerBrowser::AddServer( void )
+@@ -1129,10 +1231,100 @@ void CMenuServerBrowser::AddServer( void )
  UI_Background_Ownerdraw
  =================
  */
@@ -6465,7 +6924,7 @@ index 4115084..64c3fd7 100644
  	if( uiStatic.realTime > refreshTime )
  	{
  		RefreshList();
-@@ -1147,6 +1286,12 @@ void CMenuServerBrowser::Draw( void )
+@@ -1147,6 +1339,12 @@ void CMenuServerBrowser::Draw( void )
  
  bool CMenuServerBrowser::KeyUp( int key )
  {
@@ -6478,7 +6937,7 @@ index 4115084..64c3fd7 100644
  	if( key == 'i' )
  	{
  		gameList.SetColumnWidth( COLUMN_IP, 300, true );
-@@ -1165,6 +1310,7 @@ CMenuServerBrowser::Init
+@@ -1165,6 +1363,7 @@ CMenuServerBrowser::Init
  */
  void CMenuServerBrowser::_Init( void )
  {
@@ -6486,7 +6945,7 @@ index 4115084..64c3fd7 100644
  	AddItem( banner );
  
  	joinGame = AddButton( L( "Join game" ), nullptr, PC_JOIN_GAME, VoidCb( &CMenuServerBrowser::JoinGame ), QMF_GRAYED );
-@@ -1185,8 +1331,6 @@ void CMenuServerBrowser::_Init( void )
+@@ -1185,8 +1384,6 @@ void CMenuServerBrowser::_Init( void )
  	refresh = AddButton( L( "Refresh" ), nullptr, PC_REFRESH, VoidCb( &CMenuServerBrowser::RefreshList ) );
  	addServer = AddButton( L( "Add server" ), nullptr, PC_ADD_SERVER, VoidCb( &CMenuServerBrowser::ShowAddServerBox ));
  
@@ -6495,7 +6954,13 @@ index 4115084..64c3fd7 100644
  	msgBox.SetMessage( L( "Join a network game will exit any current game, OK to exit?" ) );
  	msgBox.SetPositiveButton( L( "GameUI_OK" ), PC_OK );
  	msgBox.HighlightChoice( CMenuYesNoMessageBox::HIGHLIGHT_YES );
-@@ -1203,19 +1347,26 @@ void CMenuServerBrowser::_Init( void )
+@@ -1198,24 +1395,31 @@ void CMenuServerBrowser::_Init( void )
+ 	gameList.SetupColumn( COLUMN_FAVORITE, NULL, 32.0f, true );
+ 	gameList.SetupColumn( COLUMN_NAME, L( "Name" ), 0.40f );
+ 	gameList.SetupColumn( COLUMN_MAP, L( "GameUI_Map" ), 0.25f );
+-	gameList.SetupColumn( COLUMN_PLAYERS, L( "Players" ), 100.0f, true );
++	gameList.SetupColumn( COLUMN_PLAYERS, L( "Players" ), 118.0f, true );
+ 	gameList.SetupColumn( COLUMN_PING, L( "Ping" ), 120.0f, true );
  	gameList.SetupColumn( COLUMN_IP, L( "IP" ), 0, true );
  	gameList.SetModel( &gameListModel );
  	gameList.bFramedHintText = true;
@@ -6525,7 +6990,7 @@ index 4115084..64c3fd7 100644
  	tabSwitch.onChanged = VoidCb( &CMenuServerBrowser::OnTabSwitch );
  
  	// server.dll needs for reading savefiles or startup newgame
-@@ -1355,8 +1506,8 @@ void CMenuServerBrowser::_Init( void )
+@@ -1355,8 +1559,8 @@ void CMenuServerBrowser::_Init( void )
  		parent->RefreshList();
  	});
  
@@ -6536,22 +7001,22 @@ index 4115084..64c3fd7 100644
  	filterProtocol.AddItem( L( "All" ), 0 );
  	filterProtocol.SelectLast( false );
  	filterProtocol.bDropUp = true;
-@@ -1394,13 +1545,8 @@ void CMenuServerBrowser::_VidInit()
+@@ -1394,13 +1598,8 @@ void CMenuServerBrowser::_VidInit()
  	refreshTime = uiStatic.realTime + 500; // delay before update 0.5 sec
  	refreshTime2 = uiStatic.realTime + 500;
  
 -	if( m_bLanOnly )
- 	{
+-	{
 -		gameList.SetRect( 360, 230, -20, 465 );
 -	}
 -	else
--	{
+ 	{
 -		int top = 230 + tabSwitch.size.h + UI_OUTLINE_WIDTH;
 +		int top = 96 + tabSwitch.size.h + UI_OUTLINE_WIDTH;
  
  		// filters end 20 units above the bottom, same padding as on the right
  		gameList.SetRect( 360, top, -20, 768 - 20 - filterPing.size.h - UI_OUTLINE_WIDTH - top );
-@@ -1412,8 +1558,7 @@ void CMenuServerBrowser::_VidInit()
+@@ -1412,8 +1611,7 @@ void CMenuServerBrowser::_VidInit()
  	// map filter shrinks when the filters row doesn't fit under the table
  	int tableWidth = uiStatic.width - 20 - x;
  	int fixedWidth = filterPing.size.w + filterEmpty.size.w + filterFull.size.w + 30;
@@ -6561,7 +7026,7 @@ index 4115084..64c3fd7 100644
  	filterMap.size.w = bound( 100, tableWidth - fixedWidth, 200 );
  
  	filterPing.SetCoord( x, y );
-@@ -1453,30 +1598,18 @@ void CMenuServerBrowser::Show()
+@@ -1453,30 +1651,18 @@ void CMenuServerBrowser::Show()
  	CMenuFramework::Show();
  
  	if( m_bLanOnly )
@@ -6604,7 +7069,7 @@ index 4115084..64c3fd7 100644
  
  	RealignButtons();
  
-@@ -1526,6 +1659,7 @@ void CMenuServerBrowser::SaveLists()
+@@ -1526,6 +1712,7 @@ void CMenuServerBrowser::SaveLists()
  
  void CMenuServerBrowser::Hide()
  {
@@ -6614,10 +7079,10 @@ index 4115084..64c3fd7 100644
  }
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..4d3ab2a
+index 0000000..c7d4f49
 --- /dev/null
 +++ b/menus/SettingsList.h
-@@ -0,0 +1,756 @@
+@@ -0,0 +1,759 @@
 +#ifndef SETTINGSLIST_H
 +#define SETTINGSLIST_H
 +
@@ -6889,7 +7354,10 @@ index 0000000..4d3ab2a
 +			restart |= r.restart;
 +		}
 +		if( changed )
++		{
 +			EngFuncs::ClientCmd( false, "host_writeconfig\n" );
++			Load(); // CS:OPS: a row can change other cvars (network preset): show the real values
++		}
 +		if( restart )
 +			UI_ShowMessageBox( L( "Restart the game to apply some of these changes" ));
 +	}
@@ -8756,10 +9224,10 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..b54ace4 100644
+index c8713a1..d0af239 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
-@@ -19,35 +19,263 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,35 +19,268 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -8778,8 +9246,6 @@ index c8713a1..b54ace4 100644
 +	EngFuncs::CvarSetValue( "vid_mode", v );
 +}
 +
-+static float GetHudScale() { return EngFuncs::GetCvarFloat( "hud_scale" ) >= 640.0f ? 1.0f : 0.0f; }
-+static void SetHudScale( float v ) { EngFuncs::CvarSetValue( "hud_scale", v != 0.0f ? 1024.0f : 0.0f ); }
 +
 +class CMenuVideo : public CMenuSettingsPage
  {
@@ -8807,6 +9273,9 @@ index c8713a1..b54ace4 100644
 +void CMenuVideo::DoApply()
 +{
 +	const float om = EngFuncs::GetCvarFloat( "vid_mode" ), of = EngFuncs::GetCvarFloat( "fullscreen" );
++
++	list.Apply();
++	list.Load(); // a preset (weapon position) changes other rows: show their new values
  
 -/*
 -=================
@@ -8814,9 +9283,6 @@ index c8713a1..b54ace4 100644
 -=================
 -*/
 -void UI_Video_Menu( void )
-+	list.Apply();
-+	list.Load(); // a preset (weapon position) changes other rows: show their new values
-+
 +	if( confirming )
 +		return;
 +
@@ -8832,14 +9298,14 @@ index c8713a1..b54ace4 100644
 +}
 +
 +void CMenuVideo::Keep()
-+{
+ {
+-	if( !menu_video->WasInit() )
 +	confirming = false;
 +	EngFuncs::ClientCmd( false, "host_writeconfig\n" );
 +}
 +
 +void CMenuVideo::Revert()
- {
--	if( !menu_video->WasInit() )
++{
 +	if( !confirming )
 +		return;
 +	confirming = false;
@@ -8869,12 +9335,12 @@ index c8713a1..b54ace4 100644
 +	}
 +	CMenuSettingsPage::Draw();
 +}
-+
  
 -		menu_video->AddItem( menu_video->banner );
 -		menu_video->AddButton( L( "Video options" ), L( "Set video options such as screen size, gamma and image quality." ), PC_VID_OPT, UI_VidOptions_Menu, QMF_NOTIFY );
 -		menu_video->AddButton( L( "Video modes" ), L( "Set video modes and configure 3D accelerators." ), PC_VID_MODES, UI_VidModes_Menu, QMF_NOTIFY );
 -		menu_video->AddButton( L( "Done" ), L( "Go back to the previous menu." ), PC_DONE, VoidCb( &CMenuFramework::Hide ), QMF_NOTIFY );
++
 +// weapon view presets: fov, x, y, z
 +static const float s_vmPresets[3][4] = { { 0, 0, 0, 0 }, { 68, 1.5f, 0, -1.0f }, { 54, 0.5f, -1.0f, -1.0f } };
 +static float GetViewmodelPreset()
@@ -9010,9 +9476,16 @@ index c8713a1..b54ace4 100644
 +
 +	list.AddSlider( "HUD opacity", "hud_alpha", 0.2f, 1.0f, 0.05f, 2, 1.0f );
 +	list.AddSlider( "HUD safe zone (%)", "hud_safezone", 0, 15, 1, 0, 0 );
-+	list.AddToggle( "Auto scale HUD", "hud_scale", false );
-+	list.Last()->get = GetHudScale;
-+	list.Last()->set = SetHudScale;
++	// CS:OPS: HUD size (hud_scale = width of the virtual HUD screen: smaller = bigger HUD)
++	{
++		CMenuSettingsList::Row *hs = list.AddChoice( "HUD size", "hud_scale", 1024 );
++		CMenuSettingsList::AddOption( hs, "Native (smallest)", 0 );
++		CMenuSettingsList::AddOption( hs, "Small", 1280 );
++		CMenuSettingsList::AddOption( hs, "Normal", 1024 );
++		CMenuSettingsList::AddOption( hs, "Large", 800 );
++		CMenuSettingsList::AddOption( hs, "Extra large", 640 );
++		hs->restart = true; // hud_scale is latched
++	}
 +	list.AddSlider( "Screen size", "viewsize", 30, 120, 10, 0, 120 );
 +	list.AddSlider( "Radar zoom", "hud_radar_zoom", 0.5f, 2.0f, 0.25f, 2, 1.0f );
 +	list.AddToggle( "Radar turns with the view", "hud_radar_rotate", true );
@@ -10661,10 +11134,18 @@ index 1683dca..c25a58d 100644
  	int iTitleHeight;
  	int iGap;
 diff --git a/menus/client/JoinClass.cpp b/menus/client/JoinClass.cpp
-index 9234322..e0d42df 100644
+index 9234322..41351ee 100644
 --- a/menus/client/JoinClass.cpp
 +++ b/menus/client/JoinClass.cpp
-@@ -40,7 +40,26 @@ public:
+@@ -16,6 +16,7 @@ GNU General Public License for more details.
+ 
+ #include "BaseMenu.h"
+ #include "ClientWindow.h"
++#include "../ModernUI.h"
+ #include "PlayerModelView.h"
+ 
+ class CClientJoinClass : public CClientWindow
+@@ -40,7 +41,26 @@ public:
  	CMenuAction *AddButton( int key, const char *name, const char *modelname, Point pos );
  
  	bool hasCzero;
@@ -10691,7 +11172,7 @@ index 9234322..e0d42df 100644
  	CMenuAction text;
  
  	void ConfirmSelection()
-@@ -57,7 +76,8 @@ private:
+@@ -57,7 +77,8 @@ private:
  
  	void classFocusCb( void *pExtra )
  	{
@@ -10701,7 +11182,7 @@ index 9234322..e0d42df 100644
  		text.Show();
  		const char *sz = (const char *)pExtra;
  		const char *loctext = NULL;
-@@ -232,12 +252,22 @@ CMenuAction *CClientJoinClass::AddButton( int key, const char *name, const char
+@@ -232,12 +253,22 @@ CMenuAction *CClientJoinClass::AddButton( int key, const char *name, const char
  {
  	CMenuAction *act = CClientWindow::AddButton( key, name, pos, MakeCb( modelname ) );
  	act->onGotFocus = MakeFocusCb( modelname );
@@ -10720,23 +11201,31 @@ index 9234322..e0d42df 100644
  void CClientJoinClassT::_Init()
  {
  	m_szDefaultClass = "terror";
-+	m_cardColor = 0xA54A43;
++	m_cardColor = MM_TeamT();
  	AddButton( '1', L( "Cstrike_Terror" ), "terror",
  		Point( 100, 180 ));
  	AddButton( '2', L( "Cstrike_L337_Krew" ), "leet",
-@@ -265,6 +295,7 @@ void CClientJoinClassT::_Init()
+@@ -265,6 +296,7 @@ void CClientJoinClassT::_Init()
  void CClientJoinClassCT::_Init()
  {
  	m_szDefaultClass = "urban";
-+	m_cardColor = 0x477FAF;
++	m_cardColor = MM_TeamCT();
  	AddButton( '1', L( "Cstrike_Urban" ), "urban",
  		Point( 100, 180 ));
  	AddButton( '2', L( "Cstrike_GSG9" ), "gsg9",
 diff --git a/menus/client/JoinGame.cpp b/menus/client/JoinGame.cpp
-index c413e90..532c8f2 100644
+index c413e90..a72e89d 100644
 --- a/menus/client/JoinGame.cpp
 +++ b/menus/client/JoinGame.cpp
-@@ -33,7 +33,21 @@ public:
+@@ -16,6 +16,7 @@ GNU General Public License for more details.
+ 
+ #include "BaseMenu.h"
+ #include "ClientWindow.h"
++#include "../ModernUI.h"
+ #include "ScrollView.h"
+ 
+ static class CClientJoinGame : public CClientWindow
+@@ -33,7 +34,21 @@ public:
  	CMenuAction *spectate;
  	CMenuAction *vipbutton;
  	CMenuAction *cancel;
@@ -10758,7 +11247,7 @@ index c413e90..532c8f2 100644
  	CMenuScrollView scroll;
  
  	CEventCallback MakeCb( const char *cmd )
-@@ -61,16 +75,20 @@ private:
+@@ -61,16 +76,20 @@ private:
  void CClientJoinGame::_Init()
  {
  	CMenuAction *btn;
@@ -10766,13 +11255,13 @@ index c413e90..532c8f2 100644
 +	tbtn = AddButton( '1', L( "Cstrike_Terrorist_Forces" ),
  	                 Point( 100, 180 ), MakeCb( "jointeam 1" ) );
 +	((CClientButton *)tbtn)->cardImage = "gfx/vgui/terror.tga";
-+	((CClientButton *)tbtn)->cardColor = 0xA54A43;
++	((CClientButton *)tbtn)->cardColor = MM_TeamT();
  
 -	btn = AddButton( '2', L( "Cstrike_CT_Forces" ),
 +	ctbtn = AddButton( '2', L( "Cstrike_CT_Forces" ),
  	                 Point( 100, 230 ), MakeCb( "jointeam 2" ) );
 +	((CClientButton *)ctbtn)->cardImage = "gfx/vgui/urban.tga";
-+	((CClientButton *)ctbtn)->cardColor = 0x477FAF;
++	((CClientButton *)ctbtn)->cardColor = MM_TeamCT();
  
  	vipbutton = AddButton( '3', L( "Cstrike_VIP_Team" ),
  	                       Point( 100, 280 ), MakeCb( "jointeam 3" ) );

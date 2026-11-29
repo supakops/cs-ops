@@ -267,7 +267,7 @@ index 4f5a9e8..77a49ee 100644
  	return 1;
  }
 diff --git a/cl_dll/cl_util.h b/cl_dll/cl_util.h
-index 39ae6c6..7e81ac3 100644
+index 39ae6c6..e993ca2 100644
 --- a/cl_dll/cl_util.h
 +++ b/cl_dll/cl_util.h
 @@ -111,9 +111,15 @@ inline void ConsolePrint( const char *string )
@@ -287,6 +287,18 @@ index 39ae6c6..7e81ac3 100644
  }
  
  // Returns true when client should use old cfg-based touch menus
+@@ -189,6 +195,11 @@ inline HSPRITE LoadSprite(const char *pszName)
+ 
+ extern vec3_t g_ColorRed, g_ColorBlue, g_ColorYellow, g_ColorGrey, g_ColorGreen;
+ 
++// CS:OPS: cl_colorblind 1 = team colors safe for red/green colorblindness
++// (T orange, CT sky blue) in chat, kill feed, scoreboard and alive counts
++bool CL_ColorBlind( void );
++void CL_UpdateTeamColors( void );
++
+ inline void GetTeamColor( int &r, int &g, int &b, int teamIndex )
+ {
+ 	r = 255;
 diff --git a/cl_dll/draw_util.cpp b/cl_dll/draw_util.cpp
 index 03628c5..0164689 100644
 --- a/cl_dll/draw_util.cpp
@@ -321,7 +333,7 @@ index 117e099..fb87913 100644
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..0673898 100644
+index 9ae956c..d2c1e24 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
@@ -334,15 +346,16 @@ index 9ae956c..0673898 100644
  	SetGameType(); // call it first, so we will know gamedir at very early stage
  
  	HOOK_COMMAND_FUNC( "special", __CmdFunc_InputCommandSpecial, );
-@@ -315,6 +318,7 @@ void CHud :: Init( void )
+@@ -315,6 +318,8 @@ void CHud :: Init( void )
  	gEngfuncs.pfnHookUserMsg( "ReceiveW", __MsgFunc_ReceiveW );
  
  	CVAR_CREATE( "_vgui_menus", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
 +	HudFont_Init();
++	CL_ColorBlind(); // registers cl_colorblind
  	CVAR_CREATE( "_cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
  	CVAR_CREATE( "_ah", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
  
-@@ -354,6 +358,11 @@ void CHud :: Init( void )
+@@ -354,6 +359,11 @@ void CHud :: Init( void )
  
  	// The cvar was taken from the OpenAG client
  	m_pCvarColor = CVAR_CREATE( "hud_color", "255 160 0", FCVAR_ARCHIVE );
@@ -354,7 +367,7 @@ index 9ae956c..0673898 100644
  
  	if ( gEngfuncs.pfnGetCvarFloat( "developer" ) > 0.0f )
  	{
-@@ -470,6 +479,7 @@ void CHud :: VidInit( void )
+@@ -470,6 +480,7 @@ void CHud :: VidInit( void )
  	m_hsprLogo = 0;
  
  	m_flScale = (float)TrueWidth / (float)ScreenWidth;
@@ -569,7 +582,7 @@ index f088a47..1ce8f1b 100644
  	SPR_Set( m_sprite.spr, r, g, b );
  	SPR_DrawAdditive( 0, x, y, &m_sprite.rect );
 diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
-index 598f8ea..1a1b48d 100644
+index 598f8ea..897a2cb 100644
 --- a/cl_dll/hud/scoreboard.cpp
 +++ b/cl_dll/hud/scoreboard.cpp
 @@ -39,6 +39,19 @@ int g_iUser2;
@@ -709,7 +722,7 @@ index 598f8ea..1a1b48d 100644
  					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEFUSE_KIT" ),  r, g, b );
  			}
  		}
-@@ -823,3 +878,329 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
+@@ -823,3 +878,335 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
  {
  	m_bForceDraw = m_bShowscoresHeld = false; // and disable it
  }
@@ -721,6 +734,12 @@ index 598f8ea..1a1b48d 100644
 +// ---------------------------------------------------------------------------------------------
 +static void SB_TeamRGB( int team, int &r, int &g, int &b )
 +{
++	if( CL_ColorBlind( ) && ( team == TEAM_TERRORIST || team == TEAM_CT ))
++	{
++		// CS:OPS: colorblind-safe pair (Okabe-Ito orange / sky blue)
++		if( team == TEAM_TERRORIST ) { r = 200; g = 128; b = 0; } else { r = 56; g = 150; b = 205; }
++		return;
++	}
 +	if( team == TEAM_TERRORIST ) { r = 165; g = 74; b = 67; }  // #A54A43
 +	else if( team == TEAM_CT ) { r = 71; g = 127; b = 175; }   // #477FAF
 +	else { r = 184; g = 194; b = 206; }
@@ -1040,7 +1059,7 @@ index 598f8ea..1a1b48d 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..fe50a0b 100644
+index 31cdc06..f45bb86 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -1101,7 +1120,7 @@ index 31cdc06..fe50a0b 100644
  	return 1;
  }
  
-@@ -266,3 +288,61 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+@@ -266,3 +288,67 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
@@ -1160,6 +1179,12 @@ index 31cdc06..fe50a0b 100644
 +	}
 +
 +	int pad = gHUD.m_iFontHeight / 2;
++	if( CL_ColorBlind( ))
++	{
++		DrawAliveSide( t, true, leftEdge - pad, y, 230, 159, 0 );
++		DrawAliveSide( ct, false, rightEdge + pad, y, 86, 180, 233 );
++		return;
++	}
 +	DrawAliveSide( t, true, leftEdge - pad, y, 235, 70, 70 );
 +	DrawAliveSide( ct, false, rightEdge + pad, y, 90, 150, 255 );
 +}
@@ -1487,10 +1512,19 @@ index 0000000..429a480
 +	}
 +}
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..904e574 100644
+index 9901bba..79e5b81 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
-@@ -100,6 +100,8 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -88,6 +88,8 @@ int CHud :: Redraw( float flTime, int intermission )
+ 	m_flTimeDelta = (double)m_flTime - m_fOldTime;
+ 	static int m_flShotTime = 0;
+ 
++	CL_UpdateTeamColors(); // CS:OPS: cl_colorblind
++
+ 	// Clock was reset, reset delta
+ 	if ( m_flTimeDelta < 0 )
+ 		m_flTimeDelta = 0;
+@@ -100,6 +102,8 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	m_iIntermission = intermission;
  
@@ -1499,7 +1533,7 @@ index 9901bba..904e574 100644
  	UpdateDefaultHUDColor();
  
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
-@@ -122,6 +124,9 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -122,6 +126,9 @@ int CHud :: Redraw( float flTime, int intermission )
  		m_Scoreboard.Draw( flTime );
  	}
  
@@ -1509,7 +1543,7 @@ index 9901bba..904e574 100644
  	// are we in demo mode? do we need to draw the logo in the top corner?
  	if (m_iLogo)
  	{
-@@ -166,6 +171,12 @@ void CHud::UpdateDefaultHUDColor()
+@@ -166,6 +173,12 @@ void CHud::UpdateDefaultHUDColor()
  {
  	int r, g, b;
  
@@ -1522,7 +1556,7 @@ index 9901bba..904e574 100644
  	if (sscanf(m_pCvarColor->string, "%d %d %d", &r, &g, &b) == 3) {
  		r = max(r, 0);
  		g = max(g, 0);
-@@ -175,8 +186,40 @@ void CHud::UpdateDefaultHUDColor()
+@@ -175,8 +188,40 @@ void CHud::UpdateDefaultHUDColor()
  		g = min(g, 255);
  		b = min(b, 255);
  
@@ -2425,6 +2459,38 @@ index 56f6b9b..c2b5876 100644
  		x = ScreenWidth/3 + SPR_Width(m_hSprite,0)/4;
  
  		SPR_DrawAdditive( m_iPos - 1,  x, y, NULL);
+diff --git a/cl_dll/util.cpp b/cl_dll/util.cpp
+index 6a7a2c6..5df1099 100644
+--- a/cl_dll/util.cpp
++++ b/cl_dll/util.cpp
+@@ -92,3 +92,27 @@ float *GetClientColor( int clientIndex )
+ 		return g_ColorGrey;
+ 	}
+ }
++
++// CS:OPS: colorblind-safe team colors
++static cvar_t *cl_colorblind;
++
++bool CL_ColorBlind( void )
++{
++	if( !cl_colorblind )
++		cl_colorblind = gEngfuncs.pfnRegisterVariable( "cl_colorblind", "0", FCVAR_ARCHIVE );
++	return cl_colorblind && cl_colorblind->value != 0.0f;
++}
++
++void CL_UpdateTeamColors( void )
++{
++	if( CL_ColorBlind( ))
++	{
++		g_ColorRed[0] = 0.90f; g_ColorRed[1] = 0.62f; g_ColorRed[2] = 0.0f;   // T: orange
++		g_ColorBlue[0] = 0.34f; g_ColorBlue[1] = 0.71f; g_ColorBlue[2] = 0.91f; // CT: sky blue
++	}
++	else
++	{
++		g_ColorRed[0] = 1.0f; g_ColorRed[1] = 0.25f; g_ColorRed[2] = 0.25f;
++		g_ColorBlue[0] = 0.6f; g_ColorBlue[1] = 0.8f; g_ColorBlue[2] = 1.0f;
++	}
++}
 diff --git a/cl_dll/view.cpp b/cl_dll/view.cpp
 index b3a5651..581e063 100644
 --- a/cl_dll/view.cpp
