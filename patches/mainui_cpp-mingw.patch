@@ -1,5 +1,5 @@
 diff --git a/BaseMenu.cpp b/BaseMenu.cpp
-index db9e8bd..7618ec3 100755
+index db9e8bd..691612c 100755
 --- a/BaseMenu.cpp
 +++ b/BaseMenu.cpp
 @@ -599,13 +599,17 @@ void UI_CloseMenu( void )
@@ -31,12 +31,19 @@ index db9e8bd..7618ec3 100755
  	// let's use engine credits "feature" for drawing client windows
  	if( uiStatic.client.IsActive( ))
  		uiStatic.client.Update();
-@@ -1212,6 +1219,17 @@ void UI_Init( void )
+@@ -1212,6 +1219,24 @@ void UI_Init( void )
  	ui_showclassmodels = EngFuncs::CvarRegister( "ui_showclassmodels", "1", FCVAR_ARCHIVE );
  	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
  	ui_borderclip = EngFuncs::CvarRegister( "ui_borderclip", "0", FCVAR_ARCHIVE );
 +	// bot settings of the Create server page (copied to the YaPB cvars when a server starts)
 +	EngFuncs::CvarRegister( "ui_sb_hidefake", "1", FCVAR_ARCHIVE ); // CS:OPS: hide server farms in the browser
++	// CS:OPS: settings removed from the menus are kept on their fair / modern value
++	if( EngFuncs::GetCvarFloat( "cl_fixedtick" ) <= 0.0f )
++		EngFuncs::CvarSetValue( "cl_fixedtick", 10 );  // fixed-step physics, same for everyone
++	if( EngFuncs::GetCvarFloat( "fastsprites" ) != 0.0f )
++		EngFuncs::CvarSetValue( "fastsprites", 0 );    // full smoke (2 thins the smoke)
++	if( EngFuncs::GetCvarFloat( "viewsize" ) < 120.0f )
++		EngFuncs::CvarSetValue( "viewsize", 120 );     // full screen view
 +	EngFuncs::CvarRegister( "ui_whatsnew_seen", "", FCVAR_ARCHIVE ); // CS:OPS: last version whose notes were shown
 +	EngFuncs::CvarRegister( "ui_ranked_seen", "", FCVAR_ARCHIVE ); // CS:OPS: newest ranked match already recapped
 +	EngFuncs::CvarRegister( "ui_bot_quota", "9", FCVAR_ARCHIVE );
@@ -638,10 +645,10 @@ index 3424ce3..0000000
 -
 -ADD_MENU( menu_advcontrols, CAdvancedControls, UI_AdvControls_Menu );
 diff --git a/menus/Audio.cpp b/menus/Audio.cpp
-index 152fb47..4af8aa4 100644
+index 152fb47..4fea22d 100644
 --- a/menus/Audio.cpp
 +++ b/menus/Audio.cpp
-@@ -19,161 +19,42 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,161 +19,37 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -689,7 +696,8 @@ index 152fb47..4af8aa4 100644
 -=================
 -*/
 -void CMenuAudio::GetConfig( void )
--{
++static void SetVibration( float v )
+ {
 -	soundVolume.LinkCvar( "volume" );
 -	musicVolume.LinkCvar( "MP3Volume" );
 -	suitVolume.LinkCvar( "suitvolume" );
@@ -703,10 +711,13 @@ index 152fb47..4af8aa4 100644
 -	if( !vibrationEnable.bChecked )
 -		vibration.SetGrayed( true );
 -	oldVibrate = vibration.GetCurrentValue();
--}
--
++	EngFuncs::CvarSetValue( "vibration_length", v );
++	EngFuncs::ClientCmdF( false, "vibrate %f\n", v );
+ }
+ 
 -void CMenuAudio::VibrateChanged()
--{
++void CMenuAudio::_Init()
+ {
 -	float newVibrate = vibration.GetCurrentValue();
 -	if( oldVibrate != newVibrate )
 -	{
@@ -717,15 +728,15 @@ index 152fb47..4af8aa4 100644
 -		oldVibrate = newVibrate;
 -	}
 -}
--
++	BeginPage( MMTAB_AUDIO );
+ 
 -/*
 -=================
 -CMenuAudio::SetConfig
 -=================
 -*/
 -void CMenuAudio::SaveAndPopMenu()
-+static void SetVibration( float v )
- {
+-{
 -	soundVolume.WriteCvar();
 -	musicVolume.WriteCvar();
 -	suitVolume.WriteCvar();
@@ -734,11 +745,17 @@ index 152fb47..4af8aa4 100644
 -	useAlphaDSP.WriteCvar();
 -	muteFocusLost.WriteCvar();
 -	vibrationEnable.WriteCvar();
--
++	list.AddHeader( "Volume" );
++	list.AddSlider( "Sound effects", "volume", 0, 1, 0.05f, 2, 0.8f );
++	list.AddSlider( "Music and MP3 sounds", "MP3Volume", 0, 1, 0.05f, 2, 0.8f );
++	// CS:OPS: Half-Life's HEV suit voice, the "alpha" DSP table and the controller
++	// vibration settings removed (nothing in Counter-Strike uses them)
+ 
 -	CMenuFramework::SaveAndPopMenu();
-+	EngFuncs::CvarSetValue( "vibration_length", v );
-+	EngFuncs::ClientCmdF( false, "vibrate %f\n", v );
- }
+-}
++	list.AddHeader( "Sound quality" );
++	list.AddToggle( "Environment (DSP) effects", "room_off", true, true );
++	list.AddToggle( "Mute when the window is inactive", "snd_mute_losefocus", true );
  
 -/*
 -=================
@@ -746,8 +763,7 @@ index 152fb47..4af8aa4 100644
 -=================
 -*/
 -void CMenuAudio::_Init( void )
-+void CMenuAudio::_Init()
- {
+-{
 -	banner.SetPicture(ART_BANNER);
 -
 -	soundVolume.szName = L( "GameUI_SoundEffectVolume" );
@@ -755,36 +771,23 @@ index 152fb47..4af8aa4 100644
 -	soundVolume.onChanged = CMenuEditable::WriteCvarCb;
 -	soundVolume.SetCoord( 320, 280 );
 -	soundVolume.size.w = 300;
-+	BeginPage( MMTAB_AUDIO );
- 
+-
 -	musicVolume.szName = L( "GameUI_MP3Volume" );
 -	musicVolume.Setup( 0.0, 1.0, 0.05f );
 -	musicVolume.onChanged = CMenuEditable::WriteCvarCb;
 -	musicVolume.SetCoord( 320, 340 );
 -	musicVolume.size.w = 300;
-+	list.AddHeader( "Volume" );
-+	list.AddSlider( "Sound effects", "volume", 0, 1, 0.05f, 2, 0.8f );
-+	list.AddSlider( "Music (MP3)", "MP3Volume", 0, 1, 0.05f, 2, 0.8f );
-+	list.AddSlider( "HEV suit voice", "suitvolume", 0, 1, 0.05f, 2, 0.25f );
- 
+-
 -	suitVolume.szName = L( "GameUI_HEVSuitVolume" );
 -	suitVolume.Setup( 0.0, 1.0, 0.05f );
 -	suitVolume.onChanged = CMenuEditable::WriteCvarCb;
 -	suitVolume.SetCoord( 320, 400 );
 -	suitVolume.size.w = 300;
-+	list.AddHeader( "Sound quality" );
-+	list.AddToggle( "Environment (DSP) effects", "room_off", true, true );
-+	list.AddToggle( "Alpha DSP table", "dsp_coeff_table", false );
-+	list.AddToggle( "Mute when the window is inactive", "snd_mute_losefocus", true );
- 
+-
 -	noDSP.szName = L( "Disable DSP effects" );
 -	noDSP.onChanged = CMenuEditable::WriteCvarCb;
 -	noDSP.SetCoord( 320, 460 );
-+	list.AddHeader( "Vibration" );
-+	list.AddToggle( "Controller vibration", "vibration_enable", true );
-+	list.AddSlider( "Vibration length", "vibration_length", 0, 5, 0.05f, 2, 1.0f );
-+	list.Last()->set = SetVibration;
- 
+-
 -	useAlphaDSP.szName = L( "Use Alpha DSP effects" );
 -	useAlphaDSP.onChanged = CMenuEditable::WriteCvarCb;
 -	useAlphaDSP.SetCoord( 320, 510 );
@@ -3023,10 +3026,10 @@ index 0000000..8aaeb11
 +
 +#endif
 diff --git a/menus/GameOptions.cpp b/menus/GameOptions.cpp
-index 202e98b..0454a7d 100644
+index 202e98b..1b7c66b 100644
 --- a/menus/GameOptions.cpp
 +++ b/menus/GameOptions.cpp
-@@ -19,187 +19,139 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,187 +19,148 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -3213,7 +3216,6 @@ index 202e98b..0454a7d 100644
 +	list.AddToggle( "Mouse filter", "m_filter", false );
 +
 +	list.AddHeader( "Gameplay" );
-+	list.AddToggle( "Fixed-tick movement", "cl_fixedtick", true );
 +	list.AddToggle( "Allow file downloads from servers", "cl_allowdownload", true );
 +	list.AddToggle( "Hide fake servers in the server browser", "ui_sb_hidefake", true );
 +	list.AddToggle( "Auto-buy ammo with weapons", "ui_cs_autofill", false );
@@ -3246,6 +3248,16 @@ index 202e98b..0454a7d 100644
 -		((CMenuCheckBox*)pSelf)->bChecked = true;
 -	});
 +		if( !var->name[0] )
++			continue;
++		// CS:OPS: options of little use today (asked to the maintainer): automatic
++		// screenshots at map end, AutoHelp hints, 2003 performance settings
++		// (smoke quality: fastsprites can also thin the smoke, max shells / puffs)
++		static const char *hidden[] = { "hud_takesshots", "_ah", "fastsprites", "max_shells", "max_smokepuffs" };
++		bool skip = false;
++		for( size_t h = 0; h < sizeof( hidden ) / sizeof( hidden[0] ); h++ )
++			if( !strcmp( var->name, hidden[h] ))
++				skip = true;
++		if( skip )
 +			continue;
 +		const char *label = MM_Friendly( var->desc[0] ? var->desc : var->name );
 +		if( var->type != T_BOOL && var->type != T_NUMBER && var->type != T_LIST )
@@ -6608,7 +6620,7 @@ index 0000000..a2b57d1
 +
 +#endif // RANKED_SIG_H
 diff --git a/menus/ServerBrowser.cpp b/menus/ServerBrowser.cpp
-index 4115084..42ba864 100644
+index 4115084..1577d8f 100644
 --- a/menus/ServerBrowser.cpp
 +++ b/menus/ServerBrowser.cpp
 @@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -6735,10 +6747,23 @@ index 4115084..42ba864 100644
  	havePassword = !strcmp( Info_ValueForKey( info, "password" ), "1" );
  	isGoldSrc = !strcmp( Info_ValueForKey( info, "gs" ), "1" );
  }
-@@ -580,6 +619,33 @@ void CMenuGameListModel::Update( void )
+@@ -580,6 +619,46 @@ void CMenuGameListModel::Update( void )
  	}
  }
  
++// CS:OPS: servers from the Steam list carry the ping measured by Steam ("ping" key, ms)
++static float InfoPing( const char *info, float fallback )
++{
++	const char *p = Info_ValueForKey( info, "ping" );
++	if( p && *p )
++	{
++		int ms = atoi( p );
++		if( ms > 0 && ms < 2000 )
++			return ms / 1000.0f;
++	}
++	return fallback;
++}
++
 +int CMenuGameListModel::CountFarmName( const char *name, bool add )
 +{
 +	for( int i = 0; i < farmNames.Count(); i++ )
@@ -6769,10 +6794,22 @@ index 4115084..42ba864 100644
  void CMenuGameListModel::OnActivateEntry( int line )
  {
  	if( !servers.IsValidIndex( line ))
-@@ -644,6 +710,15 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
- 	server.UpdateData();
- 	server.SetPing( EngFuncs::DoubleTime() - serversRefreshTime );
+@@ -613,7 +692,7 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
  
+ 		Q_strncpy( servers[pos].info, info, sizeof( servers[pos].info ));
+ 		servers[pos].UpdateData();
+-		servers[pos].SetPing( EngFuncs::DoubleTime() - serversRefreshTime );
++		servers[pos].SetPing( InfoPing( servers[pos].info, EngFuncs::DoubleTime() - serversRefreshTime ));
+ 		servers[pos].pending_info = false;
+ 
+ 		if( !wasPending )
+@@ -642,7 +721,16 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
+ 	server_t server( adr, info, is_favorite );
+ 
+ 	server.UpdateData();
+-	server.SetPing( EngFuncs::DoubleTime() - serversRefreshTime );
++	server.SetPing( InfoPing( info, EngFuncs::DoubleTime() - serversRefreshTime ));
++
 +	if( !is_favorite && server.name[0] && EngFuncs::GetCvarFloat( "ui_sb_hidefake" ) != 0.0f )
 +	{
 +		if( CountFarmName( server.name, true ) >= 3 )
@@ -6781,11 +6818,30 @@ index 4115084..42ba864 100644
 +			return;
 +		}
 +	}
-+
+ 
  	if( server.ping > filterPing )
  		return;
+@@ -804,6 +892,7 @@ void CMenuServerBrowser::FavoriteServer()
+ 			}
+ 		}
+ 	}
++	SaveServerListToFile( "favorite_servers.lst", favoritesList ); // CS:OPS: saved right away
+ }
  
-@@ -1007,10 +1082,37 @@ void CMenuServerBrowser::ViewGameInfo()
+ void CMenuServerBrowser::MaybeEnableFavoriteButton( void )
+@@ -887,6 +976,11 @@ void CMenuServerBrowser::SaveServerListToFile( const char *filename, const CUtlV
+ 		s.AppendFormat( "%s %s\n", list[i].sadr, list[i].prot );
+ 	}
+ 
++	if( !s.Length( ))
++	{
++		EngFuncs::DeleteFile( filename );
++		return;
++	}
+ 	EngFuncs::COM_SaveFile( filename, s.Get( ), s.Length( ));
+ }
+ 
+@@ -1007,10 +1101,37 @@ void CMenuServerBrowser::ViewGameInfo()
  	UI_ServerInfo_Menu( gameListModel.servers[idx].adr, gameListModel.servers[idx].name );
  }
  
@@ -6823,7 +6879,20 @@ index 4115084..42ba864 100644
  	switch( idx )
  	{
  	case 0: // Direct
-@@ -1129,10 +1231,100 @@ void CMenuServerBrowser::AddServer( void )
+@@ -1099,8 +1220,11 @@ void CMenuServerBrowser::AddServer( void )
+ 		}
+ 	}
+ 
+-	favlist_entry_t entry( addressField.GetBuffer(), proto, false );
++	// CS:OPS: a server added by address is a favorite (it was dropped at the next start
++	// unless the Favorite button was also pressed), saved right away
++	favlist_entry_t entry( addressField.GetBuffer(), proto, true );
+ 	favoritesList.AddToTail( entry );
++	SaveServerListToFile( "favorite_servers.lst", favoritesList );
+ 
+ 	int previousTab = tabSwitch.GetState();
+ 	if( previousTab != 2 )
+@@ -1129,10 +1253,100 @@ void CMenuServerBrowser::AddServer( void )
  UI_Background_Ownerdraw
  =================
  */
@@ -6924,7 +6993,7 @@ index 4115084..42ba864 100644
  	if( uiStatic.realTime > refreshTime )
  	{
  		RefreshList();
-@@ -1147,6 +1339,12 @@ void CMenuServerBrowser::Draw( void )
+@@ -1147,6 +1361,12 @@ void CMenuServerBrowser::Draw( void )
  
  bool CMenuServerBrowser::KeyUp( int key )
  {
@@ -6937,7 +7006,7 @@ index 4115084..42ba864 100644
  	if( key == 'i' )
  	{
  		gameList.SetColumnWidth( COLUMN_IP, 300, true );
-@@ -1165,6 +1363,7 @@ CMenuServerBrowser::Init
+@@ -1165,6 +1385,7 @@ CMenuServerBrowser::Init
  */
  void CMenuServerBrowser::_Init( void )
  {
@@ -6945,7 +7014,7 @@ index 4115084..42ba864 100644
  	AddItem( banner );
  
  	joinGame = AddButton( L( "Join game" ), nullptr, PC_JOIN_GAME, VoidCb( &CMenuServerBrowser::JoinGame ), QMF_GRAYED );
-@@ -1185,8 +1384,6 @@ void CMenuServerBrowser::_Init( void )
+@@ -1185,8 +1406,6 @@ void CMenuServerBrowser::_Init( void )
  	refresh = AddButton( L( "Refresh" ), nullptr, PC_REFRESH, VoidCb( &CMenuServerBrowser::RefreshList ) );
  	addServer = AddButton( L( "Add server" ), nullptr, PC_ADD_SERVER, VoidCb( &CMenuServerBrowser::ShowAddServerBox ));
  
@@ -6954,7 +7023,7 @@ index 4115084..42ba864 100644
  	msgBox.SetMessage( L( "Join a network game will exit any current game, OK to exit?" ) );
  	msgBox.SetPositiveButton( L( "GameUI_OK" ), PC_OK );
  	msgBox.HighlightChoice( CMenuYesNoMessageBox::HIGHLIGHT_YES );
-@@ -1198,24 +1395,31 @@ void CMenuServerBrowser::_Init( void )
+@@ -1198,24 +1417,31 @@ void CMenuServerBrowser::_Init( void )
  	gameList.SetupColumn( COLUMN_FAVORITE, NULL, 32.0f, true );
  	gameList.SetupColumn( COLUMN_NAME, L( "Name" ), 0.40f );
  	gameList.SetupColumn( COLUMN_MAP, L( "GameUI_Map" ), 0.25f );
@@ -6990,7 +7059,16 @@ index 4115084..42ba864 100644
  	tabSwitch.onChanged = VoidCb( &CMenuServerBrowser::OnTabSwitch );
  
  	// server.dll needs for reading savefiles or startup newgame
-@@ -1355,8 +1559,8 @@ void CMenuServerBrowser::_Init( void )
+@@ -1265,7 +1491,7 @@ void CMenuServerBrowser::_Init( void )
+ 	static CStringArrayModel protlistModel( protlist, V_ARRAYSIZE( protlist ));
+ 
+ 	serverProtocol.Setup( &protlistModel );
+-	serverProtocol.SetCurrentValue( 0.0f );
++	serverProtocol.SetCurrentValue( 1.0f ); // CS:OPS: CS 1.6 servers are GoldSource
+ 	serverProtocol.bWrapAround = true;
+ 	serverProtocol.eTextAlignment = QM_LEFT;
+ 	serverProtocol.SetRect( 64, 100, 512, 32 );\
+@@ -1355,8 +1581,8 @@ void CMenuServerBrowser::_Init( void )
  		parent->RefreshList();
  	});
  
@@ -7001,22 +7079,22 @@ index 4115084..42ba864 100644
  	filterProtocol.AddItem( L( "All" ), 0 );
  	filterProtocol.SelectLast( false );
  	filterProtocol.bDropUp = true;
-@@ -1394,13 +1598,8 @@ void CMenuServerBrowser::_VidInit()
+@@ -1394,13 +1620,8 @@ void CMenuServerBrowser::_VidInit()
  	refreshTime = uiStatic.realTime + 500; // delay before update 0.5 sec
  	refreshTime2 = uiStatic.realTime + 500;
  
 -	if( m_bLanOnly )
--	{
+ 	{
 -		gameList.SetRect( 360, 230, -20, 465 );
 -	}
 -	else
- 	{
+-	{
 -		int top = 230 + tabSwitch.size.h + UI_OUTLINE_WIDTH;
 +		int top = 96 + tabSwitch.size.h + UI_OUTLINE_WIDTH;
  
  		// filters end 20 units above the bottom, same padding as on the right
  		gameList.SetRect( 360, top, -20, 768 - 20 - filterPing.size.h - UI_OUTLINE_WIDTH - top );
-@@ -1412,8 +1611,7 @@ void CMenuServerBrowser::_VidInit()
+@@ -1412,8 +1633,7 @@ void CMenuServerBrowser::_VidInit()
  	// map filter shrinks when the filters row doesn't fit under the table
  	int tableWidth = uiStatic.width - 20 - x;
  	int fixedWidth = filterPing.size.w + filterEmpty.size.w + filterFull.size.w + 30;
@@ -7026,7 +7104,7 @@ index 4115084..42ba864 100644
  	filterMap.size.w = bound( 100, tableWidth - fixedWidth, 200 );
  
  	filterPing.SetCoord( x, y );
-@@ -1453,30 +1651,18 @@ void CMenuServerBrowser::Show()
+@@ -1453,30 +1673,18 @@ void CMenuServerBrowser::Show()
  	CMenuFramework::Show();
  
  	if( m_bLanOnly )
@@ -7069,7 +7147,7 @@ index 4115084..42ba864 100644
  
  	RealignButtons();
  
-@@ -1526,6 +1712,7 @@ void CMenuServerBrowser::SaveLists()
+@@ -1526,6 +1734,7 @@ void CMenuServerBrowser::SaveLists()
  
  void CMenuServerBrowser::Hide()
  {
@@ -7077,6 +7155,57 @@ index 4115084..42ba864 100644
  	SaveLists();
  	CMenuFramework::Hide();
  }
+@@ -1543,6 +1752,33 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
+ 	if( !IsVisible() )
+ 		return;
+ 
++	// CS:OPS: a plain A2S answer has no "ping"; keep the one Steam measured for this server,
++	// the engine's batch timing would otherwise overwrite it with a meaningless value
++	static char merged[1024];
++	const char *ip = Info_ValueForKey( info, "ping" );
++	if( !ip || !*ip )
++	{
++		const char *oldPing = NULL;
++		for( int t = 0; t < INTERNET_TAB_COUNT && !oldPing; t++ )
++		{
++			for( int i = 0; i < m_InternetServers[t].Count(); i++ )
++			{
++				if( !EngFuncs::NET_CompareAdr( &m_InternetServers[t][i].adr, &adr ))
++				{
++					const char *v = Info_ValueForKey( m_InternetServers[t][i].info, "ping" );
++					if( v && *v )
++						oldPing = v;
++					break;
++				}
++			}
++		}
++		if( oldPing && strlen( info ) + strlen( oldPing ) + 8 < 512 )
++		{
++			snprintf( merged, sizeof( merged ), "%s\\ping\\%s", info, oldPing );
++			info = merged;
++		}
++	}
++
+ 	const char *s = EngFuncs::NET_AdrToString( adr );
+ 	bool is_favorite = false;
+ 
+@@ -1663,14 +1899,14 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
+ 	{
+ 		Q_strncpy( buf[pos].info, info, sizeof( buf[pos].info ));
+ 		buf[pos].UpdateData();
+-		buf[pos].SetPing( EngFuncs::DoubleTime() - gameListModel.serversRefreshTime );
++		buf[pos].SetPing( InfoPing( buf[pos].info, EngFuncs::DoubleTime() - gameListModel.serversRefreshTime ));
+ 		buf[pos].pending_info = false;
+ 	}
+ 	else
+ 	{
+ 		server_t serv( adr, info, is_favorite );
+ 		serv.UpdateData();
+-		serv.SetPing( EngFuncs::DoubleTime() - gameListModel.serversRefreshTime );
++		serv.SetPing( InfoPing( info, EngFuncs::DoubleTime() - gameListModel.serversRefreshTime ));
+ 		buf.AddToTail( serv );
+ 	}
+ 
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
 index 0000000..c7d4f49
@@ -9224,10 +9353,10 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..d0af239 100644
+index c8713a1..c173ff2 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
-@@ -19,35 +19,268 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,35 +19,266 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -9452,7 +9581,6 @@ index c8713a1..d0af239 100644
 +	{
 +		list.AddToggle( "Water ripples", "r_ripple", false );
 +		list.AddToggle( "Overbright lighting", "gl_overbright", false );
-+		list.AddToggle( "Vertex buffers (VBO)", "gl_vbo", true );
 +	}
 +
 +	list.AddHeader( "Interface" );
@@ -9486,7 +9614,6 @@ index c8713a1..d0af239 100644
 +		CMenuSettingsList::AddOption( hs, "Extra large", 640 );
 +		hs->restart = true; // hud_scale is latched
 +	}
-+	list.AddSlider( "Screen size", "viewsize", 30, 120, 10, 0, 120 );
 +	list.AddSlider( "Radar zoom", "hud_radar_zoom", 0.5f, 2.0f, 0.25f, 2, 1.0f );
 +	list.AddToggle( "Radar turns with the view", "hud_radar_rotate", true );
 +

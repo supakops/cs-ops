@@ -333,7 +333,7 @@ index 117e099..fb87913 100644
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..d2c1e24 100644
+index 9ae956c..02fda45 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
@@ -346,16 +346,17 @@ index 9ae956c..d2c1e24 100644
  	SetGameType(); // call it first, so we will know gamedir at very early stage
  
  	HOOK_COMMAND_FUNC( "special", __CmdFunc_InputCommandSpecial, );
-@@ -315,6 +318,8 @@ void CHud :: Init( void )
+@@ -315,6 +318,9 @@ void CHud :: Init( void )
  	gEngfuncs.pfnHookUserMsg( "ReceiveW", __MsgFunc_ReceiveW );
  
  	CVAR_CREATE( "_vgui_menus", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
 +	HudFont_Init();
++	{ extern void SayText_InitInput( void ); SayText_InitInput(); }
 +	CL_ColorBlind(); // registers cl_colorblind
  	CVAR_CREATE( "_cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
  	CVAR_CREATE( "_ah", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
  
-@@ -354,6 +359,11 @@ void CHud :: Init( void )
+@@ -354,6 +360,11 @@ void CHud :: Init( void )
  
  	// The cvar was taken from the OpenAG client
  	m_pCvarColor = CVAR_CREATE( "hud_color", "255 160 0", FCVAR_ARCHIVE );
@@ -367,7 +368,7 @@ index 9ae956c..d2c1e24 100644
  
  	if ( gEngfuncs.pfnGetCvarFloat( "developer" ) > 0.0f )
  	{
-@@ -470,6 +480,7 @@ void CHud :: VidInit( void )
+@@ -470,6 +481,7 @@ void CHud :: VidInit( void )
  	m_hsprLogo = 0;
  
  	m_flScale = (float)TrueWidth / (float)ScreenWidth;
@@ -1512,10 +1513,18 @@ index 0000000..429a480
 +	}
 +}
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..79e5b81 100644
+index 9901bba..0960964 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
-@@ -88,6 +88,8 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -17,6 +17,7 @@
+ //
+ #include <math.h>
+ #include "hud.h"
++void SayText_DrawInput( void );
+ #include "cl_util.h"
+ #include "triangleapi.h"
+ 
+@@ -88,6 +89,8 @@ int CHud :: Redraw( float flTime, int intermission )
  	m_flTimeDelta = (double)m_flTime - m_fOldTime;
  	static int m_flShotTime = 0;
  
@@ -1524,7 +1533,7 @@ index 9901bba..79e5b81 100644
  	// Clock was reset, reset delta
  	if ( m_flTimeDelta < 0 )
  		m_flTimeDelta = 0;
-@@ -100,6 +102,8 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -100,6 +103,8 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	m_iIntermission = intermission;
  
@@ -1533,17 +1542,19 @@ index 9901bba..79e5b81 100644
  	UpdateDefaultHUDColor();
  
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
-@@ -122,6 +126,9 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -122,6 +127,11 @@ int CHud :: Redraw( float flTime, int intermission )
  		m_Scoreboard.Draw( flTime );
  	}
  
 +	if( m_pCvarDraw->value && !( m_iHideHUDDisplay & HIDEHUD_ALL ))
 +		HudFont_DrawCenterPrint();
 +
++	SayText_DrawInput(); // CS:OPS: chat input line under the chat
++
  	// are we in demo mode? do we need to draw the logo in the top corner?
  	if (m_iLogo)
  	{
-@@ -166,6 +173,12 @@ void CHud::UpdateDefaultHUDColor()
+@@ -166,6 +176,12 @@ void CHud::UpdateDefaultHUDColor()
  {
  	int r, g, b;
  
@@ -1556,7 +1567,7 @@ index 9901bba..79e5b81 100644
  	if (sscanf(m_pCvarColor->string, "%d %d %d", &r, &g, &b) == 3) {
  		r = max(r, 0);
  		g = max(g, 0);
-@@ -175,8 +188,40 @@ void CHud::UpdateDefaultHUDColor()
+@@ -175,8 +191,40 @@ void CHud::UpdateDefaultHUDColor()
  		g = min(g, 255);
  		b = min(b, 255);
  
@@ -2432,6 +2443,92 @@ index 0000000..a2b57d1
 +}
 +
 +#endif // RANKED_SIG_H
+diff --git a/cl_dll/saytext.cpp b/cl_dll/saytext.cpp
+index f903c70..51ef87a 100644
+--- a/cl_dll/saytext.cpp
++++ b/cl_dll/saytext.cpp
+@@ -524,3 +524,81 @@ void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
+ 		}
+ 	}
+ }
++
++/*
++CS:OPS: chat input line, drawn by the client under the chat (6th line, reserved
++for it) with the HUD font. The engine publishes what is being typed in the
++con_chatline cvar ("<command>\x1f<cursor>\x1f<text>") when hud_chatinput is 1.
++*/
++static cvar_t *hud_chatinput;
++
++void SayText_InitInput( void )
++{
++	hud_chatinput = CVAR_CREATE( "hud_chatinput", "1", FCVAR_ARCHIVE );
++}
++
++void SayText_DrawInput( void )
++{
++	if( !hud_chatinput || !hud_chatinput->value )
++		return;
++
++	const char *v = gEngfuncs.pfnGetCvarString( "con_chatline" );
++	if( !v || !*v )
++		return;
++
++	char cmd[64], text[512];
++	int cursor = 0;
++	const char *s1 = strchr( v, '\x1f' );
++	if( !s1 )
++		return;
++	const char *s2 = strchr( s1 + 1, '\x1f' );
++	if( !s2 )
++		return;
++	size_t n = s1 - v;
++	if( n >= sizeof( cmd )) n = sizeof( cmd ) - 1;
++	memcpy( cmd, v, n ); cmd[n] = 0;
++	cursor = atoi( s1 + 1 );
++	strlcpy( text, s2 + 1, sizeof( text ));
++
++	int w, lh;
++	DrawUtils::ConsoleStringSize( "Ag", &w, &lh );
++	if( lh <= 0 )
++		lh = 12;
++
++	int base = ( !g_iUser1 ? ScreenHeight - 60 : ScreenHeight * 4 / 5 ) - lh * ( MAX_LINES + 1 );
++	int y = base + lh * MAX_LINES; // 6th line: right under the 5 chat lines
++
++	char label[80];
++	snprintf( label, sizeof( label ), "%s: ", !strcmp( cmd, "say_team" ) ? "Say (team)" : "Say" );
++
++	// keep the end of a long line visible (cursor normally at the end)
++	const int maxw = ScreenWidth * 6 / 10;
++	const char *shown = text;
++	int cut = 0;
++	while( *shown && DrawUtils::ConsoleStringLen( shown ) > maxw )
++	{
++		shown++;
++		cut++;
++		while(( *shown & 0xC0 ) == 0x80 ) { shown++; cut++; } // UTF-8 continuation bytes
++	}
++
++	DrawUtils::SetConsoleTextColor( 1.0f, 0.82f, 0.31f );
++	int x = DrawUtils::DrawConsoleString( LINE_START, y, label );
++	DrawUtils::SetConsoleTextColor( 1.0f, 1.0f, 1.0f );
++	int xe = DrawUtils::DrawConsoleString( x, y, shown );
++
++	// blinking cursor
++	if( (int)( gHUD.m_flTime * 2.5f ) & 1 )
++		return;
++	int cx = xe;
++	int c = cursor - cut;
++	if( c >= 0 && c < (int)strlen( shown ))
++	{
++		char pre[512];
++		strlcpy( pre, shown, sizeof( pre ));
++		pre[c] = 0;
++		cx = x + DrawUtils::ConsoleStringLen( pre );
++	}
++	DrawUtils::SetConsoleTextColor( 1.0f, 1.0f, 1.0f );
++	DrawUtils::DrawConsoleString( cx, y, "_" );
++}
 diff --git a/cl_dll/text_message.cpp b/cl_dll/text_message.cpp
 index c298877..20b882f 100644
 --- a/cl_dll/text_message.cpp

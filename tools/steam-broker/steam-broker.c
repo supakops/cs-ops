@@ -106,6 +106,15 @@ static struct
 	const char *(__cdecl *GetFriendRichPresence)( void *, uint64_t, const char * );
 	int      (__cdecl *DeleteLobbyData)( void *, uint64_t, const char * );
 	void     (__cdecl *RequestFriendRichPresence)( void *, uint64_t );
+
+	/* server browser: the Steam list of game servers (ISteamMatchmakingServers) */
+	void *servers;
+	void    *(__cdecl *RequestInternetServerList)( void *, uint32_t, void **, uint32_t, void * );
+	void    *(__cdecl *GetServerDetails)( void *, void *, int );
+	int      (__cdecl *GetServerCount)( void *, void * );
+	int      (__cdecl *IsRefreshing)( void *, void * );
+	void     (__cdecl *ReleaseRequest)( void *, void * );
+	void     (__cdecl *CancelQuery)( void *, void * );
 } steam;
 
 static uint32_t fastrand32( void )
@@ -247,6 +256,12 @@ static int SteamInit( int app_id )
 		MM_SYM( GetFriendRichPresence, "SteamAPI_ISteamFriends_GetFriendRichPresence" );
 		MM_SYM( DeleteLobbyData, "SteamAPI_ISteamMatchmaking_DeleteLobbyData" );
 		MM_SYM( RequestFriendRichPresence, "SteamAPI_ISteamFriends_RequestFriendRichPresence" );
+		steam.RequestInternetServerList = (void *)GetProcAddress( steam.dll, "SteamAPI_ISteamMatchmakingServers_RequestInternetServerList" );
+		steam.GetServerDetails = (void *)GetProcAddress( steam.dll, "SteamAPI_ISteamMatchmakingServers_GetServerDetails" );
+		steam.GetServerCount = (void *)GetProcAddress( steam.dll, "SteamAPI_ISteamMatchmakingServers_GetServerCount" );
+		steam.IsRefreshing = (void *)GetProcAddress( steam.dll, "SteamAPI_ISteamMatchmakingServers_IsRefreshing" );
+		steam.ReleaseRequest = (void *)GetProcAddress( steam.dll, "SteamAPI_ISteamMatchmakingServers_ReleaseRequest" );
+		steam.CancelQuery = (void *)GetProcAddress( steam.dll, "SteamAPI_ISteamMatchmakingServers_CancelQuery" );
 #undef MM_SYM
 	}
 
@@ -275,6 +290,8 @@ static int SteamInit( int app_id )
 		acc_t nuf = (acc_t)(void *)GetProcAddress( steam.dll, "SteamAPI_SteamNetworkingUtils_SteamAPI_v004" );
 		acc_t frf = (acc_t)(void *)GetProcAddress( steam.dll, "SteamAPI_SteamFriends_v018" );
 		acc_t msf = (acc_t)(void *)GetProcAddress( steam.dll, "SteamAPI_SteamNetworkingMessages_SteamAPI_v002" );
+		acc_t svf = (acc_t)(void *)GetProcAddress( steam.dll, "SteamAPI_SteamMatchmakingServers_v002" );
+		steam.servers = svf ? svf( ) : NULL;
 		steam.msgs = msf ? msf( ) : NULL;
 		steam.mm = mmf ? mmf( ) : NULL;
 		steam.utils = utf ? utf( ) : NULL;
@@ -2199,6 +2216,120 @@ static void Helper_Poll( session_t *s )
 	}
 }
 
+/* ----------------------------------------------------------------------- */
+/* server browser: Steam's list of game servers (same list as the Steam     */
+/* client's server browser). The UDP master gives a partial, rate-limited   */
+/* list; ISteamMatchmakingServers queries Steam's backend for any AppID.    */
+/* Lines sent to the game: "sl <ip:port>\t<ping>\t<players>\t<max>\t<bots>\t */
+/* <password>\t<map>\t<name>", then "sldone <count>".                      */
+/* ----------------------------------------------------------------------- */
+#pragma pack( push, 8 )
+typedef struct { char key[256]; char value[256]; } mmkv_t;
+typedef struct
+{
+	uint16_t connPort, queryPort;
+	uint32_t ip;
+	int ping;
+	uint8_t hadResponse, doNotRefresh;
+	char gameDir[32];
+	char map[32];
+	char description[64];
+	uint32_t appId;
+	int players, maxPlayers, bots;
+	uint8_t password, secure;
+	uint32_t lastPlayed;
+	int serverVersion;
+	char name[64];
+	char tags[128];
+	uint64_t steamId;
+} gsitem_t;
+#pragma pack( pop )
+
+typedef struct slresp_s slresp_t;
+typedef struct
+{
+	void (__cdecl *Responded)( slresp_t *self, void *req, int server );
+	void (__cdecl *Failed)( slresp_t *self, void *req, int server );
+	void (__cdecl *Complete)( slresp_t *self, void *req, int response );
+} slvtbl_t;
+struct slresp_s { const slvtbl_t *vt; };
+
+static void *sl_req;
+static int sl_count;
+static int sl_done;
+
+static void SL_Clean( char *dst, size_t size, const char *src )
+{
+	size_t n = 0;
+	for( ; *src && n + 1 < size; src++ )
+	{
+		unsigned char c = (unsigned char)*src;
+		if( c < 32 || c == '\t' || c == '\\' || c == '"' )
+			c = ' ';
+		dst[n++] = (char)c;
+	}
+	dst[n] = 0;
+}
+
+static void __cdecl SL_Responded( slresp_t *self, void *req, int server )
+{
+	(void)self;
+	gsitem_t *it = steam.GetServerDetails ? (gsitem_t *)steam.GetServerDetails( steam.servers, req, server ) : NULL;
+	if( !it )
+		return;
+	char name[64], map[32];
+	SL_Clean( name, sizeof( name ), it->name );
+	SL_Clean( map, sizeof( map ), it->map );
+	printf( "sl %u.%u.%u.%u:%u\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n",
+		( it->ip >> 24 ) & 255, ( it->ip >> 16 ) & 255, ( it->ip >> 8 ) & 255, it->ip & 255, it->connPort,
+		it->ping, it->players, it->maxPlayers, it->bots, it->password ? 1 : 0, map, name );
+	sl_count++;
+	if(( sl_count & 31 ) == 0 )
+		fflush( stdout );
+}
+
+static void __cdecl SL_Failed( slresp_t *self, void *req, int server ) { (void)self; (void)req; (void)server; }
+
+static void __cdecl SL_Complete( slresp_t *self, void *req, int response )
+{
+	(void)self; (void)req;
+	printf( "sldone %d\n", sl_count );
+	fflush( stdout );
+	Log( "server list: %d servers (response %d)", sl_count, response );
+	sl_done = 1;
+}
+
+static const slvtbl_t sl_vtbl = { SL_Responded, SL_Failed, SL_Complete };
+static slresp_t sl_resp = { &sl_vtbl };
+
+static void SL_Request( const char *gamedir )
+{
+	if( !steam.servers || !steam.RequestInternetServerList )
+	{
+		printf( "sldone -1\n" );
+		fflush( stdout );
+		Log( "server list: ISteamMatchmakingServers unavailable" );
+		return;
+	}
+	if( sl_req )
+	{
+		if( steam.CancelQuery ) steam.CancelQuery( steam.servers, sl_req );
+		if( steam.ReleaseRequest ) steam.ReleaseRequest( steam.servers, sl_req );
+		sl_req = NULL;
+	}
+	static mmkv_t filters[1];
+	static void *pfilters;
+	memset( filters, 0, sizeof( filters ));
+	strcpy( filters[0].key, "gamedir" );
+	snprintf( filters[0].value, sizeof( filters[0].value ), "%s", gamedir && *gamedir ? gamedir : "cstrike" );
+	pfilters = filters;
+	sl_count = 0;
+	sl_done = 0;
+	/* AppID 10 = Counter-Strike: the list Steam shows in its server browser */
+	sl_req = steam.RequestInternetServerList( steam.servers, 10, &pfilters, 1, &sl_resp );
+	Log( "server list: request sent (%s)", filters[0].value );
+}
+
 /* entry point of "steam-broker.exe --mm-helper" */
 static int RunMMHelper( void )
 {
@@ -2275,6 +2406,8 @@ static int RunMMHelper( void )
 				Party_Command( line );
 			else if( !strcmp( line, "presence" ))
 				;
+			else if( !strncmp( line, "slist", 5 ))
+				SL_Request( line[5] == ' ' ? line + 6 : "cstrike" );
 			else if( !strcmp( line, "hostcheck" ))
 			{
 				if( mm.state == MM_FOUND && mm.lobby )
@@ -2524,6 +2657,22 @@ static result_t HandleCommand( session_t *s, char *text )
 		char line[64];
 		snprintf( line, sizeof( line ), "serve %d", atoi( rest ));
 		Helper_Write( line );
+		return RES_CONTINUE;
+	}
+
+	if( !strcmp( text, "sb_mm_slist" ))
+	{
+		char line[96];
+		if( Helper_Start( ))
+		{
+			snprintf( line, sizeof( line ), "slist %s", rest && *rest ? rest : "cstrike" );
+			Helper_Write( line );
+		}
+		else
+		{
+			const char *msg = "sb_mm\nsldone -1";
+			SendFrame( s->sock, msg, (uint16_t)strlen( msg ));
+		}
 		return RES_CONTINUE;
 	}
 

@@ -33,7 +33,7 @@ index ec7fdeb..f1b7fd2 100644
  		if( pent->visframe != framecount )
  		{
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
-index 48a7c27..7d50343 100644
+index 48a7c27..190a804 100644
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
 @@ -55,6 +55,8 @@ static CVAR_DEFINE_AUTO( cl_nodelta, "0", 0, "disable delta-compression for serv
@@ -263,7 +263,7 @@ index 48a7c27..7d50343 100644
  		}
  
  		CL_SendGoldSrcConnectPacket( adr, challenge, NULL, 0 );
-@@ -1881,6 +2011,8 @@ static void CL_InternetServers_f( void )
+@@ -1881,10 +2011,16 @@ static void CL_InternetServers_f( void )
  
  	cls.internetservers_nat = cl_nat.value != 0.0f;
  	cls.internetservers_pending = true;
@@ -272,15 +272,51 @@ index 48a7c27..7d50343 100644
  	Q_strncpy( cls.internetservers_customfilter, Cmd_Argv( 1 ), sizeof( cls.internetservers_customfilter ));
  
  	// the key is dead extension, keep for compatibility until we use UDP based master server protocol
-@@ -2215,6 +2347,7 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg, qboolea
+ 	cls.internetservers_wait = NET_MasterQuery( 1, cls.internetservers_nat, cls.internetservers_customfilter );
++
++	// CS:OPS: the full Steam list (same as the Steam server browser), through the broker
++	if( !cls.internetservers_nat )
++		SteamBroker_RequestServerList( );
+ }
+ 
+ static void CL_QueryServer_f( void )
+@@ -1912,6 +2048,8 @@ static void CL_QueryServer_f( void )
+ 	if( !CL_StringToProtocol( Cmd_Argv( 2 ), &proto ))
+ 		return;
+ 
++	// CS:OPS: favorites / history are queried one by one: answer Steam's A2S challenge for them too
++	cls.gs_scan_time = host.realtime;
+ 	NET_QueryServerByAddress( adr, proto );
+ }
+ 
+@@ -2092,6 +2230,11 @@ static void CL_ParseStatusMessage( netadr_t from, sizebuf_t *msg )
+ 	if( maxcl > MAX_CLIENTS || numcl > MAX_CLIENTS || numcl > maxcl || i != PROTOCOL_VERSION )
+ 		return;
+ 
++	{
++		int ping = NET_QueryPingMs( from );
++		if( ping > 0 )
++			Info_SetValueForKeyf( infostring, "ping", sizeof( infostring ), "%i", ping );
++	}
+ 	UI_AddServerToList( from, infostring );
+ }
+ 
+@@ -2215,8 +2358,14 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg, qboolea
  	Info_SetValueForKey( s, "coop", "0", sizeof( s ));
  	Info_SetValueForKeyf( s, "numcl", sizeof( s ), "%i", numcl );
  	Info_SetValueForKeyf( s, "maxcl", sizeof( s ), "%i", maxcl );
 +	Info_SetValueForKeyf( s, "bots", sizeof( s ), "%i", bots ); // CS:OPS: shown apart in the server browser
  	Info_SetValueForKey( s, "gamedir", gamedir, sizeof( s ));
  	Info_SetValueForKey( s, "password", password ? "1" : "0", sizeof( s ));
++	{
++		int ping = NET_QueryPingMs( from ); // CS:OPS: real round trip of this query
++		if( ping > 0 )
++			Info_SetValueForKeyf( s, "ping", sizeof( s ), "%i", ping );
++	}
  
-@@ -2344,7 +2477,20 @@ static void CL_NetRequestChallenge( netadr_t from, sizebuf_t *msg )
+ 	// write host last so we can try to cut off too long hostnames
+ 	// TODO: value size limit for infostrings
+@@ -2344,7 +2493,21 @@ static void CL_NetRequestChallenge( netadr_t from, sizebuf_t *msg )
  
  		nr->challenge = challenge;
  		CL_NetRequestSend( nr );
@@ -298,11 +334,12 @@ index 48a7c27..7d50343 100644
 +		MSG_Init( &req, "InfoChallenge", buf, sizeof( buf ));
 +		MSG_WriteString( &req, A2S_GOLDSRC_INFO );
 +		MSG_WriteLong( &req, challenge );
++		NET_QueryTouch( from ); // CS:OPS: time the second leg only
 +		Netchan_OutOfBand( NS_CLIENT, from, MSG_GetNumBytesWritten( &req ), MSG_GetData( &req ));
  	}
  }
  
-@@ -2822,6 +2968,9 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
+@@ -2822,6 +2985,9 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
  		}
  	}
  
@@ -312,7 +349,7 @@ index 48a7c27..7d50343 100644
  	// serverlist got from masterserver
  	while( MSG_GetNumBitsLeft( msg ) > 8 )
  	{
-@@ -2844,12 +2993,25 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
+@@ -2844,12 +3010,25 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
  
  		// list is ends here
  		if( !servadr.port )
@@ -338,7 +375,7 @@ index 48a7c27..7d50343 100644
  	CL_NotifyServerListResponse();
  }
  
-@@ -3142,6 +3304,7 @@ static void CL_ReadPackets( void )
+@@ -3142,6 +3321,7 @@ static void CL_ReadPackets( void )
  		if( host.realtime - cls.netchan.last_received > cl_timeout.value )
  		{
  			Con_Printf( "\nServer connection timed out.\n" );
@@ -346,7 +383,7 @@ index 48a7c27..7d50343 100644
  			CL_Disconnect();
  			return;
  		}
-@@ -3738,11 +3901,14 @@ static void CL_InitLocal( void )
+@@ -3738,11 +3918,14 @@ static void CL_InitLocal( void )
  	Cvar_RegisterVariable( &cl_smoothtime );
  	Cvar_RegisterVariable( &cl_cmdbackup );
  	Cvar_RegisterVariable( &cl_cmdrate );
@@ -362,7 +399,7 @@ index 48a7c27..7d50343 100644
  	Cvar_RegisterVariable( &cl_clockreset );
  	Cvar_RegisterVariable( &cl_fixtimerate );
 diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
-index 51b5def..2756ed4 100644
+index 51b5def..e7752c3 100644
 --- a/engine/client/cl_steam.c
 +++ b/engine/client/cl_steam.c
 @@ -14,6 +14,7 @@ GNU General Public License for more details.
@@ -399,7 +436,7 @@ index 51b5def..2756ed4 100644
  static CVAR_DEFINE_AUTO( cl_steam_broker_addr, "127.0.0.1:27420", FCVAR_PRIVILEGED|FCVAR_ARCHIVE, "address of steam broker instance" );
  
  typedef enum
-@@ -210,6 +230,149 @@ static qboolean SteamBroker_SendFrame( const char *payload, size_t payload_size
+@@ -210,6 +230,209 @@ static qboolean SteamBroker_SendFrame( const char *payload, size_t payload_size
  	return true;
  }
  
@@ -424,8 +461,68 @@ index 51b5def..2756ed4 100644
 +		SteamBroker_SendFrame( text, Q_strlen( text ));
 +}
 +
++/*
++CS:OPS: server browser. The broker asks Steam for its list of CS 1.6 servers
++(ISteamMatchmakingServers, the list of the Steam client's browser); each server
++comes back as "sl <ip:port>\t<ping>\t<players>\t<max>\t<bots>\t<password>\t<map>\t<name>".
++*/
++void SteamBroker_RequestServerList( void )
++{
++	char buf[64];
++	if( broker.state != SBRK_STATE_CONNECTED )
++		return;
++	int len = Q_snprintf( buf, sizeof( buf ), "sb_mm_slist %s", GI->gamefolder );
++	SteamBroker_SendFrame( buf, len );
++}
++
++static void SteamBroker_ServerListLine( const char *line )
++{
++	char fields[8][96];
++	int n = 0;
++	const char *p = line;
++
++	memset( fields, 0, sizeof( fields ));
++	while( n < 8 )
++	{
++		const char *e = Q_strchr( p, '\t' );
++		size_t len = e ? (size_t)( e - p ) : Q_strlen( p );
++		if( len >= sizeof( fields[0] ))
++			len = sizeof( fields[0] ) - 1;
++		memcpy( fields[n], p, len );
++		fields[n][len] = 0;
++		n++;
++		if( !e )
++			break;
++		p = e + 1;
++	}
++	if( n < 8 )
++		return;
++
++	netadr_t adr;
++	if( !NET_StringToAdr( fields[0], &adr ))
++		return;
++
++	// CS:OPS: the Steam list only gives addresses we trust; its ping value is not usable,
++	// so query each server like the master list does and time the answer ourselves
++	cls.gs_scan_time = host.realtime;
++	NET_Config( true, false );
++	NET_QueryServerByAddress( adr, PROTO_GOLDSRC );
++}
++
 +static void SteamBroker_MatchmakingStatus( const char *line )
 +{
++	// CS:OPS: server browser lines
++	if( !Q_strncmp( line, "sl ", 3 ))
++	{
++		SteamBroker_ServerListLine( line + 3 );
++		return;
++	}
++	if( !Q_strncmp( line, "sldone", 6 ))
++	{
++		Con_Reportf( "Server list: %s servers from Steam\n", line[6] ? line + 7 : "?" );
++		return;
++	}
++
 +	const qboolean was_confirm = !Q_strncmp( mm_status.string, "confirm ", 8 );
 +
 +	// party lines (helper running in the background, not a search state)
@@ -549,7 +646,7 @@ index 51b5def..2756ed4 100644
  static qboolean SteamBroker_ProcessFrame( void )
  {
  	if( broker.rx_buffer_pos < SBRK_FRAME_HEADER_SIZE + SBRK_FRAME_LENGTH_SIZE )
-@@ -236,6 +399,21 @@ static qboolean SteamBroker_ProcessFrame( void )
+@@ -236,6 +459,21 @@ static qboolean SteamBroker_ProcessFrame( void )
  	if( MSG_GetNumBytesLeft( &sb ) < payload_size )
  		return false; // need more data
  
@@ -571,7 +668,7 @@ index 51b5def..2756ed4 100644
  	char response_header[SBRK_RESPONSE_HEADER_SIZE];
  	if( MSG_ReadBytes( &sb, response_header, sizeof( response_header ), SBRK_RESPONSE_HEADER_SIZE ))
  	{
-@@ -331,6 +509,16 @@ static void SteamBroker_HandleDataRx( void )
+@@ -331,6 +569,16 @@ static void SteamBroker_HandleDataRx( void )
  	{
  		Con_Printf( S_NOTE "%s: connection closed by broker\n", __func__ );
  		SteamBroker_Disconnect( );
@@ -588,7 +685,7 @@ index 51b5def..2756ed4 100644
  		return;
  	}
  
-@@ -501,6 +689,92 @@ void SteamBroker_Frame( void )
+@@ -501,6 +749,92 @@ void SteamBroker_Frame( void )
  	if( Q_stricmp( cl_ticket_generator.string, "steam" ) != 0 )
  		return;
  
@@ -681,7 +778,7 @@ index 51b5def..2756ed4 100644
  	// update state machine
  	switch( broker.state )
  	{
-@@ -519,8 +793,151 @@ void SteamBroker_Frame( void )
+@@ -519,8 +853,151 @@ void SteamBroker_Frame( void )
  	}
  }
  
@@ -834,7 +931,7 @@ index 51b5def..2756ed4 100644
  	broker.socket = INVALID_SOCKET;
  	broker.rx_buffer_pos = 0;
 diff --git a/engine/client/client.h b/engine/client/client.h
-index ecb69a1..46381fa 100644
+index ecb69a1..3e55e1f 100644
 --- a/engine/client/client.h
 +++ b/engine/client/client.h
 @@ -278,6 +278,17 @@ typedef struct
@@ -872,16 +969,17 @@ index ecb69a1..46381fa 100644
  extern convar_t	cl_nosmooth;
  extern convar_t	cl_smoothtime;
  extern convar_t	cl_crosshair;
-@@ -1225,6 +1239,7 @@ void CL_GetSecuredClientAPI( CL_EXPORT_FUNCS F );
+@@ -1225,6 +1239,8 @@ void CL_GetSecuredClientAPI( CL_EXPORT_FUNCS F );
  void SteamBroker_Init( void );
  void SteamBroker_Shutdown( void );
  void SteamBroker_Frame( void );
 +void SteamBroker_NoteServerDrop( void ); // cstest
++void SteamBroker_RequestServerList( void ); // CS:OPS: Steam server list for the browser
  qboolean SteamBroker_InitiateGameConnection( netadr_t serveradr, int challenge );
  void SteamBroker_TerminateGameConnection( void );
  
 diff --git a/engine/client/console.c b/engine/client/console.c
-index c7b35c5..993e46d 100644
+index c7b35c5..217b2eb 100644
 --- a/engine/client/console.c
 +++ b/engine/client/console.c
 @@ -2195,6 +2195,10 @@ void Con_DrawDebug( void )
@@ -905,7 +1003,33 @@ index c7b35c5..993e46d 100644
  	{
  		for( int i = Q_max( 0, CON_LINES_COUNT - con.num_times ); i < CON_LINES_COUNT; i++ )
  		{
-@@ -2500,6 +2505,10 @@ void Con_DrawVersion( void )
+@@ -2232,7 +2237,24 @@ static void Con_DrawNotify( void )
+ 		}
+ 	}
+ 
+-	if( cls.key_dest == key_message )
++	// CS:OPS: the client can draw the chat input line itself (hud_chatinput 1), under
++	// the chat and with the HUD font: the line is published in con_chatline as
++	// "<command>\x1f<cursor>\x1f<text>" (empty when not typing)
++	{
++		static char last[MAX_SYSPATH * 2];
++		char cur[MAX_SYSPATH * 2] = "";
++		const qboolean byClient = Cvar_VariableValue( "hud_chatinput" ) != 0.0f;
++
++		if( cls.key_dest == key_message && byClient )
++			Q_snprintf( cur, sizeof( cur ), "%s\x1f%i\x1f%s", con.chat_cmd, con.chat.cursor, con.chat.buffer );
++		if( Q_strcmp( cur, last ))
++		{
++			Q_strncpy( last, cur, sizeof( last ));
++			Cvar_FullSet( "con_chatline", cur, FCVAR_READ_ONLY );
++		}
++	}
++
++	if( cls.key_dest == key_message && Cvar_VariableValue( "hud_chatinput" ) == 0.0f )
+ 	{
+ 		string	buf;
+ 		int	len;
+@@ -2500,6 +2522,10 @@ void Con_DrawVersion( void )
  	if( !scr_drawversion.value )
  		return;
  
@@ -1148,7 +1272,7 @@ index d640a99..142b82d 100644
  	if( a )
  	{
 diff --git a/engine/common/common.h b/engine/common/common.h
-index 965ccc3..6798eee 100644
+index 965ccc3..25fb4b1 100644
 --- a/engine/common/common.h
 +++ b/engine/common/common.h
 @@ -323,6 +323,7 @@ typedef struct host_parm_s
@@ -1170,14 +1294,17 @@ index 965ccc3..6798eee 100644
  
  /*
  ==============================================================
-@@ -916,6 +921,7 @@ void NET_MasterClear( void );
+@@ -916,7 +921,10 @@ void NET_MasterClear( void );
  void NET_MasterShutdown( void );
  qboolean NET_GetMaster( netadr_t from, uint *challenge, double *last_heartbeat );
  qboolean NET_MasterQuery( uint32_t key, qboolean net, const char *filter );
 +void NET_MasterQueryGoldSrcPage( netadr_t master, netadr_t seed, const char *filter );
  void NET_QueryServerByAddress( netadr_t adr, connprotocol_t proto );
++void NET_QueryTouch( netadr_t adr );
++int NET_QueryPingMs( netadr_t adr );
  
  //
+ // munge.c
 diff --git a/engine/common/host.c b/engine/common/host.c
 index dc333c1..9b348ca 100644
 --- a/engine/common/host.c
@@ -1273,10 +1400,88 @@ index dc333c1..9b348ca 100644
  	Cvar_RegisterVariable( &fps_override );
  	Cvar_RegisterVariable( &host_framerate );
 diff --git a/engine/common/masterlist.c b/engine/common/masterlist.c
-index a95b573..f2b72c9 100644
+index a95b573..4df0869 100644
 --- a/engine/common/masterlist.c
 +++ b/engine/common/masterlist.c
-@@ -344,6 +344,29 @@ qboolean NET_MasterQuery( uint32_t key, qboolean nat, const char *filter )
+@@ -217,8 +217,77 @@ NET_QueryServerByAddress
+ 
+ ========================
+ */
++// CS:OPS: remember when each server was queried, so the browser shows a real round trip
++#define QUERY_SLOTS 8192
++static struct { uint32_t key; double time; int ms; } query_times[QUERY_SLOTS];
++
++static uint32_t NET_QueryKey( netadr_t adr )
++{
++	uint32_t k;
++	memcpy( &k, adr.ip, sizeof( k ));
++	k ^= (uint32_t)adr.port * 2654435761u;
++	return k ? k : 1;
++}
++
++static int NET_QuerySlot( uint32_t key, qboolean create )
++{
++	uint32_t i = key & ( QUERY_SLOTS - 1 );
++	for( int n = 0; n < 16; n++, i = ( i + 1 ) & ( QUERY_SLOTS - 1 ))
++	{
++		if( query_times[i].key == key )
++			return i;
++		if( !query_times[i].key )
++			return create ? (int)i : -1;
++	}
++	return create ? (int)( key & ( QUERY_SLOTS - 1 )) : -1;
++}
++
++// returns false when a query to this server is still waiting for its answer
++static qboolean NET_QueryTouchEx( netadr_t adr, qboolean force )
++{
++	uint32_t key = NET_QueryKey( adr );
++	int i = NET_QuerySlot( key, true );
++	double now = Platform_DoubleTime( );
++
++	if( !force && query_times[i].key == key && !query_times[i].ms && now - query_times[i].time < 3.0 )
++		return false;
++
++	query_times[i].key = key;
++	query_times[i].time = now;
++	query_times[i].ms = 0;
++	return true;
++}
++
++void NET_QueryTouch( netadr_t adr )
++{
++	NET_QueryTouchEx( adr, true );
++}
++
++int NET_QueryPingMs( netadr_t adr )
++{
++	int i = NET_QuerySlot( NET_QueryKey( adr ), false );
++
++	if( i < 0 )
++		return -1;
++
++	// servers often answer twice: the later copy keeps the first measure
++	if( query_times[i].ms )
++		return query_times[i].ms;
++
++	int ms = (int)(( Platform_DoubleTime( ) - query_times[i].time ) * 1000.0 + 0.5 );
++	if( ms > 10000 )
++		return -1;
++	query_times[i].ms = ms < 1 ? 1 : ms;
++	return query_times[i].ms;
++}
++
+ void NET_QueryServerByAddress( netadr_t adr, connprotocol_t proto )
+ {
++	// a query to this server is already in flight (master list and Steam list overlap):
++	// a second one would make the answers' timing meaningless
++	if( !NET_QueryTouchEx( adr, false ))
++		return;
++
+ 	if( proto == PROTO_GOLDSRC )
+ 		Netchan_OutOfBand( NS_CLIENT, adr, sizeof( A2S_GOLDSRC_INFO ), (const byte *)A2S_GOLDSRC_INFO ); // includes null terminator
+ 	else
+@@ -344,6 +413,29 @@ qboolean NET_MasterQuery( uint32_t key, qboolean nat, const char *filter )
  	return wait;
  }
  
@@ -1306,7 +1511,7 @@ index a95b573..f2b72c9 100644
  /*
  ========================
  NET_MasterHeartbeat
-@@ -770,6 +793,12 @@ void NET_InitMasters( void )
+@@ -770,6 +862,12 @@ void NET_InitMasters( void )
  	// NOTE: do not use fwgs.github.io for GitHub pages
  	// because org-wide URL is xash.su (for legacy reasons)
  	NET_AddMasterStatic( "http://xash.su/server-list" );
