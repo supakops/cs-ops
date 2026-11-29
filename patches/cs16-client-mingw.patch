@@ -828,7 +828,7 @@ index f088a47..1ce8f1b 100644
  	SPR_Set( m_sprite.spr, r, g, b );
  	SPR_DrawAdditive( 0, x, y, &m_sprite.rect );
 diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
-index 598f8ea..897a2cb 100644
+index 598f8ea..7856483 100644
 --- a/cl_dll/hud/scoreboard.cpp
 +++ b/cl_dll/hud/scoreboard.cpp
 @@ -39,6 +39,19 @@ int g_iUser2;
@@ -851,7 +851,24 @@ index 598f8ea..897a2cb 100644
  
  // X positions
  
-@@ -206,8 +219,9 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
+@@ -165,6 +178,8 @@ int CHudScoreboard :: VidInit( void )
+ 	return 1;
+ }
+ 
++int g_iTeamScoreT = -1, g_iTeamScoreCT = -1; // CS:OPS: round scores per side (TeamScore)
++
+ void CHudScoreboard :: InitHUDData( void )
+ {
+ 	memset( g_PlayerExtraInfo, 0, sizeof g_PlayerExtraInfo );
+@@ -173,6 +188,7 @@ void CHudScoreboard :: InitHUDData( void )
+ 	m_iPlayerNum = 0;
+ 	m_iNumTeams = 0;
+ 	memset( g_TeamInfo, 0, sizeof g_TeamInfo );
++	g_iTeamScoreT = g_iTeamScoreCT = -1; // new server / map: wait for its TeamScore
+ 
+ 	for ( int i = 1; i <= MAX_PLAYERS; i++ )
+ 	{
+@@ -206,8 +222,9 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
  	return false;
  }
  
@@ -863,7 +880,7 @@ index 598f8ea..897a2cb 100644
  
  int CHudScoreboard :: Draw( float flTime )
  {
-@@ -246,22 +260,9 @@ int CHudScoreboard :: Draw( float flTime )
+@@ -246,22 +263,9 @@ int CHudScoreboard :: Draw( float flTime )
  	return DrawScoreboard(flTime);
  }
  
@@ -888,7 +905,7 @@ index 598f8ea..897a2cb 100644
  	g_Columns[COL_PING] = Column( xend - 15, Localize( "#PlayerPing" ) );
  	g_Columns[COL_PING].end = min( g_Columns[COL_PING].end, g_Columns[COL_PING].start - DrawUtils::HudStringLen( "9999" ) );
  
-@@ -278,10 +279,64 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
+@@ -278,10 +282,64 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
  	g_Columns[COL_HP].end = min( g_Columns[COL_HP].end, g_Columns[COL_HP].start - DrawUtils::HudStringLen( "999999" ) );
  
  	g_Columns[COL_ATTRIB] = Column( g_Columns[COL_HP].end - 10 );
@@ -954,7 +971,7 @@ index 598f8ea..897a2cb 100644
  
  	// print the heading line
  
-@@ -544,11 +599,11 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
+@@ -544,11 +602,11 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
  				// draw bomb( if player have the bomb )
  				if( g_PlayerExtraInfo[best_player].dead )
  					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEAD" ), r, g, b );
@@ -968,7 +985,40 @@ index 598f8ea..897a2cb 100644
  					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEFUSE_KIT" ),  r, g, b );
  			}
  		}
-@@ -823,3 +878,335 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
+@@ -750,24 +808,25 @@ int CHudScoreboard :: MsgFunc_TeamScore( const char *pszName, int iSize, void *p
+ {
+ 	BufferReader reader( pszName, pbuf, iSize );
+ 	char *TeamName = reader.ReadString();
++	const int score = reader.ReadShort();
+ 	int i;
+ 
+-	// find the team matching the name
+-	for ( i = 0; i < m_iNumTeams; i++ )
++	// CS:OPS: round scores per side, independent of the scoreboard team list (ranked)
++	if( !stricmp( TeamName, "TERRORIST" )) g_iTeamScoreT = score;
++	else if( !stricmp( TeamName, "CT" )) g_iTeamScoreCT = score;
++
++	// find the team matching the name (the team list starts at 1)
++	for ( i = 1; i <= m_iNumTeams; i++ )
+ 	{
+ 		if ( !stricmp( TeamName, g_TeamInfo[i].name ) )
+ 			break;
+ 	}
+ 	if ( i > m_iNumTeams )
+-	{
+-		reader.Flush();
+ 		return 1;
+-	}
+ 
+ 	// use this new score data instead of combined player scores
+ 	g_TeamInfo[i].scores_overriden = TRUE;
+-	g_TeamInfo[i].frags = reader.ReadShort();
+-	// g_TeamInfo[i].deaths = reader.ReadShort();
++	g_TeamInfo[i].frags = score;
+ 
+ 	return 1;
+ }
+@@ -823,3 +882,335 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
  {
  	m_bForceDraw = m_bShowscoresHeld = false; // and disable it
  }
@@ -1770,7 +1820,7 @@ index 0000000..429a480
 +	}
 +}
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..99b50d1 100644
+index 9901bba..16ced7f 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
 @@ -17,6 +17,7 @@
@@ -1781,7 +1831,7 @@ index 9901bba..99b50d1 100644
  #include "cl_util.h"
  #include "triangleapi.h"
  
-@@ -24,6 +25,40 @@
+@@ -24,6 +25,36 @@
  
  #include "draw_util.h"
  
@@ -1796,12 +1846,8 @@ index 9901bba..99b50d1 100644
 +		return;
 +	next = flTime + 1.0f;
 +
-+	int t = -1, ct = -1;
-+	for( int i = 0; i <= MAX_TEAMS; i++ )
-+	{
-+		if( !stricmp( g_TeamInfo[i].name, "TERRORIST" )) t = g_TeamInfo[i].frags;
-+		else if( !stricmp( g_TeamInfo[i].name, "CT" )) ct = g_TeamInfo[i].frags;
-+	}
++	extern int g_iTeamScoreT, g_iTeamScoreCT; // hud/scoreboard.cpp
++	const int t = g_iTeamScoreT, ct = g_iTeamScoreCT;
 +	char buf[64] = "";
 +	if( t >= 0 && ct >= 0 )
 +	{
@@ -1822,7 +1868,7 @@ index 9901bba..99b50d1 100644
  #define MAX_LOGO_FRAMES 56
  
  int grgLogoFrame[MAX_LOGO_FRAMES] = 
-@@ -88,6 +123,9 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -88,6 +119,9 @@ int CHud :: Redraw( float flTime, int intermission )
  	m_flTimeDelta = (double)m_flTime - m_fOldTime;
  	static int m_flShotTime = 0;
  
@@ -1832,7 +1878,7 @@ index 9901bba..99b50d1 100644
  	// Clock was reset, reset delta
  	if ( m_flTimeDelta < 0 )
  		m_flTimeDelta = 0;
-@@ -100,6 +138,8 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -100,6 +134,8 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	m_iIntermission = intermission;
  
@@ -1841,7 +1887,7 @@ index 9901bba..99b50d1 100644
  	UpdateDefaultHUDColor();
  
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
-@@ -122,6 +162,12 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -122,6 +158,12 @@ int CHud :: Redraw( float flTime, int intermission )
  		m_Scoreboard.Draw( flTime );
  	}
  
@@ -1854,7 +1900,7 @@ index 9901bba..99b50d1 100644
  	// are we in demo mode? do we need to draw the logo in the top corner?
  	if (m_iLogo)
  	{
-@@ -166,6 +212,12 @@ void CHud::UpdateDefaultHUDColor()
+@@ -166,6 +208,12 @@ void CHud::UpdateDefaultHUDColor()
  {
  	int r, g, b;
  
@@ -1867,7 +1913,7 @@ index 9901bba..99b50d1 100644
  	if (sscanf(m_pCvarColor->string, "%d %d %d", &r, &g, &b) == 3) {
  		r = max(r, 0);
  		g = max(g, 0);
-@@ -175,8 +227,40 @@ void CHud::UpdateDefaultHUDColor()
+@@ -175,8 +223,40 @@ void CHud::UpdateDefaultHUDColor()
  		g = min(g, 255);
  		b = min(b, 255);
  
@@ -2242,10 +2288,10 @@ index 0000000..ab65bcd
 +}
 diff --git a/cl_dll/ranked.cpp b/cl_dll/ranked.cpp
 new file mode 100644
-index 0000000..fc1afbf
+index 0000000..91c43a3
 --- /dev/null
 +++ b/cl_dll/ranked.cpp
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,376 @@
 +/*
 +ranked.cpp - cstest: records the result of ranked (matchmaking) matches
 +
@@ -2296,6 +2342,7 @@ index 0000000..fc1afbf
 +void RankedStats_Frame( void );
 +void RankedStats_Leave( void );
 +void RankedStats_Save( long long when );
++int RankedStats_StartSide( void );
 +
 +static void Ranked_Path( char *out, size_t size, const char *file )
 +{
@@ -2443,18 +2490,15 @@ index 0000000..fc1afbf
 +	if( myteam != 1 && myteam != 2 )
 +		return false; // spectator / not in a team yet
 +
-+	int myscore = 0, enemyscore = 0;
-+	for( int i = 0; i <= MAX_TEAMS; i++ )
-+	{
-+		if( !g_TeamInfo[i].name[0] )
-+			continue;
-+		const bool t = !stricmp( g_TeamInfo[i].name, "TERRORIST" );
-+		const bool ct = !stricmp( g_TeamInfo[i].name, "CT" );
-+		if(( t && myteam == 1 ) || ( ct && myteam == 2 ))
-+			myscore = g_TeamInfo[i].frags;
-+		else if( t || ct )
-+			enemyscore = g_TeamInfo[i].frags;
-+	}
++	// round scores per side (the host keeps the score of each group of players on its current side)
++	extern int g_iTeamScoreT, g_iTeamScoreCT; // hud/scoreboard.cpp
++	const int t = g_iTeamScoreT > 0 ? g_iTeamScoreT : 0, ct = g_iTeamScoreCT > 0 ? g_iTeamScoreCT : 0;
++	const int myscore = myteam == 1 ? t : ct;
++	const int enemyscore = myteam == 1 ? ct : t;
++
++	// side at the start of the match (the teams switch at half-time)
++	const int start = RankedStats_StartSide();
++	const int side = start == 1 || start == 2 ? start : myteam;
 +
 +	char result = forced_result;
 +	if( !result )
@@ -2476,7 +2520,7 @@ index 0000000..fc1afbf
 +
 +	s_lastWhen = (long long)time( NULL );
 +	Ranked_Sign( out, size, s_lastWhen, map[0] ? map : "unknown", result, myscore, enemyscore,
-+		g_PlayerExtraInfo[local].frags, g_PlayerExtraInfo[local].deaths, myteam == 1 ? "T" : "CT", before, after );
++		g_PlayerExtraInfo[local].frags, g_PlayerExtraInfo[local].deaths, side == 1 ? "T" : "CT", before, after );
 +	return true;
 +}
 +
@@ -2770,10 +2814,10 @@ index 0000000..a2b57d1
 +#endif // RANKED_SIG_H
 diff --git a/cl_dll/ranked_stats.cpp b/cl_dll/ranked_stats.cpp
 new file mode 100644
-index 0000000..bbbd694
+index 0000000..44ccb35
 --- /dev/null
 +++ b/cl_dll/ranked_stats.cpp
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,193 @@
 +/*
 +ranked_stats.cpp - CS:OPS: match stats of ranked matches
 +
@@ -2804,7 +2848,8 @@ index 0000000..bbbd694
 +static int s_roundKills[MAX_PLAYERS + 1];
 +static int s_roundDmg[MAX_PLAYERS + 1];
 +static int s_rounds, s_dmg, s_kills, s_hs, s_multi[6], s_mvp;
-+static int s_lastT = -1, s_lastCT = -1;
++static int s_lastMy = -1, s_lastEn = -1; // scores of my team / the enemy (the sides switch at half-time)
++static int s_startSide;
 +
 +static int RS_Local( void )
 +{
@@ -2832,14 +2877,12 @@ index 0000000..bbbd694
 +	memset( s_multi, 0, sizeof( s_multi ));
 +}
 +
++extern int g_iTeamScoreT, g_iTeamScoreCT; // hud/scoreboard.cpp
++
 +static void RS_Scores( int *t, int *ct )
 +{
-+	*t = *ct = -1;
-+	for( int i = 0; i <= MAX_TEAMS; i++ )
-+	{
-+		if( !stricmp( g_TeamInfo[i].name, "TERRORIST" )) *t = g_TeamInfo[i].frags;
-+		else if( !stricmp( g_TeamInfo[i].name, "CT" )) *ct = g_TeamInfo[i].frags;
-+	}
++	*t = g_iTeamScoreT;
++	*ct = g_iTeamScoreCT;
 +}
 +
 +// "mm_dmg <attacker> <victim> <amount>" sent by the host
@@ -2906,24 +2949,35 @@ index 0000000..bbbd694
 +{
 +	int t, ct;
 +	RS_Scores( &t, &ct );
-+	if( t < 0 || ct < 0 )
++	const int me = RS_Local( );
++	const int side = me > 0 ? g_PlayerExtraInfo[me].teamnumber : 0;
++	if( t < 0 || ct < 0 || ( side != 1 && side != 2 ))
 +		return;
-+	if( s_lastT < 0 || t + ct < s_lastT + s_lastCT )
++	// the host keeps the score of each group of players: it follows them when they switch sides
++	const int my = side == 1 ? t : ct, en = side == 1 ? ct : t;
++	if( s_lastMy < 0 || my + en < s_lastMy + s_lastEn )
 +	{
 +		// first look at the scores, or the scores were reset (end of the warmup): the match starts
 +		RS_ResetMatch();
++		s_startSide = side;
 +	}
-+	else if( t > s_lastT )
-+		RS_EndRound( 1 );
-+	else if( ct > s_lastCT )
-+		RS_EndRound( 2 );
-+	s_lastT = t;
-+	s_lastCT = ct;
++	else if( my > s_lastMy )
++		RS_EndRound( side );
++	else if( en > s_lastEn )
++		RS_EndRound( 3 - side );
++	s_lastMy = my;
++	s_lastEn = en;
 +}
 +
 +void RankedStats_Leave( void )
 +{
-+	s_lastT = s_lastCT = -1;
++	s_lastMy = s_lastEn = -1;
++}
++
++// side (1 = T, 2 = CT) of the local player at the start of the match, 0 = unknown
++int RankedStats_StartSide( void )
++{
++	return s_startSide;
 +}
 +
 +// the match was recorded at unix time "when": keep its stats
