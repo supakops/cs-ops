@@ -596,6 +596,7 @@ static struct
 	int follow;              /* party member: follows the leader's search */
 	char followed[32];       /* match lobby we already followed (no re-follow after the match) */
 	int hostcheck;           /* lost the server: is it the host's fault? */
+	int final_sent;          /* CS:OPS: final score of the match relayed to the game */
 	DWORD hostcheck_at;
 	DWORD last_rep;
 } mm;
@@ -656,7 +657,7 @@ static void MM_Leave( void )
 	Relay_Stop( );
 	mm.seen_confirm[0] = mm.owner_confirm[0] = 0;
 	mm.accepted = 0;
-	mm.rejoin = mm.hostcheck = mm.follow = 0;
+	mm.rejoin = mm.hostcheck = mm.follow = mm.final_sent = 0;
 	if( mm.lobby && steam.mm )
 	{
 		Log( "mm: leaving lobby %llu", (unsigned long long)mm.lobby );
@@ -1044,6 +1045,21 @@ static void MM_Frame( session_t *s )
 			return;
 		}
 	}
+	/* CS:OPS: the host publishes the final score of the match in its lobby member
+	   data ("final <group that started T> <group that started CT>"). A player who
+	   left the match (reconnection window) gets his real result from it. */
+	if( mm.state == MM_FOUND && mm.lobby && mm.host && !mm.final_sent && is_mm_helper )
+	{
+		const char *f = steam.GetLobbyMemberData( steam.mm, mm.lobby, mm.host, "final" );
+		int a, b;
+		if( f && sscanf( f, "%d %d", &a, &b ) == 2 )
+		{
+			mm.final_sent = 1;
+			mm.last_line[0] = 0;
+			MM_Send( s, "final %d %d", a, b );
+		}
+	}
+
 	if( mm.state == MM_IDLE || mm.state == MM_FOUND )
 		return;
 
@@ -2445,6 +2461,15 @@ static int RunMMHelper( void )
 					Log( "mm: reconnecting to host %llu", host );
 				}
 			}
+			else if( !strncmp( line, "final ", 6 ))
+			{
+				/* host: publish the final score for the players who left (see MM_Frame) */
+				if( mm.lobby && steam.SetLobbyMemberData )
+				{
+					steam.SetLobbyMemberData( steam.mm, mm.lobby, "final", line + 6 );
+					Log( "mm: final score published: %s", line + 6 );
+				}
+			}
 			else if( !strcmp( line, "quit" ))
 				goto done;
 		}
@@ -2621,6 +2646,18 @@ static result_t HandleCommand( session_t *s, char *text )
 				snprintf( msg, sizeof( msg ), "sb_mm\nerror the match can't be joined anymore" );
 				SendFrame( s->sock, msg, (uint16_t)strlen( msg ));
 			}
+		}
+		return RES_CONTINUE;
+	}
+
+	if( !strcmp( text, "sb_mm_final" ))
+	{
+		char line[64];
+		int a = 0, b = 0;
+		if( sscanf( rest, "%d %d", &a, &b ) == 2 && helper.proc )
+		{
+			snprintf( line, sizeof( line ), "final %d %d", a, b );
+			Helper_Write( line );
 		}
 		return RES_CONTINUE;
 	}

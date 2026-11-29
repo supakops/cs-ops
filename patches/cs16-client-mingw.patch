@@ -2288,10 +2288,10 @@ index 0000000..ab65bcd
 +}
 diff --git a/cl_dll/ranked.cpp b/cl_dll/ranked.cpp
 new file mode 100644
-index 0000000..c1ca1bc
+index 0000000..ddd0100
 --- /dev/null
 +++ b/cl_dll/ranked.cpp
-@@ -0,0 +1,391 @@
+@@ -0,0 +1,457 @@
 +/*
 +ranked.cpp - cstest: records the result of ranked (matchmaking) matches
 +
@@ -2343,6 +2343,7 @@ index 0000000..c1ca1bc
 +void RankedStats_Leave( void );
 +void RankedStats_Save( long long when );
 +int RankedStats_StartSide( void );
++void RankedStats_SideHint( int side );
 +
 +static void Ranked_Path( char *out, size_t size, const char *file )
 +{
@@ -2606,8 +2607,49 @@ index 0000000..c1ca1bc
 +	gEngfuncs.Con_Printf( "Ranked match cancelled (host left): %s\n", record );
 +}
 +
++// "ranked_final <group that started T> <group that started CT>": the match this
++// player left (reconnection window) is over: his real result, without abandon
++// penalty, from the final score published by the host (through the broker)
++static void Ranked_Final_f( void )
++{
++	char path[256], line[512], record[512];
++	if( gEngfuncs.Cmd_Argc() < 3 || gEngfuncs.pfnGetCvarFloat( "mm_inmatch" ))
++		return;
++	const int g0 = atoi( gEngfuncs.Cmd_Argv( 1 )), g1 = atoi( gEngfuncs.Cmd_Argv( 2 ));
++
++	Ranked_Load( NULL, 0 );
++	Ranked_Path( path, sizeof( path ), "current.txt" );
++	FILE *f = fopen( path, "r" );
++	if( !f )
++		return; // nothing pending (already recorded)
++	line[0] = 0;
++	if( !fgets( line, sizeof( line ), f ))
++		line[0] = 0;
++	fclose( f );
++	line[strcspn( line, "\r\n" )] = 0;
++
++	int seq, myscore, enemyscore, kills = 0, deaths = 0, before, after;
++	long long t;
++	char map[64] = "unknown", side[8] = "T", res;
++	if( !rsig_check( line ) || sscanf( line, "v2|%d|%lld|%63[^|]|%c|%d|%d|%d|%d|%7[^|]|%d|%d|", &seq, &t, map, &res,
++		&myscore, &enemyscore, &kills, &deaths, side, &before, &after ) != 11 )
++		return; // edited snapshot: the abandon decided by the broker stands
++
++	// the snapshot's side is the side the player started on (his group)
++	myscore = !strcmp( side, "T" ) ? g0 : g1;
++	enemyscore = !strcmp( side, "T" ) ? g1 : g0;
++	const char result = myscore > enemyscore ? 'W' : ( myscore < enemyscore ? 'L' : 'D' );
++
++	remove( path );
++	Ranked_Sign( record, sizeof( record ), (long long)time( NULL ), map, result, myscore, enemyscore, kills, deaths, side,
++		s_elo, s_elo + Ranked_Delta( result, myscore, enemyscore ));
++	Ranked_AppendHistory( record );
++	gEngfuncs.Con_Printf( "Ranked match recorded (left before the end): %s\n", record );
++}
++
 +// "mm_matchend <T score> <CT score>": sent by the host when the match is over (final scores)
 +static bool s_endRequested;
++static bool s_sideChecked; // start side of a match left before checked
 +static void Ranked_MatchEnd_f( void )
 +{
 +	if( !gEngfuncs.pfnGetCvarFloat( "mm_inmatch" ) || gEngfuncs.Cmd_Argc() < 3 )
@@ -2621,6 +2663,7 @@ index 0000000..c1ca1bc
 +void Ranked_RegisterCommands( void )
 +{
 +	gEngfuncs.pfnAddCommand( "mm_matchend", Ranked_MatchEnd_f );
++	gEngfuncs.pfnAddCommand( "ranked_final", Ranked_Final_f );
 +	gEngfuncs.pfnAddCommand( "ranked_flush", Ranked_Flush_f );
 +	gEngfuncs.pfnAddCommand( "ranked_void", Ranked_Void_f );
 +	RankedStats_Init();
@@ -2637,8 +2680,31 @@ index 0000000..c1ca1bc
 +		// (reconnection, abandon or cancelled match)
 +		s_recorded = false;
 +		s_endRequested = false;
++		s_sideChecked = false;
 +		RankedStats_Leave();
 +		return;
++	}
++
++	// back in a match left before (snapshot of this match): keep the side it started on
++	if( !s_sideChecked )
++	{
++		s_sideChecked = true;
++		char line[512], map[64], side[8], res;
++		int seq, my, en, k, d, before, after;
++		long long t;
++		Ranked_Path( path, sizeof( path ), "current.txt" );
++		FILE *f = fopen( path, "r" );
++		if( f )
++		{
++			line[0] = 0;
++			if( !fgets( line, sizeof( line ), f ))
++				line[0] = 0;
++			fclose( f );
++			line[strcspn( line, "\r\n" )] = 0;
++			if( rsig_check( line ) && sscanf( line, "v2|%d|%lld|%63[^|]|%c|%d|%d|%d|%d|%7[^|]|%d|%d|", &seq, &t, map, &res,
++				&my, &en, &k, &d, side, &before, &after ) == 11 && seq == s_seq + 1 )
++				RankedStats_SideHint( !strcmp( side, "CT" ) ? 2 : 1 );
++		}
 +	}
 +
 +	RankedStats_Frame(); // CS:OPS: rounds, damage, kills, multi-kills, MVP
@@ -2829,10 +2895,10 @@ index 0000000..a2b57d1
 +#endif // RANKED_SIG_H
 diff --git a/cl_dll/ranked_stats.cpp b/cl_dll/ranked_stats.cpp
 new file mode 100644
-index 0000000..44ccb35
+index 0000000..aa469e6
 --- /dev/null
 +++ b/cl_dll/ranked_stats.cpp
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,203 @@
 +/*
 +ranked_stats.cpp - CS:OPS: match stats of ranked matches
 +
@@ -2865,6 +2931,7 @@ index 0000000..44ccb35
 +static int s_rounds, s_dmg, s_kills, s_hs, s_multi[6], s_mvp;
 +static int s_lastMy = -1, s_lastEn = -1; // scores of my team / the enemy (the sides switch at half-time)
 +static int s_startSide;
++static int s_sideHint; // start side kept from the match snapshot (player back after a disconnection)
 +
 +static int RS_Local( void )
 +{
@@ -2974,7 +3041,7 @@ index 0000000..44ccb35
 +	{
 +		// first look at the scores, or the scores were reset (end of the warmup): the match starts
 +		RS_ResetMatch();
-+		s_startSide = side;
++		s_startSide = s_sideHint ? s_sideHint : side;
 +	}
 +	else if( my > s_lastMy )
 +		RS_EndRound( side );
@@ -2987,6 +3054,15 @@ index 0000000..44ccb35
 +void RankedStats_Leave( void )
 +{
 +	s_lastMy = s_lastEn = -1;
++	s_sideHint = 0;
++}
++
++// the player is back in a match he left: his start side comes from the snapshot
++void RankedStats_SideHint( int side )
++{
++	s_sideHint = side;
++	if( s_startSide )
++		s_startSide = side;
 +}
 +
 +// side (1 = T, 2 = CT) of the local player at the start of the match, 0 = unknown
