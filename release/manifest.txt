@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.9.0
+version 0.9.5
 base files/
 launcher 40433764c567c5dcecc19eed6ce83e4bf502e400f1a6d43b7001f779d673d9ad 657918 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,7 +46,7 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file c3c99fc695120a4a3b054f642649f94aa386944abaa2496ce090bb3a634a06a5 1518285 cstrike/cl_dlls/client.dll
+file 9f6db050d7663e37c9b8d3dcaf8875799fc1d0ad4a240bb5954f41dfe3447d1b 1521285 cstrike/cl_dlls/client.dll
 file 5852f58fc77efc352791b0e691b0e6ae56a051251841c2743e6865926994e397 1674541 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
@@ -62,25 +62,19 @@ file 947039d528d9684a4ba08e601a9ef98a6a58b1f0e7bd568ff749adf0332ac116 4170878 li
 file 8800c314ec817c887a1303d078e3b91070b68595257f84338ebb4b3ad4a82074 99103 libwinpthread-1.dll
 file 44a4a111f15efd3cd6bf4c5b7e503dee3377217f713ad777627835fd2d808c86 1062782 menu.dll
 file f5997834e86e27586ee1d317ad26c440be1aac73b582195c6e02acdcbd78ee09 509922 ref_gl.dll
-file 0a069512e8ce2423da59ddcb8e419c22701cbd971f3d309ddbcffb65983d975d 470622 steam-broker.exe
+file d822d05beb3281622335f59552cab6c4661849e2471582906e5e1f67b4e7ccb4 471683 steam-broker.exe
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 valve/extras.pk3
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
-file f1d4a81a5a20aa7b0cc68621d27fe56d3cf9379652eb42e4c7d5a54878e759ed 3989366 xash.dll
+file 2286e4144c212c8a3ce2c3d8db522b54b59fc639e856356d2cd36b690850e189 3998074 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
-note The game and the launcher are now available in French: pick the language with the flags at the top of the launcher.
-note New CS:OPS logo: launcher, game and window icons. No more command prompt window next to the game.
-note The Custom HUD is now the default style on a new install.
-note Demo player: a playback bar with pause, speed (x0.25 to x8), 10 s back / forward and "next round".
-note Ranked: match stats (ADR, headshots, multi-kills, MVP) in the end-of-match recap, the history and the profile.
-note Discord: your profile shows what you play on CS:OPS (menus, map, score, ranked match).
-note Server welcome messages (MOTD) sent as web pages no longer show up as raw code.
-note Launcher 1.6.0: language flags, French translation, only manages its own game.
-notefr Le jeu et le launcher sont disponibles en français : choisissez la langue avec les drapeaux en haut du launcher.
-notefr Nouveau logo CS:OPS : icônes du launcher, du jeu et de la fenêtre. Plus de fenêtre de console à côté du jeu.
-notefr Le HUD Personnalisé est le style par défaut sur une nouvelle installation.
-notefr Lecteur de démos : barre de lecture avec pause, vitesse (x0,25 à x8), ±10 secondes et « manche suivante ».
-notefr Classé : statistiques de match (ADR, tirs à la tête, éliminations multiples, MVP) dans le récap de fin de match, l'historique et le profil.
-notefr Discord : votre profil affiche ce que vous jouez sur CS:OPS (menus, carte, score, match classé).
-notefr Les messages de bienvenue des serveurs (MOTD) en page web ne s'affichent plus en code brut.
-notefr Launcher 1.6.0 : drapeaux de langue, traduction française, ne gère plus que son propre jeu.
+note Ranked: half-time. After 12 rounds the teams switch sides ($800 and starting weapons, kills and deaths kept). The score follows each team.
+note Ranked: the result and the ELO are recorded as soon as the last round ends. Everyone is then disconnected and back on the main menu with the match recap (no more next map).
+note Ranked: if you leave and the match ends during your 5-minute reconnection window, you get the real result without abandon penalty (keep the game open).
+note Ranked: the History shows the side you started on.
+note Fixed the team scores being read from the wrong scoreboard slots.
+notefr Classé : mi-temps. Après 12 manches, les équipes changent de camp (800 $ et armes de départ, éliminations et morts conservées). Le score suit chaque équipe.
+notefr Classé : le résultat et l'ELO sont enregistrés dès la fin de la dernière manche. Tout le monde est ensuite déconnecté et revient au menu principal avec le récap du match (plus de carte suivante).
+notefr Classé : si vous quittez et que le match se termine pendant vos 5 minutes de reconnexion, vous obtenez le vrai résultat sans pénalité d'abandon (gardez le jeu ouvert).
+notefr Classé : l'historique indique le camp de départ.
+notefr Correction des scores d'équipes lus au mauvais endroit du tableau des scores.

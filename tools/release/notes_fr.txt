@@ -1,8 +1,5 @@
-Le jeu et le launcher sont disponibles en français : choisissez la langue avec les drapeaux en haut du launcher.
-Nouveau logo CS:OPS : icônes du launcher, du jeu et de la fenêtre. Plus de fenêtre de console à côté du jeu.
-Le HUD Personnalisé est le style par défaut sur une nouvelle installation.
-Lecteur de démos : barre de lecture avec pause, vitesse (x0,25 à x8), ±10 secondes et « manche suivante ».
-Classé : statistiques de match (ADR, tirs à la tête, éliminations multiples, MVP) dans le récap de fin de match, l'historique et le profil.
-Discord : votre profil affiche ce que vous jouez sur CS:OPS (menus, carte, score, match classé).
-Les messages de bienvenue des serveurs (MOTD) en page web ne s'affichent plus en code brut.
-Launcher 1.6.0 : drapeaux de langue, traduction française, ne gère plus que son propre jeu.
+Classé : mi-temps. Après 12 manches, les équipes changent de camp (800 $ et armes de départ, éliminations et morts conservées). Le score suit chaque équipe.
+Classé : le résultat et l'ELO sont enregistrés dès la fin de la dernière manche. Tout le monde est ensuite déconnecté et revient au menu principal avec le récap du match (plus de carte suivante).
+Classé : si vous quittez et que le match se termine pendant vos 5 minutes de reconnexion, vous obtenez le vrai résultat sans pénalité d'abandon (gardez le jeu ouvert).
+Classé : l'historique indique le camp de départ.
+Correction des scores d'équipes lus au mauvais endroit du tableau des scores.
