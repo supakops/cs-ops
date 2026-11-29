@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the update folder read by the CS:OPS launcher (CSOPS.exe).
 
-  python3 make_release.py --game ../../game --out ../../release --version 0.6.0 [--notes notes.txt] [--launcher CSOPS.exe]
+  python3 make_release.py --game ../../game --out ../../release --version 0.6.0 [--notes notes.txt] [--notes-fr notes_fr.txt] [--launcher CSOPS.exe]
 
 Output:
   <out>/manifest.txt     list of the files with their SHA-256 (read by the launcher)
@@ -41,6 +41,7 @@ def main():
     ap.add_argument('--version', required=True)
     ap.add_argument('--list', default=str(Path(__file__).with_name('files.txt')))
     ap.add_argument('--notes')
+    ap.add_argument('--notes-fr', help='French release notes (notefr lines, launcher 1.6+)')
     ap.add_argument('--launcher')
     a = ap.parse_args()
 
@@ -86,6 +87,9 @@ def main():
     if a.notes:
         for n in open(a.notes, encoding='utf-8').read().splitlines():
             lines.append(('note ' + n).rstrip())
+    if a.notes_fr:
+        for n in open(a.notes_fr, encoding='utf-8').read().splitlines():
+            lines.append(('notefr ' + n).rstrip())
     (out / 'manifest.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
     print('%d files, %.1f MB -> %s' % (len(chosen), total / 1048576, out))
 

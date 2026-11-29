@@ -1,8 +1,8 @@
-In-game text now uses the fonts of the Steam version (Verdana for chat and kill feed, Trebuchet MS for HUD messages): sharper and easier to read.
-No more console lines over the radar or in the top right corner, and no more build numbers in the corners of the screen.
-Weapon switch: grenades are drawn on the first key press (press again to cycle), so the first click always fires or pulls the pin.
-Alt-tab no longer leaves a key stuck (endless strafing).
-Buy menu: A (Auto-buy) and R (Re-buy) work again, on AZERTY keyboards too.
-FPS limit above 200 now works (up to 1000, "Unlimited" = 1000).
-Custom in-game menus: slightly smaller text so nothing overflows.
-Launcher 1.4.0: "Clean downloaded content" button; first install no longer copies the content downloaded from community servers.
+The game and the launcher are now available in French: pick the language with the flags at the top of the launcher.
+New CS:OPS logo: launcher, game and window icons. No more command prompt window next to the game.
+The Custom HUD is now the default style on a new install.
+Demo player: a playback bar with pause, speed (x0.25 to x8), 10 s back / forward and "next round".
+Ranked: match stats (ADR, headshots, multi-kills, MVP) in the end-of-match recap, the history and the profile.
+Discord: your profile shows what you play on CS:OPS (menus, map, score, ranked match).
+Server welcome messages (MOTD) sent as web pages no longer show up as raw code.
+Launcher 1.6.0: language flags, French translation, only manages its own game.

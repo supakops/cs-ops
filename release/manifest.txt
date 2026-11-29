@@ -1,7 +1,7 @@
 cstest-manifest 1
-version 0.8.0
+version 0.9.0
 base files/
-launcher a23abed7f65f4cb9ca0acad0ec9e792ca1afd99ffdd10b8ee69a720710896f4f 541980 CSOPS.exe
+launcher 40433764c567c5dcecc19eed6ce83e4bf502e400f1a6d43b7001f779d673d9ad 657918 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
 file d3b64e450a4cb9717e0890949e5708387ea563a1c188ff175f844b6415e936f2 1658 cstrike/addons/yapb/conf/avatars.cfg
 file f444d9de73e452b26a469f063edeea1de7cae597d99a0898b1a00b8965b6e828 6853 cstrike/addons/yapb/conf/chatter.cfg
@@ -46,14 +46,16 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file fdeba8fdd890f417580a686ffdf1f19be58993723a67ad7b081b681c11449e5e 1509996 cstrike/cl_dlls/client.dll
-file 23872b5765d05a2a305198b3f31344bc4df17f4c3d427356d1601487ef3f947e 1670196 cstrike/cl_dlls/menu.dll
+file c3c99fc695120a4a3b054f642649f94aa386944abaa2496ce090bb3a634a06a5 1518285 cstrike/cl_dlls/client.dll
+file 5852f58fc77efc352791b0e691b0e6ae56a051251841c2743e6865926994e397 1674541 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
+file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
 file 28dfb7d608808ef3fc2ce682fac579fc1b4d6b522c73363120874db7ca153cf6 25586240 cstrike/extras.pk3
 file 23d419f6371a42392a9ffca59ce724bf7f74b428ba20c90a8164be5c50d87e11 855 cstrike/mm_server.cfg
 file 410aece43892944f36b8afbaa217f0681e68bf0f4db58671b56826e6599dfa9e 305 cstrike/mm_warmup.cfg
 file 504371bc6984b05d7a02b6148bb47208d9876699c37fba4a4eafdd34e773a168 33 cstrike/mmami.cfg
+file 998111e6a3d52028d94a647f349ac0a5986a98a6ef053ea9d059ece96b932ff4 17481 cstrike/resource/csops_french.txt
 file 0ae6da43d6ae51b5ac5f1a4ff8109987423530f0eb7d9fccda55c31a259c5c81 261268 filesystem_stdio.dll
 file 385f505be71c0127d12b8fbd0cdc14541becbe513102a603e313b5b37ab56da5 211951 libgcc_s_dw2-1.dll
 file 947039d528d9684a4ba08e601a9ef98a6a58b1f0e7bd568ff749adf0332ac116 4170878 libstdc++-6.dll
@@ -64,15 +66,21 @@ file 0a069512e8ce2423da59ddcb8e419c22701cbd971f3d309ddbcffb65983d975d 470622 ste
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 valve/extras.pk3
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
-file a0ec6b9f0452601f49daaf5c078988763cc2a90c33fce5ad22d5ff7c89d25db8 3977015 xash.dll
-file c75b309bfce36a8d379ca8324b8c41f9ea6a85d4cad32f37c5e50caa27270216 196946 xash3d.exe
-note Server browser: the full Steam list (about 1,600 servers instead of ~50), with the real ping of each server measured by the game.
-note Server browser: bots shown apart in the Players column (humans/slots +NB) and advertising "farms" (same name from many addresses) hidden.
-note Favorites: a server added with Add Server is kept after a restart; Add Server now defaults to the GoldSource protocol.
-note Chat: the line you type now appears under the chat, in the same font, with a cursor.
-note Ranked: a recap window after each match (result, score, K/D, ELO change), and every ranked match is recorded: new Demos tab to watch the last 10.
-note New "What's new" window after each update; quit and disconnect boxes restyled.
-note Settings: network presets (Fast / Standard / Slow), raw input option really applied, colorblind team colors (orange / blue), HUD size choice.
-note Settings: obsolete Half-Life options removed (HEV suit voice, controller vibration, screen size...).
-note Movement physics checked identical from 100 to 1000 FPS.
-note Launcher 1.5.0: shows the "What's new" window of each update.
+file f1d4a81a5a20aa7b0cc68621d27fe56d3cf9379652eb42e4c7d5a54878e759ed 3989366 xash.dll
+file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
+note The game and the launcher are now available in French: pick the language with the flags at the top of the launcher.
+note New CS:OPS logo: launcher, game and window icons. No more command prompt window next to the game.
+note The Custom HUD is now the default style on a new install.
+note Demo player: a playback bar with pause, speed (x0.25 to x8), 10 s back / forward and "next round".
+note Ranked: match stats (ADR, headshots, multi-kills, MVP) in the end-of-match recap, the history and the profile.
+note Discord: your profile shows what you play on CS:OPS (menus, map, score, ranked match).
+note Server welcome messages (MOTD) sent as web pages no longer show up as raw code.
+note Launcher 1.6.0: language flags, French translation, only manages its own game.
+notefr Le jeu et le launcher sont disponibles en français : choisissez la langue avec les drapeaux en haut du launcher.
+notefr Nouveau logo CS:OPS : icônes du launcher, du jeu et de la fenêtre. Plus de fenêtre de console à côté du jeu.
+notefr Le HUD Personnalisé est le style par défaut sur une nouvelle installation.
+notefr Lecteur de démos : barre de lecture avec pause, vitesse (x0,25 à x8), ±10 secondes et « manche suivante ».
+notefr Classé : statistiques de match (ADR, tirs à la tête, éliminations multiples, MVP) dans le récap de fin de match, l'historique et le profil.
+notefr Discord : votre profil affiche ce que vous jouez sur CS:OPS (menus, carte, score, match classé).
+notefr Les messages de bienvenue des serveurs (MOTD) en page web ne s'affichent plus en code brut.
+notefr Launcher 1.6.0 : drapeaux de langue, traduction française, ne gère plus que son propre jeu.
