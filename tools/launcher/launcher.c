@@ -40,7 +40,7 @@
 #include <wchar.h>
 #include <stdarg.h>
 
-#define LAUNCHER_VERSION L"1.5.0"
+#define LAUNCHER_VERSION L"1.5.1"
 #define DISCORD_URL L"https://discord.gg/crHBr2Bgfw"
 #define DEFAULT_UPDATE_URL L"https://raw.githubusercontent.com/supakops/cs-ops/main/release/manifest.txt"
 #define MAX_FILES 2048
@@ -303,7 +303,7 @@ static int IsUrl( const wchar_t *s )
 /* progress: called with the bytes received so far */
 typedef void ( *fetchcb_t )( long long got, void *ctx );
 
-static int FetchHttp( const wchar_t *url, buf_t *out, fetchcb_t cb, void *ctx, wchar_t *err, int errlen )
+static int FetchHttpOnce( const wchar_t *url, DWORD access, buf_t *out, fetchcb_t cb, void *ctx, wchar_t *err, int errlen )
 {
 	URL_COMPONENTS uc;
 	wchar_t host[256], path[2048];
@@ -321,10 +321,17 @@ static int FetchHttp( const wchar_t *url, buf_t *out, fetchcb_t cb, void *ctx, w
 		return 0;
 	}
 
-	ses = WinHttpOpen( L"CSOPSLauncher/" LAUNCHER_VERSION, 4 /* WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY (8.1+) */, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0 );
-	if( !ses )
-		ses = WinHttpOpen( L"CSOPSLauncher/" LAUNCHER_VERSION, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0 );
+	ses = WinHttpOpen( L"CSOPSLauncher/" LAUNCHER_VERSION, access, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0 );
 	if( !ses ) goto fail;
+	{
+		/* Windows 7 / 8 WinHTTP does not enable TLS 1.2 by default: GitHub needs it */
+		DWORD protos = 0x00000800 /* TLS 1.2 */ | 0x00002000 /* TLS 1.3 */;
+		if( !WinHttpSetOption( ses, 84 /* WINHTTP_OPTION_SECURE_PROTOCOLS */, &protos, sizeof( protos )))
+		{
+			protos = 0x00000800;
+			WinHttpSetOption( ses, 84, &protos, sizeof( protos ));
+		}
+	}
 	WinHttpSetTimeouts( ses, 10000, 10000, 15000, 30000 );
 	con = WinHttpConnect( ses, host, uc.nPort, 0 );
 	if( !con ) goto fail;
@@ -356,12 +363,42 @@ static int FetchHttp( const wchar_t *url, buf_t *out, fetchcb_t cb, void *ctx, w
 	ok = 1;
 	goto done;
 fail:
-	swprintf( err, errlen, L"no connection (error %lu)", GetLastError( ));
+	{
+		DWORD e = GetLastError( );
+		const wchar_t *why = L"no connection";
+		switch( e )
+		{
+		case 12007: why = L"server name not found (DNS, or the site is blocked)"; break;
+		case 12002: why = L"connection timed out"; break;
+		case 12029: case 12030: why = L"connection refused or cut (firewall, antivirus or VPN)"; break;
+		case 12175: case 12157: case 12045: case 12044: why = L"secure connection failed (TLS 1.2 missing, antivirus HTTPS scanning, or wrong system date)"; break;
+		}
+		swprintf( err, errlen, L"%ls (error %lu)", why, e );
+	}
 done:
 	if( req ) WinHttpCloseHandle( req );
 	if( con ) WinHttpCloseHandle( con );
 	if( ses ) WinHttpCloseHandle( ses );
 	return ok;
+}
+
+/* several attempts: automatic proxy (8.1+), the system proxy, then no proxy */
+static int FetchHttp( const wchar_t *url, buf_t *out, fetchcb_t cb, void *ctx, wchar_t *err, int errlen )
+{
+	static const DWORD modes[] = { 4 /* WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY */, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_ACCESS_TYPE_NO_PROXY, 4 };
+	for( int i = 0; i < 4; i++ )
+	{
+		out->len = 0;
+		err[0] = 0;
+		if( FetchHttpOnce( url, modes[i], out, cb, ctx, err, errlen ))
+			return 1;
+		if( !wcsncmp( err, L"the server answered 404", 23 ))
+			return 0; /* missing file: retrying will not help */
+		LogLine( L"download attempt %d failed: %ls (%ls)", i + 1, err, url );
+		if( i == 2 )
+			Sleep( 2000 );
+	}
+	return 0;
 }
 
 static int Fetch( const wchar_t *src, buf_t *out, fetchcb_t cb, void *ctx, wchar_t *err, int errlen )
@@ -795,11 +832,13 @@ static int InstallBlob( const buf_t *b, const char *sha, long long size, const w
 }
 
 static int g_updateWarn; /* the update step left a message worth keeping */
+static wchar_t g_fetchErr[256]; /* why the manifest could not be read */
 
 /* 1: up to date or updated, 0: error (status set), 2: the launcher restarts */
 static int UpdateFromManifest( void )
 {
 	g_updateWarn = 0;
+	g_fetchErr[0] = 0;
 	wchar_t src[2048], dir[2048], err[256] = L"", wver[80];
 	buf_t b = { 0 };
 
@@ -816,6 +855,7 @@ static int UpdateFromManifest( void )
 	{
 		BufFree( &b );
 		if( !err[0] ) wcscpy( err, L"unreadable manifest" );
+		wcsncpy( g_fetchErr, err, 255 );
 		SetStatus( GameInstalled( ) ? ST_READY : ST_ERROR, -1, L"Could not check for updates.", err );
 		g_updateWarn = 1;
 		return GameInstalled( );
@@ -986,6 +1026,12 @@ static DWORD WINAPI Worker( LPVOID unused )
 				LeaveCriticalSection( &ui.cs );
 				SetStatus( ST_READY, -1, msg, NULL );
 			}
+		}
+		else if( g_fetchErr[0] )
+		{
+			wchar_t det[300];
+			swprintf( det, 300, L"%ls. Check your connection / antivirus, then click \"Check for updates\".", g_fetchErr );
+			SetStatus( ST_ERROR, -1, L"Could not download the game files.", det );
 		}
 		else
 			SetStatus( ST_ERROR, -1, L"Client files are missing.", L"No update source provided the client (launcher.cfg)." );

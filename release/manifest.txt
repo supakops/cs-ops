@@ -1,7 +1,7 @@
 cstest-manifest 1
 version 0.8.0
 base files/
-launcher 904374b4684e17070c58c67c74ce276585cc9c142bcd61c22748e2351e9a2a68 540003 CSOPS.exe
+launcher a23abed7f65f4cb9ca0acad0ec9e792ca1afd99ffdd10b8ee69a720710896f4f 541980 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
 file d3b64e450a4cb9717e0890949e5708387ea563a1c188ff175f844b6415e936f2 1658 cstrike/addons/yapb/conf/avatars.cfg
 file f444d9de73e452b26a469f063edeea1de7cae597d99a0898b1a00b8965b6e828 6853 cstrike/addons/yapb/conf/chatter.cfg
