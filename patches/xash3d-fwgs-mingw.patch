@@ -2875,10 +2875,10 @@ index f146b9f..2111efc 100644
  		if( svgame.physFuncs.PM_PlayerTouch != NULL )
 diff --git a/engine/server/sv_ranked.c b/engine/server/sv_ranked.c
 new file mode 100644
-index 0000000..41c8e6b
+index 0000000..afc5a11
 --- /dev/null
 +++ b/engine/server/sv_ranked.c
-@@ -0,0 +1,543 @@
+@@ -0,0 +1,546 @@
 +/*
 +sv_ranked.c - cstest: server side of ranked (matchmaking) matches on the host
 +
@@ -3021,6 +3021,9 @@ index 0000000..41c8e6b
 +		// long end screen: every player records its result (ELO) there, then the host
 +		// closes the server and everyone is disconnected (cl_steam.c); no next map
 +		SV_RankedSetGameCvar( "mp_chattime", "60" );
++		// the result is final now: every player records it at once, before the end
++		// screen (a player leaving right after the last round keeps his result)
++		SV_BroadcastCommand( "mm_matchend %d %d\n", half.score[SV_RankedGroupOn( 1 )], half.score[SV_RankedGroupOn( 2 )] );
 +		Con_Printf( S_NOTE "Ranked: end of the match (%d - %d)\n", half.score[0], half.score[1] );
 +	}
 +	else if( !half.swapped && total + 1 == half.maxrounds / 2 )

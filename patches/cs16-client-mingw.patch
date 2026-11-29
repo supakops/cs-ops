@@ -2288,10 +2288,10 @@ index 0000000..ab65bcd
 +}
 diff --git a/cl_dll/ranked.cpp b/cl_dll/ranked.cpp
 new file mode 100644
-index 0000000..91c43a3
+index 0000000..c1ca1bc
 --- /dev/null
 +++ b/cl_dll/ranked.cpp
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,391 @@
 +/*
 +ranked.cpp - cstest: records the result of ranked (matchmaking) matches
 +
@@ -2606,8 +2606,21 @@ index 0000000..91c43a3
 +	gEngfuncs.Con_Printf( "Ranked match cancelled (host left): %s\n", record );
 +}
 +
++// "mm_matchend <T score> <CT score>": sent by the host when the match is over (final scores)
++static bool s_endRequested;
++static void Ranked_MatchEnd_f( void )
++{
++	if( !gEngfuncs.pfnGetCvarFloat( "mm_inmatch" ) || gEngfuncs.Cmd_Argc() < 3 )
++		return;
++	extern int g_iTeamScoreT, g_iTeamScoreCT; // hud/scoreboard.cpp
++	g_iTeamScoreT = atoi( gEngfuncs.Cmd_Argv( 1 ));
++	g_iTeamScoreCT = atoi( gEngfuncs.Cmd_Argv( 2 ));
++	s_endRequested = true;
++}
++
 +void Ranked_RegisterCommands( void )
 +{
++	gEngfuncs.pfnAddCommand( "mm_matchend", Ranked_MatchEnd_f );
 +	gEngfuncs.pfnAddCommand( "ranked_flush", Ranked_Flush_f );
 +	gEngfuncs.pfnAddCommand( "ranked_void", Ranked_Void_f );
 +	RankedStats_Init();
@@ -2623,6 +2636,7 @@ index 0000000..91c43a3
 +		// out of the match: the snapshot stays until the broker decides
 +		// (reconnection, abandon or cancelled match)
 +		s_recorded = false;
++		s_endRequested = false;
 +		RankedStats_Leave();
 +		return;
 +	}
@@ -2636,7 +2650,8 @@ index 0000000..91c43a3
 +	if( s_recorded )
 +		return;
 +
-+	if( intermission )
++	// end of the match: announced by the host (mm_matchend), or the end screen
++	if( intermission || s_endRequested )
 +	{
 +		if( Ranked_BuildRecord( record, sizeof( record ), 0 ))
 +		{
