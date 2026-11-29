@@ -483,6 +483,48 @@ index 0047462..08148c0 100644
  	HSPRITE m_hGasPuff;
  
  	int m_iFontHeight, m_iFontWidth;
+diff --git a/cl_dll/hud/MOTD.cpp b/cl_dll/hud/MOTD.cpp
+index 83208f5..8b4667c 100644
+--- a/cl_dll/hud/MOTD.cpp
++++ b/cl_dll/hud/MOTD.cpp
+@@ -137,19 +137,32 @@ int CHudMOTD :: MsgFunc_MOTD( const char *pszName, int iSize, void *pbuf )
+ 		Reset(); // clear the current MOTD in prep for this one
+ 	}
+ 
+-	if( ignoreThisMotd )
+-		return 1;
+-
+ 	BufferReader reader( pszName, pbuf, iSize );
+ 
+ 	int is_finished = reader.ReadByte();
++
++	if( ignoreThisMotd )
++	{
++		// the rest of a skipped MOTD; the next one starts fresh
++		if( is_finished )
++			ignoreThisMotd = false;
++		return 1;
++	}
++
+ 	m_szMOTD.Append( reader.ReadString() );
+ 
+ 	// we still don't support html tags in motd :(
+-	if( strcasestr( m_szMOTD.String(), "<!DOCTYPE HTML>" ) )
++	// CS:OPS: most servers send an HTML page (or a link to one): it was shown as raw code,
++	// so any HTML or web address is skipped; plain-text MOTDs are still shown
++	static const char *const htmlMarks[] = { "<!doctype", "<html", "<head", "<body", "<style", "<meta", "<br", "<p>", "<font", "<center", "http://", "https://", "www." };
++	bool isHtml = false;
++	for( size_t i = 0; i < sizeof( htmlMarks ) / sizeof( htmlMarks[0] ) && !isHtml; i++ )
++		isHtml = strcasestr( m_szMOTD.String(), htmlMarks[i] ) != NULL;
++	if( isHtml )
+ 	{
+ 		Reset();
+-		ignoreThisMotd = true;
++		ignoreThisMotd = !is_finished;
++		return 1;
+ 	}
+ 
+ 	if ( is_finished )
 diff --git a/cl_dll/hud/money.cpp b/cl_dll/hud/money.cpp
 index c4acdf3..70bc320 100644
 --- a/cl_dll/hud/money.cpp
