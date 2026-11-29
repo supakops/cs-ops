@@ -1,7 +1,7 @@
 cstest-manifest 1
-version 0.6.6
+version 0.7.0
 base files/
-launcher c300ed5f53af657511db429f8e670b8f6267e443e29468930616cda8278d1706 536444 CSOPS.exe
+launcher f35bec398d06147ace535ab973f75b426337dcab5e161f1ee15cc6e837c3b6a7 539491 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
 file d3b64e450a4cb9717e0890949e5708387ea563a1c188ff175f844b6415e936f2 1658 cstrike/addons/yapb/conf/avatars.cfg
 file f444d9de73e452b26a469f063edeea1de7cae597d99a0898b1a00b8965b6e828 6853 cstrike/addons/yapb/conf/chatter.cfg
@@ -46,8 +46,8 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file 1c882d49aa08fadd22b8e89bb7d7878f210384fc757c7858f97bce76253b81a1 1493911 cstrike/cl_dlls/client.dll
-file 3cd5166a433fd4de7e7cfd36f5034156b39a234bdc19932fd744870d39d15773 1648014 cstrike/cl_dlls/menu.dll
+file 741f6abc4aee914b9a1bb74500485c4527e85cf54037f65234ff2f584c6de6c3 1506152 cstrike/cl_dlls/client.dll
+file 47365da818a70255fb6881a14a72b3bbc2d5406b6db74ecf008caf682d767cba 1649294 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
 file 28dfb7d608808ef3fc2ce682fac579fc1b4d6b522c73363120874db7ca153cf6 25586240 cstrike/extras.pk3
@@ -64,8 +64,13 @@ file a4eea87f204ea9daab03819b9246d0397a59fc9c4897251bc92adaecd5201dc2 467815 ste
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 valve/extras.pk3
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
-file ed826c13150a38084fe7212b50fb0863a2def56ff05fabd66eb88f4bcf6d3fce 3974787 xash.dll
+file 697ebf8f0bba87848fd91b871e496afac5ee7b4eef30de5122a44a747e38b67b 3974787 xash.dll
 file c75b309bfce36a8d379ca8324b8c41f9ea6a85d4cad32f37c5e50caa27270216 196946 xash3d.exe
-note Scoreboard: rows get tighter when the server is busy, and on full servers the two teams are shown side by side, so every player is always visible.
-note Launcher 1.3.0: "Join our Discord" button (https://discord.gg/crHBr2Bgfw).
-note RANKED: Matchmaking / Profile / History tabs, parties with your Steam friends, MR12 format.
+note In-game text now uses the fonts of the Steam version (Verdana for chat and kill feed, Trebuchet MS for HUD messages): sharper and easier to read.
+note No more console lines over the radar or in the top right corner, and no more build numbers in the corners of the screen.
+note Weapon switch: grenades are drawn on the first key press (press again to cycle), so the first click always fires or pulls the pin.
+note Alt-tab no longer leaves a key stuck (endless strafing).
+note Buy menu: A (Auto-buy) and R (Re-buy) work again, on AZERTY keyboards too.
+note FPS limit above 200 now works (up to 1000, "Unlimited" = 1000).
+note Custom in-game menus: slightly smaller text so nothing overflows.
+note Launcher 1.4.0: "Clean downloaded content" button; first install no longer copies the content downloaded from community servers.

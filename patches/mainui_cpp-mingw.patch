@@ -119,6 +119,34 @@ index 10c8c11..73cb644 100644
  install(TARGETS menu DESTINATION "${GAMEDIR}/${CLIENT_INSTALL_DIR}")
  
  if(MSVC)
+diff --git a/controls/BackgroundBitmap.cpp b/controls/BackgroundBitmap.cpp
+index 3c067e0..f44d568 100644
+--- a/controls/BackgroundBitmap.cpp
++++ b/controls/BackgroundBitmap.cpp
+@@ -219,14 +219,17 @@ void CMenuBackgroundBitmap::Draw()
+ 	else
+ 		DrawSteamBackgroundLayout( p, xOffset, yOffset, xScale, yScale );
+ 
+-	// print CS16Client version
+-	char version[32];
+-	int stringLen, charH;
++	// CS:OPS: the cs16-client build string (bottom left) only in developer mode
++	if( EngFuncs::GetCvarFloat( "developer" ) > 0.0f )
++	{
++		char version[32];
++		int stringLen, charH;
+ 
+-	snprintf( version, 32, "cs16-client build %s", EngFuncs::GetCvarString( "cscl_ver" ) );
++		snprintf( version, 32, "cs16-client build %s", EngFuncs::GetCvarString( "cscl_ver" ) );
+ 
+-	EngFuncs::engfuncs.pfnDrawConsoleStringLen( version, &stringLen, &charH );
+-	EngFuncs::engfuncs.pfnDrawConsoleString( stringLen * 0.05f, ScreenHeight - charH * 1.05f, version );
++		EngFuncs::engfuncs.pfnDrawConsoleStringLen( version, &stringLen, &charH );
++		EngFuncs::engfuncs.pfnDrawConsoleString( stringLen * 0.05f, ScreenHeight - charH * 1.05f, version );
++	}
+ 
+ }
+ 
 diff --git a/controls/BaseWindow.cpp b/controls/BaseWindow.cpp
 index e18b790..e0796f8 100644
 --- a/controls/BaseWindow.cpp
@@ -9839,7 +9867,7 @@ index 69dd50a..0000000
 -
 -ADD_MENU( menu_vidoptions, CMenuVidOptions, UI_VidOptions_Menu );
 diff --git a/menus/client/BuyMenu.cpp b/menus/client/BuyMenu.cpp
-index 35f984c..468b9ac 100644
+index 35f984c..e0e4555 100644
 --- a/menus/client/BuyMenu.cpp
 +++ b/menus/client/BuyMenu.cpp
 @@ -16,6 +16,7 @@ GNU General Public License for more details.
@@ -9925,7 +9953,7 @@ index 35f984c..468b9ac 100644
 +	{
 +		char money[32];
 +		snprintf( money, sizeof( money ), "$ %d", (int)EngFuncs::GetCvarFloat( "cscl_currentmoney" ) );
-+		UI_DrawString( uiStatic.hBoldFont, x, y, right - x, h, money, MM_OK, (int)( 22 * uiStatic.scaleY ), QM_RIGHT, ETF_NOSIZELIMIT );
++		UI_DrawString( uiStatic.hBoldFont, x, y, right - x, h, money, MM_OK, (int)( 19 * uiStatic.scaleY ), QM_RIGHT, ETF_NOSIZELIMIT );
 +	}
 +
 +	// open directly on a category (buy submenus asked by the game: "buy pistol"...)
@@ -9969,9 +9997,9 @@ index 35f984c..468b9ac 100644
 +			CEventCallback cb = MenuCb( &CClientCustomBuyMenu::catPressedCb );
 +			cb.pExtra = &catIds[i];
 +			catBtn[i] = (CClientButton *)AddButton( '1' + i, L( catKeys[i] ), Point( 40, 112 + i * 40 ), cb );
-+			catBtn[i]->size = Size( 210, 32 );
++			catBtn[i]->size = Size( 220, 32 ); // CS:OPS: room for "SECONDARY AMMO"
 +		}
-+		AddButton( '0', L( "Cstrike_Cancel" ), Point( 40, 112 + 8 * 40 ), CEventCallback( MenuCb( &CClientCustomBuyMenu::cancelCb ), nullptr ) )->size = Size( 210, 32 );
++		AddButton( '0', L( "Cstrike_Cancel" ), Point( 40, 112 + 8 * 40 ), CEventCallback( MenuCb( &CClientCustomBuyMenu::cancelCb ), nullptr ) )->size = Size( 220, 32 );
 +
 +		for( int i = 0; i < 10; i++ )
 +		{
@@ -10241,10 +10269,17 @@ index 35f984c..468b9ac 100644
  void CClientMainBuyMenu::_Init()
  {
 diff --git a/menus/client/ClientWindow.cpp b/menus/client/ClientWindow.cpp
-index 7d67022..4415087 100644
+index 7d67022..18167c0 100644
 --- a/menus/client/ClientWindow.cpp
 +++ b/menus/client/ClientWindow.cpp
-@@ -16,6 +16,7 @@ GNU General Public License for more details.
+@@ -1,3 +1,6 @@
++#ifdef _WIN32
++#include <windows.h>
++#endif
+ /*
+ ClientWindow.cpp - base client menu window
+ Copyright (C) 2018 a1batross
+@@ -16,6 +19,7 @@ GNU General Public License for more details.
  
  #include "BaseMenu.h"
  #include "ClientWindow.h"
@@ -10252,7 +10287,7 @@ index 7d67022..4415087 100644
  
  void CClientWindow::VidInit()
  {
-@@ -33,6 +34,24 @@ void CClientWindow::VidInit()
+@@ -33,6 +37,24 @@ void CClientWindow::VidInit()
  
  void CClientWindow::Draw()
  {
@@ -10267,7 +10302,7 @@ index 7d67022..4415087 100644
 +		UI_FillRect( m_scPos.x, m_scPos.y + bar - line, m_scSize.w, line, MM_ACCENT );
 +		UI_DrawRectangleExt( m_scPos, m_scSize, MM_SEP, 1 );
 +		MM_Upper( szName, title, sizeof( title ) );
-+		UI_DrawString( uiStatic.hBoldFont, m_scPos.x + (int)( 24 * uiStatic.scaleX ), m_scPos.y, m_scSize.w, bar - line, title, MM_TEXT, (int)( 22 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
++		UI_DrawString( uiStatic.hBoldFont, m_scPos.x + (int)( 24 * uiStatic.scaleX ), m_scPos.y, m_scSize.w, bar - line, title, MM_TEXT, (int)( 19 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
 +		DrawTitleExtra( m_scPos.x, m_scPos.y, m_scSize.w - (int)( 24 * uiStatic.scaleX ), bar - line );
 +
 +		BaseClass::Draw();
@@ -10277,11 +10312,43 @@ index 7d67022..4415087 100644
  	UI_DrawPic( m_scPos, roundCornerSize, uiColorBlack, "gfx/vgui/round_corner_nw.tga", QM_DRAWTRANS );
  	UI_DrawPic( m_scPos + Size( m_scSize.w - roundCornerSize.w, 0 ), roundCornerSize, uiColorBlack, "gfx/vgui/round_corner_ne.tga", QM_DRAWTRANS );
  	UI_DrawPic( m_scPos + Size( 0, m_scSize.h - roundCornerSize.h ), roundCornerSize, uiColorBlack, "gfx/vgui/round_corner_sw.tga", QM_DRAWTRANS );
-@@ -54,9 +73,29 @@ void CClientWindow::Draw()
+@@ -52,11 +74,61 @@ void CClientWindow::Draw()
+ 	BaseClass::Draw();
+ }
  
++// CS:OPS: the engine sends letter keys by position (QWERTY scancodes): with an
++// AZERTY keyboard the key printed "A" arrives as 'q'. Menu shortcuts follow the
++// printed letter, like the Steam buy menu, so translate with the active layout.
++static int LayoutLetter( int key )
++{
++#ifdef _WIN32
++	if( key >= 'a' && key <= 'z' )
++	{
++		static const unsigned char scan[26] = {
++			0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32,
++			0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C };
++		UINT vk = MapVirtualKeyA( scan[key - 'a'], 1 /* MAPVK_VSC_TO_VK */ );
++		if( vk >= 'A' && vk <= 'Z' )
++			return (int)( vk - 'A' + 'a' );
++	}
++#endif
++	return key;
++}
++
  bool CClientWindow::KeyDown( int key )
  {
-+	if( ForwardKeyToGame( key, true ) )
++	// CS:OPS: a letter that is a menu shortcut (A = autobuy, R = rebuy), as printed
++	// on the keyboard, wins over its game binding (+moveleft, +reload...)
++	const int rawKey = key;
++	bool isShortcut = false;
++	if( key >= 'a' && key <= 'z' )
++	{
++		int lk = LayoutLetter( key );
++		isShortcut = keys[lk] || keyButtons[lk];
++		key = lk; // menu shortcuts use the printed letter
++	}
++
++	if( !isShortcut && ForwardKeyToGame( rawKey, true ) )
 +		return true;
 +
  	if ( eTransitionType == ANIM_CLOSING )
@@ -10289,7 +10356,7 @@ index 7d67022..4415087 100644
  
 +	// a key bound to "screenshot" / "snapshot" keeps working while an in-game menu is open
 +	{
-+		const char *bind = EngFuncs::KEY_GetBinding( key );
++		const char *bind = EngFuncs::KEY_GetBinding( rawKey );
 +		if( bind && ( !stricmp( bind, "screenshot" ) || !stricmp( bind, "snapshot" ) ) )
 +		{
 +			EngFuncs::ClientCmd( false, "screenshot\n" );
@@ -10307,7 +10374,7 @@ index 7d67022..4415087 100644
  	if ( key == K_ENTER || key == K_KP_ENTER )
  	{
  		CMenuBaseItem *item = ItemAtCursor();
-@@ -90,12 +129,15 @@ bool CClientWindow::KeyDown( int key )
+@@ -90,12 +162,15 @@ bool CClientWindow::KeyDown( int key )
  
  bool CClientWindow::KeyUp( int key )
  {
@@ -10324,7 +10391,21 @@ index 7d67022..4415087 100644
  
  	act->pos = pos;
  	act->onPressed = callback;
-@@ -143,3 +185,146 @@ CMenuAction *CClientWindow::AddButton( int key, const char *name, Point pos, CEv
+@@ -125,6 +200,13 @@ CMenuAction *CClientWindow::AddButton( int key, const char *name, Point pos, CEv
+ 			keyButtons[upper] = act;
+ 		}
+ 		else if ( key >= 'A' && key <= 'Z' )
++		{
++			// the engine sends letter keys in lower case
++			int lower = key - 'A' + 'a';
++			keys[lower] = callback;
++			keyButtons[lower] = act;
++		}
++		else if ( key >= 'A' && key <= 'Z' )
+ 		{
+ 			int lower = key - 'A' + 'a';
+ 			keys[lower] = callback;
+@@ -143,3 +225,149 @@ CMenuAction *CClientWindow::AddButton( int key, const char *name, Point pos, CEv
  
  	return act;
  }
@@ -10361,6 +10442,9 @@ index 7d67022..4415087 100644
 +
 +		if( !custom )
 +			continue;
++		// CS:OPS: Custom style text a few points smaller (it overflowed its boxes)
++		if( m_origChar[i] > 0 )
++			it->charSize = Q_max( 8, m_origChar[i] * 7 / 8 );
 +		if( m_origBase[i] == uiPromptTextColor || m_origBase[i] == uiInputTextColor )
 +			it->colorBase = 0xFFC8D0DAU;
 +		if( m_origStrokeOn[i] )
@@ -10404,7 +10488,7 @@ index 7d67022..4415087 100644
 +	char label[128];
 +	MM_Upper( t, label, sizeof( label ) );
 +
-+	const int chH = (int)( 18 * uiStatic.scaleY );
++	const int chH = (int)( 15 * uiStatic.scaleY ); // CS:OPS: a little smaller, labels overflowed
 +
 +	if( cardImage )
 +	{
@@ -10434,9 +10518,9 @@ index 7d67022..4415087 100644
 +			// narrow card: key badge in the top left corner, name centered under the picture
 +			const int ksz = (int)( 22 * uiStatic.scaleY );
 +			if( key )
-+				CB_DrawKey( m_scPos.x + line * 2, m_scPos.y + line * 2, ksz, key, focused, (int)( 15 * uiStatic.scaleY ) );
++				CB_DrawKey( m_scPos.x + line * 2, m_scPos.y + line * 2, ksz, key, focused, (int)( 13 * uiStatic.scaleY ) );
 +			UI_DrawString( uiStatic.hSmallFont, m_scPos.x + line * 2, ly + line, m_scSize.w - line * 4, labelH - line * 2, label,
-+				grayed ? MM_MUTED : MM_TEXT, (int)( 14 * uiStatic.scaleY ), QM_CENTER, 0 );
++				grayed ? MM_MUTED : MM_TEXT, (int)( 12 * uiStatic.scaleY ), QM_CENTER, 0 );
 +			return;
 +		}
 +		int x = m_scPos.x + (int)( 12 * uiStatic.scaleX );
@@ -10459,11 +10543,11 @@ index 7d67022..4415087 100644
 +	const int ksz = m_scSize.h * 64 / 100;
 +	if( key )
 +	{
-+		CB_DrawKey( x, m_scPos.y + ( m_scSize.h - ksz ) / 2, ksz, key, focused || selected, (int)( 15 * uiStatic.scaleY ) );
++		CB_DrawKey( x, m_scPos.y + ( m_scSize.h - ksz ) / 2, ksz, key, focused || selected, (int)( 13 * uiStatic.scaleY ) );
 +		x += ksz + (int)( 10 * uiStatic.scaleX );
 +	}
 +	UI_DrawString( compact ? uiStatic.hSmallFont : uiStatic.hDefaultFont, x, m_scPos.y, m_scPos.x + m_scSize.w - x, m_scSize.h, label,
-+		( grayed || dimmed ) ? MM_DISABLED : ( focused || selected ? MM_TEXT : 0xFFD5DCE4U ), (int)( ( compact ? 14 : 16 ) * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
++		( grayed || dimmed ) ? MM_DISABLED : ( focused || selected ? MM_TEXT : 0xFFD5DCE4U ), (int)( ( compact ? 12 : 14 ) * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
 +}
 +
 +// keys typed while the engine is in text mode arrive only as characters: treat digits as key presses

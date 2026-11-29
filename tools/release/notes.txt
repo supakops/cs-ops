@@ -1,3 +1,8 @@
-Scoreboard: rows get tighter when the server is busy, and on full servers the two teams are shown side by side, so every player is always visible.
-Launcher 1.3.0: "Join our Discord" button (https://discord.gg/crHBr2Bgfw).
-RANKED: Matchmaking / Profile / History tabs, parties with your Steam friends, MR12 format.
+In-game text now uses the fonts of the Steam version (Verdana for chat and kill feed, Trebuchet MS for HUD messages): sharper and easier to read.
+No more console lines over the radar or in the top right corner, and no more build numbers in the corners of the screen.
+Weapon switch: grenades are drawn on the first key press (press again to cycle), so the first click always fires or pulls the pin.
+Alt-tab no longer leaves a key stuck (endless strafing).
+Buy menu: A (Auto-buy) and R (Re-buy) work again, on AZERTY keyboards too.
+FPS limit above 200 now works (up to 1000, "Unlimited" = 1000).
+Custom in-game menus: slightly smaller text so nothing overflows.
+Launcher 1.4.0: "Clean downloaded content" button; first install no longer copies the content downloaded from community servers.

@@ -18,7 +18,7 @@ index b0af818..53c459f 100644
  	add_definitions(-D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_DEPRECATE)
  endif()
 diff --git a/cl_dll/ammo.cpp b/cl_dll/ammo.cpp
-index 0dd4503..cbe15bf 100644
+index 0dd4503..bbb01bd 100644
 --- a/cl_dll/ammo.cpp
 +++ b/cl_dll/ammo.cpp
 @@ -307,6 +307,7 @@ int CHudAmmo::Init(void)
@@ -40,7 +40,83 @@ index 0dd4503..cbe15bf 100644
  	return 1;
  }
  
-@@ -1103,7 +1108,22 @@ int CHudAmmo::Draw(float flTime)
+@@ -457,6 +462,36 @@ void WeaponsResource :: SelectSlot( int iSlot, int fAdvance, int iDirection )
+ 	WEAPON *p = NULL;
+ 	bool fastSwitch = gHUD.m_Ammo.m_pHud_FastSwitch->value != 0.0f;
+ 
++	if( fastSwitch )
++	{
++		// CS:OPS: Steam CS 1.6 behaviour. The weapon is drawn on the key press,
++		// even when the bucket holds several items (grenades): pressing the key
++		// again cycles. Never leave a pending selection behind, otherwise the
++		// next attack click is eaten to confirm it instead of firing.
++		WEAPON *cur = gHUD.m_Ammo.m_pWeapon;
++
++		if( cur && cur->iSlot == iSlot )
++		{
++			p = GetNextActivePos( iSlot, cur->iSlotPos );
++			if( !p )
++				p = GetFirstPos( iSlot );
++		}
++		else
++			p = GetFirstPos( iSlot );
++
++		if( gpActiveSel )
++			gpLastSel = gpActiveSel;
++		gpActiveSel = NULL;
++
++		if( p && p != cur )
++		{
++			PlaySound( "common/wpn_select.wav", 1 );
++			ServerCmd( p->szName );
++			g_weaponselect = p->iId;
++		}
++		return;
++	}
++
+ 	if ( (gpActiveSel == NULL) || (gpActiveSel == (WEAPON *)1) || (iSlot != gpActiveSel->iSlot) )
+ 	{
+ 		PlaySound( "common/wpn_hudon.wav", 1 );
+@@ -900,6 +935,22 @@ void CHudAmmo::UserCmd_Close(void)
+ }
+ 
+ 
++// CS:OPS: with hud_fastswitch, invnext/invprev draw the weapon at once
++static void InvFastCommit( cvar_t *fastSwitch, WEAPON *cur )
++{
++	if( !gpActiveSel || gpActiveSel == (WEAPON *)1 )
++		return;
++	if( !fastSwitch || fastSwitch->value == 0.0f )
++		return;
++	if( gpActiveSel != cur )
++	{
++		ServerCmd( gpActiveSel->szName );
++		g_weaponselect = gpActiveSel->iId;
++	}
++	gpLastSel = gpActiveSel;
++	gpActiveSel = NULL;
++}
++
+ // Selects the next item in the weapon menu
+ void CHudAmmo::UserCmd_NextWeapon(void)
+ {
+@@ -928,6 +979,7 @@ void CHudAmmo::UserCmd_NextWeapon(void)
+ 				if ( wsp /*&& gWR.HasAmmo(wsp)*/ )
+ 				{
+ 					gpActiveSel = wsp;
++					InvFastCommit( m_pHud_FastSwitch, m_pWeapon );
+ 					return;
+ 				}
+ 			}
+@@ -969,6 +1021,7 @@ void CHudAmmo::UserCmd_PrevWeapon(void)
+ 				if ( wsp /*&& gWR.HasAmmo(wsp)*/ )
+ 				{
+ 					gpActiveSel = wsp;
++					InvFastCommit( m_pHud_FastSwitch, m_pWeapon );
+ 					return;
+ 				}
+ 			}
+@@ -1103,7 +1156,22 @@ int CHudAmmo::Draw(float flTime)
  	DrawUtils::ScaleColors(r, g, b, a );
  
  	// Does this weapon have a clip?
@@ -64,7 +140,7 @@ index 0dd4503..cbe15bf 100644
  
  	// Does weapon have any ammo at all?
  	if (m_pWeapon->iAmmoType > 0)
-@@ -1114,7 +1134,7 @@ int CHudAmmo::Draw(float flTime)
+@@ -1114,7 +1182,7 @@ int CHudAmmo::Draw(float flTime)
  		{
  			// room for the number and the '|' and the current ammo
  			
@@ -73,7 +149,7 @@ index 0dd4503..cbe15bf 100644
  			x = DrawUtils::DrawHudNumber(x, y, iFlags | DHN_3DIGITS, pw->iClip, r, g, b);
  
  			int iBarWidth =  AmmoWidth/10;
-@@ -1137,7 +1157,7 @@ int CHudAmmo::Draw(float flTime)
+@@ -1137,7 +1205,7 @@ int CHudAmmo::Draw(float flTime)
  		else
  		{
  			// SPR_Draw a bullets only line
@@ -82,7 +158,7 @@ index 0dd4503..cbe15bf 100644
  			x = DrawUtils::DrawHudNumber(x, y, iFlags | DHN_3DIGITS, gWR.CountAmmo(pw->iAmmoType), r, g, b);
  		}
  
-@@ -1156,7 +1176,7 @@ int CHudAmmo::Draw(float flTime)
+@@ -1156,7 +1224,7 @@ int CHudAmmo::Draw(float flTime)
  		if ((pw->iAmmo2Type != 0) && (gWR.CountAmmo(pw->iAmmo2Type) > 0))
  		{
  			y -= gHUD.m_iFontHeight + gHUD.m_iFontHeight/4;
@@ -91,7 +167,7 @@ index 0dd4503..cbe15bf 100644
  			x = DrawUtils::DrawHudNumber(x, y, iFlags|DHN_3DIGITS, gWR.CountAmmo(pw->iAmmo2Type), r, g, b);
  
  			// Draw the ammo Icon
-@@ -1497,7 +1517,7 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
+@@ -1497,7 +1565,7 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
  	float y0 = (float)_y0;
  	float x1 = (float)_x1;
  	float y1 = (float)_y1;
@@ -100,7 +176,7 @@ index 0dd4503..cbe15bf 100644
  
  	// float out_top_left[2] = { x0 - pad, y0 - pad };
  	// float out_top_right[2] = { x1 + pad, y0 - pad };
-@@ -1508,11 +1528,23 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
+@@ -1508,11 +1576,23 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
  	// float in_bottom_right[2] = { x1, y1 };
  	// float in_bottom_left[2] = { x0, y1 };
  
@@ -190,6 +266,40 @@ index 4f5a9e8..77a49ee 100644
  
  	return 1;
  }
+diff --git a/cl_dll/cl_util.h b/cl_dll/cl_util.h
+index 39ae6c6..7e81ac3 100644
+--- a/cl_dll/cl_util.h
++++ b/cl_dll/cl_util.h
+@@ -111,9 +111,15 @@ inline void ConsolePrint( const char *string )
+ 	gEngfuncs.pfnConsolePrint( string );
+ }
+ 
++bool HudFont_Active( void );
++void HudFont_CenterPrint( const char *text );
++
+ inline void CenterPrint( const char *string )
+ {
+-	gEngfuncs.pfnCenterPrint( string );
++	if( HudFont_Active( ))
++		HudFont_CenterPrint( string ); // CS:OPS: drawn by the client with the Steam font
++	else
++		gEngfuncs.pfnCenterPrint( string );
+ }
+ 
+ // Returns true when client should use old cfg-based touch menus
+diff --git a/cl_dll/draw_util.cpp b/cl_dll/draw_util.cpp
+index 03628c5..0164689 100644
+--- a/cl_dll/draw_util.cpp
++++ b/cl_dll/draw_util.cpp
+@@ -36,7 +36,7 @@ version.
+ #include "utflib.h"
+ #include "utlvector.h"
+ 
+-float DrawUtils::color[3];
++float DrawUtils::color[3] = { 1.0f, 1.0f, 1.0f };
+ 
+ #define IsColorString( p )	( p && *( p ) == '^' && *(( p ) + 1) && *(( p ) + 1) >= '0' && *(( p ) + 1 ) <= '9' )
+ #define ColorIndex( c )	((( c ) - '0' ) & 7 )
 diff --git a/cl_dll/health.cpp b/cl_dll/health.cpp
 index 117e099..fb87913 100644
 --- a/cl_dll/health.cpp
@@ -211,7 +321,7 @@ index 117e099..fb87913 100644
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..f3f595c 100644
+index 9ae956c..0673898 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
@@ -224,7 +334,15 @@ index 9ae956c..f3f595c 100644
  	SetGameType(); // call it first, so we will know gamedir at very early stage
  
  	HOOK_COMMAND_FUNC( "special", __CmdFunc_InputCommandSpecial, );
-@@ -354,6 +357,11 @@ void CHud :: Init( void )
+@@ -315,6 +318,7 @@ void CHud :: Init( void )
+ 	gEngfuncs.pfnHookUserMsg( "ReceiveW", __MsgFunc_ReceiveW );
+ 
+ 	CVAR_CREATE( "_vgui_menus", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
++	HudFont_Init();
+ 	CVAR_CREATE( "_cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
+ 	CVAR_CREATE( "_ah", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
+ 
+@@ -354,6 +358,11 @@ void CHud :: Init( void )
  
  	// The cvar was taken from the OpenAG client
  	m_pCvarColor = CVAR_CREATE( "hud_color", "255 160 0", FCVAR_ARCHIVE );
@@ -236,11 +354,39 @@ index 9ae956c..f3f595c 100644
  
  	if ( gEngfuncs.pfnGetCvarFloat( "developer" ) > 0.0f )
  	{
+@@ -470,6 +479,7 @@ void CHud :: VidInit( void )
+ 	m_hsprLogo = 0;
+ 
+ 	m_flScale = (float)TrueWidth / (float)ScreenWidth;
++	HudFont_VidInit();
+ 
+ 	m_iRes = 640;
+ 
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 0047462..aee2c20 100644
+index 0047462..08148c0 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
-@@ -248,6 +248,7 @@ private:
+@@ -38,6 +38,19 @@
+ #include "cvardef.h"
+ #include "utlstring.h"
+ 
++// CS:OPS: in-game text with the Steam fonts (hud_font.cpp)
++enum { HF_ENGINE = 0, HF_CREDITS = 1, HF_COUNT };
++void HudFont_Init( void );
++void HudFont_VidInit( void );
++bool HudFont_Active( void );
++int  HudFont_Height( int font );
++int  HudFont_CharWidth( int font, int ch );
++int  HudFont_StringWidth( int font, const char *str );
++int  HudFont_DrawCharByte( int font, int x, int y, int byte, int r, int g, int b, bool additive );
++int  HudFont_DrawString( int font, int x, int y, const char *str, int r, int g, int b, int a, bool additive, bool shadow );
++void HudFont_CenterPrint( const char *text );
++void HudFont_DrawCenterPrint( void );
++
+ #define MIN_ALPHA	 100	
+ #define	HUDELEM_ACTIVE	1
+ #define CHudMsgFunc(x) int MsgFunc_##x(const char *pszName, int iSize, void *buf)
+@@ -248,6 +261,7 @@ private:
  	cvar_t *xhair_size;
  	cvar_t *xhair_thick;
  	cvar_t *xhair_pad;
@@ -248,7 +394,7 @@ index 0047462..aee2c20 100644
  	cvar_t *xhair_dot;
  	cvar_t *xhair_t;
  	cvar_t *xhair_dynamic_scale;
-@@ -369,6 +370,8 @@ public:
+@@ -369,6 +383,8 @@ public:
  
  	int DrawScoreboard( float flTime );
  	int DrawTeams( float listslot );
@@ -257,7 +403,7 @@ index 0047462..aee2c20 100644
  	int DrawPlayers( float listslot, int nameoffset = 0, const char *team = NULL ); // returns the ypos where it finishes drawing
  
  	void DeathMsg( int killer, int victim );
-@@ -438,6 +441,11 @@ protected:
+@@ -438,6 +454,11 @@ protected:
  	cvar_t *hud_centerid;
  };
  
@@ -269,7 +415,7 @@ index 0047462..aee2c20 100644
  struct extra_player_info_t 
  {
  	short frags;
-@@ -803,6 +811,8 @@ public:
+@@ -803,6 +824,8 @@ public:
  	int Init( void );
  	int VidInit( void );
  	int Draw(float fTime);
@@ -278,7 +424,7 @@ index 0047462..aee2c20 100644
  	// set up the timer.
  	// [short]
  	CHudMsgFunc(RoundTime);
-@@ -811,6 +821,7 @@ public:
+@@ -811,6 +834,7 @@ public:
  	CHudMsgFunc(ShowTimer);
  
  	int m_right;
@@ -286,7 +432,23 @@ index 0047462..aee2c20 100644
  private:
  	int m_HUD_timer;
  	int m_iTime;
-@@ -1059,9 +1070,20 @@ public:
+@@ -1010,11 +1034,15 @@ public:
+ 
+ 	inline short GetCharWidth ( unsigned char ch )
+ 	{
++		if( HudFont_Active( ))
++			return HudFont_CharWidth( HF_CREDITS, ch < 128 ? ch : 'a' );
+ 		return m_scrinfo.charWidths[ ch ];
+ 	}
+ 
+ 	inline int GetCharHeight( )
+ 	{
++		if( HudFont_Active( ))
++			return HudFont_Height( HF_CREDITS );
+ 		return m_scrinfo.iCharHeight;
+ 	}
+ 
+@@ -1059,9 +1087,20 @@ public:
  	cvar_t *cl_viewbob;
  
  	cvar_t* m_pCvarColor;
@@ -1001,8 +1163,331 @@ index 31cdc06..fe50a0b 100644
 +	DrawAliveSide( t, true, leftEdge - pad, y, 235, 70, 70 );
 +	DrawAliveSide( ct, false, rightEdge + pad, y, 90, 150, 255 );
 +}
+diff --git a/cl_dll/hud_font.cpp b/cl_dll/hud_font.cpp
+new file mode 100644
+index 0000000..429a480
+--- /dev/null
++++ b/cl_dll/hud_font.cpp
+@@ -0,0 +1,317 @@
++/*
++hud_font.cpp -- CS:OPS in-game text with the fonts of the Steam version
++
++The Steam (VGUI2) engine draws the in-game text with Windows TrueType fonts:
++  - "EngineFont"  (Verdana, weight 600, drop shadow): chat, kill feed,
++    status bar, console strings drawn by the client
++  - "CreditsFont" (Trebuchet MS, weight 700, antialiased): HUD messages,
++    menus drawn with DrawHudString, center prints
++The sizes below follow valve/resource/TrackerScheme.res (one size per range of
++the real screen height). Xash3D draws those strings with its old bitmap fonts;
++here they go through the font renderer of the menu DLL (mainui), which builds
++the glyphs from the Windows fonts.
++
++hud_font 1 (default) uses these fonts, hud_font 0 the old bitmap ones.
++*/
++
++#include "hud.h"
++#include "cl_util.h"
++#include "draw_util.h"
++#include "utflib.h"
++#include <string.h>
++#include <math.h>
++#include "strl.h"
++
++extern IGameMenuExports *g_pMenu;
++extern byte g_color_table[][4];
++
++static cvar_t *hud_font;
++
++struct hudfont_t
++{
++	HFont handle;
++	int tall;      // real pixels
++	int height;    // real pixels (line height)
++};
++
++static hudfont_t s_fonts[HF_COUNT];
++static int s_builtForHeight = -1;
++static bool s_valid = false;
++
++// a font size per range of the real screen height (TrackerScheme.res)
++static int PickTall( int font, int yres )
++{
++	static const int engineRes[][2] = {
++		{ 599, 13 }, { 767, 15 }, { 1023, 16 }, { 1299, 21 }, { 1699, 28 },
++		{ 1899, 35 }, { 2499, 42 }, { 2999, 56 }, { 100000, 70 } };
++	static const int creditsRes[][2] = {
++		{ 599, 16 }, { 1023, 20 }, { 1299, 30 }, { 1699, 40 }, { 1899, 50 },
++		{ 2499, 60 }, { 2999, 80 }, { 100000, 100 } };
++
++	if( font == HF_CREDITS )
++	{
++		for( size_t i = 0; i < sizeof( creditsRes ) / sizeof( creditsRes[0] ); i++ )
++			if( yres <= creditsRes[i][0] )
++				return creditsRes[i][1];
++		return 20;
++	}
++
++	for( size_t i = 0; i < sizeof( engineRes ) / sizeof( engineRes[0] ); i++ )
++		if( yres <= engineRes[i][0] )
++			return engineRes[i][1];
++	return 15;
++}
++
++static void BuildFonts( void )
++{
++	int yres = TrueHeight;
++	s_builtForHeight = yres;
++	s_valid = false;
++
++	if( !g_pMenu || yres <= 0 )
++		return;
++
++	static const char *names[HF_COUNT] = { "Verdana", "Trebuchet MS" };
++	static const int weights[HF_COUNT] = { 600, 700 };
++
++	for( int i = 0; i < HF_COUNT; i++ )
++	{
++		int tall = PickTall( i, yres );
++		// the WinAPI backend of mainui adds 6 to the requested size
++		CFontBuilder builder( names[i], tall > 8 ? tall - 6 : 2, weights[i] );
++		HFont h = g_pMenu->BuildFont( builder );
++		if( h <= 0 )
++			return;
++
++		s_fonts[i].handle = h;
++		s_fonts[i].tall = tall;
++		s_fonts[i].height = g_pMenu->GetFontTall( h );
++		if( s_fonts[i].height <= 0 )
++			s_fonts[i].height = tall;
++	}
++
++	s_valid = true;
++}
++
++void HudFont_Init( void )
++{
++	hud_font = CVAR_CREATE( "hud_font", "1", FCVAR_ARCHIVE );
++}
++
++void HudFont_VidInit( void )
++{
++	s_builtForHeight = -1; // rebuild on next use (resolution may have changed)
++}
++
++bool HudFont_Active( void )
++{
++	if( !hud_font || hud_font->value <= 0.0f || !g_pMenu )
++		return false;
++
++	if( s_builtForHeight != TrueHeight )
++		BuildFonts();
++
++	return s_valid;
++}
++
++static inline float HudScale( void )
++{
++	return gHUD.m_flScale > 0.01f ? gHUD.m_flScale : 1.0f;
++}
++
++int HudFont_Height( int font )
++{
++	if( !HudFont_Active( ))
++		return 0;
++	return (int)ceilf( s_fonts[font].height / HudScale( ));
++}
++
++static int RealCharWidth( int font, int ch )
++{
++	if( ch == '\t' )
++		ch = ' ';
++	return g_pMenu->GetCharacterWidth( s_fonts[font].handle, ch, 0 );
++}
++
++int HudFont_CharWidth( int font, int ch )
++{
++	if( !HudFont_Active( ))
++		return 0;
++	if( ch < 32 )
++		return 0;
++	return (int)( RealCharWidth( font, ch ) / HudScale( ) + 0.5f );
++}
++
++// width in real pixels of an UTF-8 string, color codes (^0..^9) skipped
++static int RealStringWidth( int font, const char *str, bool stopAtNewline )
++{
++	utfstate_t state = { 0 };
++	int w = 0;
++
++	for( const char *p = str; *p; p++ )
++	{
++		if( *p == '\n' && stopAtNewline )
++			break;
++		if( *p == '^' && p[1] >= '0' && p[1] <= '9' )
++		{
++			p++;
++			continue;
++		}
++
++		uint32_t ch = Q_DecodeUTF8( &state, (unsigned char)*p );
++		if( !ch || ch < 32 )
++			continue;
++		w += RealCharWidth( font, ch );
++	}
++	return w;
++}
++
++int HudFont_StringWidth( int font, const char *str )
++{
++	if( !HudFont_Active( ) || !str )
++		return 0;
++	return (int)ceilf( RealStringWidth( font, str, true ) / HudScale( ));
++}
++
++/*
++Character-by-character drawing (TextMessageDrawChar) gets the bytes of an UTF-8
++string one at a time, in virtual HUD coordinates. The real position of the next
++character is remembered, so the spacing is exact even when the HUD is scaled.
++*/
++static utfstate_t s_byteState;
++static int s_nextVirtX = -100000, s_nextVirtY = -100000, s_nextRealX;
++
++static int DrawGlyphReal( int font, uint32_t ch, int xr, int yr, int r, int g, int b, int a, bool additive, bool shadow )
++{
++	if( ch == ' ' || ch == '\t' )
++		return RealCharWidth( font, ' ' );
++
++	if( shadow )
++		g_pMenu->DrawCharacter( s_fonts[font].handle, ch, xr + 1, yr + 1, 0, ( (unsigned)( a * 0.85f ) << 24 ), false );
++
++	return g_pMenu->DrawCharacter( s_fonts[font].handle, ch, xr, yr, 0,
++		( (unsigned)a << 24 ) | ( (unsigned)r << 16 ) | ( (unsigned)g << 8 ) | (unsigned)b, additive );
++}
++
++int HudFont_DrawCharByte( int font, int x, int y, int byte, int r, int g, int b, bool additive )
++{
++	if( !HudFont_Active( ))
++		return 0;
++
++	float s = HudScale( );
++	bool cont = ( x == s_nextVirtX && y == s_nextVirtY );
++	int xr = cont ? s_nextRealX : (int)( x * s + 0.5f );
++	int yr = (int)( y * s + 0.5f );
++
++	if( !cont )
++		memset( &s_byteState, 0, sizeof( s_byteState ));
++
++	uint32_t ch = Q_DecodeUTF8( &s_byteState, (unsigned char)byte );
++	int adv = 0;
++
++	if( ch >= 32 )
++	{
++		r = bound( 0, r, 255 ); g = bound( 0, g, 255 ); b = bound( 0, b, 255 );
++		adv = DrawGlyphReal( font, ch, xr, yr, r, g, b, 255, additive, false );
++	}
++
++	int xrEnd = xr + adv;
++	int advVirt = (int)( xrEnd / s + 0.5f ) - x;
++	if( advVirt < 0 )
++		advVirt = 0;
++
++	s_nextVirtX = x + advVirt;
++	s_nextVirtY = y;
++	s_nextRealX = xrEnd;
++	return advVirt;
++}
++
++int HudFont_DrawString( int font, int x, int y, const char *str, int r, int g, int b, int a, bool additive, bool shadow )
++{
++	if( !HudFont_Active( ) || !str )
++		return x;
++
++	float s = HudScale( );
++	int xr = (int)( x * s + 0.5f );
++	int yr = (int)( y * s + 0.5f );
++	int cr = r, cg = g, cb = b;
++	utfstate_t state = { 0 };
++
++	for( const char *p = str; *p && *p != '\n'; p++ )
++	{
++		if( *p == '^' && p[1] >= '0' && p[1] <= '9' )
++		{
++			p++;
++			if( gHUD.hud_colored && gHUD.hud_colored->value )
++			{
++				int idx = *p - '0';
++				cr = g_color_table[idx][0];
++				cg = g_color_table[idx][1];
++				cb = g_color_table[idx][2];
++			}
++			continue;
++		}
++
++		uint32_t ch = Q_DecodeUTF8( &state, (unsigned char)*p );
++		if( !ch || ch < 32 )
++			continue;
++
++		xr += DrawGlyphReal( font, ch, xr, yr, cr, cg, cb, a, additive, shadow );
++	}
++
++	return (int)( xr / s + 0.5f );
++}
++
++/*
++Center print (pfnCenterPrint): drawn here with the credits font, like the Steam
++version, instead of the engine's bitmap font. Lines centered, at 35% of the
++screen height, shown scr_centertime seconds (2 by default) then faded.
++*/
++static char s_centerText[1024];
++static float s_centerStart = -1.0f;
++
++void HudFont_CenterPrint( const char *text )
++{
++	strlcpy( s_centerText, text ? text : "", sizeof( s_centerText ));
++	s_centerStart = gHUD.m_flTime;
++}
++
++void HudFont_DrawCenterPrint( void )
++{
++	if( s_centerStart < 0.0f || !s_centerText[0] )
++		return;
++
++	float hold = gEngfuncs.pfnGetCvarFloat( "scr_centertime" );
++	if( hold <= 0.0f )
++		hold = 2.0f;
++
++	float t = gHUD.m_flTime - s_centerStart;
++	if( t < 0.0f || t > hold + 0.5f )
++	{
++		if( t > hold + 0.5f )
++			s_centerStart = -1.0f;
++		return;
++	}
++
++	float k = t > hold ? 1.0f - ( t - hold ) / 0.5f : 1.0f;
++	int lineH = HudFont_Height( HF_CREDITS );
++	int lines = 1;
++	for( const char *p = s_centerText; *p; p++ )
++		if( *p == '\n' && p[1] )
++			lines++;
++
++	int y = (int)( ScreenHeight * 0.35f ) - lines * lineH / 2;
++	const char *line = s_centerText;
++
++	while( line && *line )
++	{
++		int w = HudFont_StringWidth( HF_CREDITS, line );
++		int c = (int)( 255 * k );
++		HudFont_DrawString( HF_CREDITS, ( ScreenWidth - w ) / 2, y, line, c, c, c, 255, true, false );
++		y += lineH;
++
++		line = strchr( line, '\n' );
++		if( line )
++			line++;
++	}
++}
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..79b3688 100644
+index 9901bba..904e574 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
 @@ -100,6 +100,8 @@ int CHud :: Redraw( float flTime, int intermission )
@@ -1014,7 +1499,17 @@ index 9901bba..79b3688 100644
  	UpdateDefaultHUDColor();
  
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
-@@ -166,6 +168,12 @@ void CHud::UpdateDefaultHUDColor()
+@@ -122,6 +124,9 @@ int CHud :: Redraw( float flTime, int intermission )
+ 		m_Scoreboard.Draw( flTime );
+ 	}
+ 
++	if( m_pCvarDraw->value && !( m_iHideHUDDisplay & HIDEHUD_ALL ))
++		HudFont_DrawCenterPrint();
++
+ 	// are we in demo mode? do we need to draw the logo in the top corner?
+ 	if (m_iLogo)
+ 	{
+@@ -166,6 +171,12 @@ void CHud::UpdateDefaultHUDColor()
  {
  	int r, g, b;
  
@@ -1027,7 +1522,7 @@ index 9901bba..79b3688 100644
  	if (sscanf(m_pCvarColor->string, "%d %d %d", &r, &g, &b) == 3) {
  		r = max(r, 0);
  		g = max(g, 0);
-@@ -175,8 +183,40 @@ void CHud::UpdateDefaultHUDColor()
+@@ -175,8 +186,40 @@ void CHud::UpdateDefaultHUDColor()
  		g = min(g, 255);
  		b = min(b, 255);
  
@@ -1069,10 +1564,72 @@ index 9901bba..79b3688 100644
 +		FillRGBABlend( x, y, w, h, 11, 17, 25, (int)( a * k ) ); // #0B1119
 +}
 diff --git a/cl_dll/include/draw_util.h b/cl_dll/include/draw_util.h
-index 1fa2af1..12254fe 100644
+index 1fa2af1..c1023b7 100644
 --- a/cl_dll/include/draw_util.h
 +++ b/cl_dll/include/draw_util.h
-@@ -164,9 +164,16 @@ public:
+@@ -101,13 +101,20 @@ public:
+ 			color[0] = color[1] = color[2] = 1.0f;
+ 			return ret;
+ 		}
++		else if( HudFont_Active( ))
++		{
++			// like the engine: the color set before applies to this string only
++			int ret = HudFont_DrawString( HF_ENGINE, x, y, string, color[0] * 255, color[1] * 255, color[2] * 255, 255, false, true );
++			color[0] = color[1] = color[2] = 1.0f;
++			return ret;
++		}
+ 		else
+ 			return gEngfuncs.pfnDrawConsoleString( x, y, (char *)string );
+ 	}
+ 
+ 	static inline void SetConsoleTextColor( float r, float g, float b )
+ 	{
+-		if ( gHUD.hud_textmode->value )
++		if ( gHUD.hud_textmode->value || HudFont_Active( ))
+ 			color[0] = r, color[1] = g, color[2] = b;
+ 		else
+ 			gEngfuncs.pfnDrawSetTextColor( r, g, b );
+@@ -115,7 +122,7 @@ public:
+ 
+ 	static inline void SetConsoleTextColor( unsigned char r, unsigned char g, unsigned char b )
+ 	{
+-		if ( gHUD.hud_textmode->value )
++		if ( gHUD.hud_textmode->value || HudFont_Active( ))
+ 			color[0] = r / 255.0f, color[1] = g / 255.0f, color[2] = b / 255.0f;
+ 		else
+ 			gEngfuncs.pfnDrawSetTextColor( r / 255.0f, g / 255.0f, b / 255.0f );
+@@ -127,6 +134,10 @@ public:
+ 		{
+ 			return HudStringLen( (char *)szIt );
+ 		}
++		else if( HudFont_Active( ))
++		{
++			return HudFont_StringWidth( HF_ENGINE, szIt );
++		}
+ 		else
+ 		{
+ 			int _width;
+@@ -141,6 +152,8 @@ public:
+ 	{
+ 		if ( gHUD.hud_textmode->value )
+ 			*height = 13, *width = HudStringLen( (char *)szIt );
++		else if( HudFont_Active( ))
++			*height = HudFont_Height( HF_ENGINE ), *width = HudFont_StringWidth( HF_ENGINE, szIt );
+ 		else
+ 			gEngfuncs.pfnDrawConsoleStringLen( szIt, width, height );
+ 	}
+@@ -148,7 +161,9 @@ public:
+ 	static inline int TextMessageDrawChar( int x, int y, int number, int r, int g, int b, float scale = 0.0f )
+ 	{
+ 		int ret;
+-		if( scale && g_iMobileAPIVersion )
++		if( HudFont_Active( ))
++			ret = HudFont_DrawCharByte( HF_CREDITS, x, y, number, r, g, b, true );
++		else if( scale && g_iMobileAPIVersion )
+ 			ret = gMobileAPI.pfnDrawScaledCharacter( x, y, number, r, g, b, scale ) / gHUD.m_flScale;
+ 		else
+ 			ret = gEngfuncs.pfnDrawCharacter( x, y, number, r, g, b );
+@@ -164,9 +179,16 @@ public:
  
  	static inline void ScaleColors( int &r, int &g, int &b, const int a )
  	{
@@ -1105,6 +1662,61 @@ index c84f91a..e783408 100644
  
  	int InitBuiltinTextures();
  	void DrawPlayerLocation(int y);
+diff --git a/cl_dll/input.cpp b/cl_dll/input.cpp
+index c6579ca..3f20a2b 100644
+--- a/cl_dll/input.cpp
++++ b/cl_dll/input.cpp
+@@ -112,6 +112,33 @@ kbutton_t	in_score;
+ kbutton_t	in_break;
+ kbutton_t	in_graph;  // Display the netgraph
+ 
++/*
++============
++IN_ResetButtons
++
++CS:OPS: forget every held movement/action key. Called when the game window
++loses or regains focus (alt-tab), so a key whose release was never seen, or
++was seen under another key code (keyboard layout switch), can't stay stuck.
++============
++*/
++void IN_ResetButtons( void )
++{
++	kbutton_t *buttons[] = {
++		&in_left, &in_right, &in_forward, &in_back, &in_lookup, &in_lookdown,
++		&in_moveleft, &in_moveright, &in_strafe, &in_speed, &in_use, &in_jump,
++		&in_attack, &in_attack2, &in_up, &in_down, &in_duck, &in_reload,
++		&in_alt1, &in_break
++	};
++
++	for( size_t i = 0; i < sizeof( buttons ) / sizeof( buttons[0] ); i++ )
++	{
++		kbutton_t *b = buttons[i];
++		bool wasDown = ( b->state & 1 ) != 0;
++		b->down[0] = b->down[1] = 0;
++		b->state = wasDown ? 4 : 0; // impulse up if it was held
++	}
++}
++
+ struct kblist_t
+ {
+ 	kblist_t *next;
+diff --git a/cl_dll/input/input_xash3d.cpp b/cl_dll/input/input_xash3d.cpp
+index c86bb0a..4e33867 100644
+--- a/cl_dll/input/input_xash3d.cpp
++++ b/cl_dll/input/input_xash3d.cpp
+@@ -238,9 +238,11 @@ void DLLEXPORT IN_MouseEvent( int mstate )
+ 
+ // Stubs
+ 
++void IN_ResetButtons( void );
++
+ void DLLEXPORT IN_ClearStates ( void )
+ {
+-	//gEngfuncs.Con_Printf("IN_ClearStates\n");
++	IN_ResetButtons();
+ }
+ 
+ void  DLLEXPORT IN_ActivateMouse ( void )
 diff --git a/cl_dll/menu.cpp b/cl_dll/menu.cpp
 index 6775e27..240bdfe 100644
 --- a/cl_dll/menu.cpp

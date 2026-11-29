@@ -40,7 +40,7 @@
 #include <wchar.h>
 #include <stdarg.h>
 
-#define LAUNCHER_VERSION L"1.3.0"
+#define LAUNCHER_VERSION L"1.4.0"
 #define DISCORD_URL L"https://discord.gg/crHBr2Bgfw"
 #define DEFAULT_UPDATE_URL L"https://raw.githubusercontent.com/supakops/cs-ops/main/release/manifest.txt"
 #define MAX_FILES 2048
@@ -627,6 +627,12 @@ static int FindSteamHalfLife( wchar_t *out )
 
 typedef struct { long long files, bytes, done_bytes, done_files; int failed; } copystat_t;
 
+static int IsDownloadsDir( const wchar_t *name )
+{
+	size_t n = wcslen( name ), k = wcslen( L"_downloads" );
+	return n > k && !_wcsicmp( name + n - k, L"_downloads" );
+}
+
 static void CopyTree( const wchar_t *src, const wchar_t *dst, copystat_t *st, int count_only )
 {
 	wchar_t pat[MAX_PATH * 2];
@@ -646,6 +652,14 @@ static void CopyTree( const wchar_t *src, const wchar_t *dst, copystat_t *st, in
 		swprintf( d, MAX_PATH * 2, L"%ls\\%ls", dst, fd.cFileName );
 		if( fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY )
 		{
+			/* content downloaded from community servers (cstrike_downloads...) is not copied:
+			   the folder is only created, the game fills it again when needed */
+			if( IsDownloadsDir( fd.cFileName ))
+			{
+				if( !count_only )
+					CreateDirectoryW( d, NULL );
+				continue;
+			}
 			if( !( fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ))
 				CopyTree( s, d, st, count_only );
 			continue;
@@ -696,6 +710,11 @@ static int InstallFromSteam( void )
 	SetStatus( ST_BUSY, 0, L"Installing: copying your Steam Half-Life...", L"Your Steam folder is not modified." );
 	CopyTree( hl, g_game, &st, 1 );
 	CopyTree( hl, g_game, &st, 0 );
+	{
+		wchar_t dl[MAX_PATH];
+		swprintf( dl, MAX_PATH, L"%ls\\cstrike_downloads", g_game );
+		CreateDirectoryW( dl, NULL );
+	}
 	if( st.failed || !GameInstalled( ))
 	{
 		wchar_t det[200];
@@ -1250,7 +1269,7 @@ static LRESULT CALLBACK RulesProc( HWND h, UINT msg, WPARAM wp, LPARAM lp )
 static float g_scale = 1.0f;
 #define S( x ) ( (int)(( x ) * g_scale + 0.5f ))
 
-enum { B_PLAY, B_DISCORD, B_RULES, B_LOGS, B_FOLDER, B_CHECK, B_COUNT };
+enum { B_PLAY, B_DISCORD, B_RULES, B_LOGS, B_FOLDER, B_CLEAN, B_CHECK, B_COUNT };
 static RECT g_btn[B_COUNT];
 static int g_hot = -1, g_down = -1;
 static HFONT g_fTitle, g_fSub, g_fBody, g_fBtn, g_fPlay, g_fSmall;
@@ -1271,7 +1290,7 @@ static void Layout( void )
 {
 	SetRect( &g_btn[B_PLAY], S( 560 ), S( 150 ), S( 830 ), S( 232 ));
 	for( int i = B_DISCORD; i < B_COUNT; i++ )
-		SetRect( &g_btn[i], S( 560 ), S( 244 + ( i - B_DISCORD ) * 41 ), S( 830 ), S( 279 + ( i - B_DISCORD ) * 41 ));
+		SetRect( &g_btn[i], S( 560 ), S( 244 + ( i - B_DISCORD ) * 34 ), S( 830 ), S( 274 + ( i - B_DISCORD ) * 34 ));
 }
 
 static HFONT MakeFont( int px, int weight )
@@ -1300,7 +1319,7 @@ static int ButtonEnabled( int b )
 	EnterCriticalSection( &ui.cs );
 	if( b == B_PLAY )
 		en = ui.state == ST_NEED_HL || ( ui.state != ST_BUSY && ui.playable );
-	else if( b == B_CHECK )
+	else if( b == B_CHECK || b == B_CLEAN )
 		en = ui.state != ST_BUSY;
 	else
 		en = 1;
@@ -1346,7 +1365,7 @@ static void Paint( HWND h )
 		notes[0] ? notes : L"Release notes will show up here after the first update.", DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS );
 
 	/* buttons */
-	static const wchar_t *labels[B_COUNT] = { L"PLAY", L"Join our Discord", L"Rules", L"Bug report logs", L"Game folder", L"Check for updates" };
+	static const wchar_t *labels[B_COUNT] = { L"PLAY", L"Join our Discord", L"Rules", L"Bug report logs", L"Game folder", L"Clean downloaded content", L"Check for updates" };
 	for( int i = 0; i < B_COUNT; i++ )
 	{
 		RECT r = g_btn[i];
@@ -1428,6 +1447,133 @@ static void ChooseHalfLife( void )
 	CoTaskMemFree( pidl );
 }
 
+/* ----------------------------------------------------------------------- */
+/* content downloaded from community servers (game\*_downloads)            */
+/* ----------------------------------------------------------------------- */
+static void TreeSize( const wchar_t *dir, long long *files, long long *bytes )
+{
+	wchar_t pat[MAX_PATH * 2];
+	WIN32_FIND_DATAW fd;
+	swprintf( pat, MAX_PATH * 2, L"%ls\\*", dir );
+	HANDLE h = FindFirstFileW( pat, &fd );
+	if( h == INVALID_HANDLE_VALUE )
+		return;
+	do
+	{
+		wchar_t s[MAX_PATH * 2];
+		if( !wcscmp( fd.cFileName, L"." ) || !wcscmp( fd.cFileName, L".." ))
+			continue;
+		swprintf( s, MAX_PATH * 2, L"%ls\\%ls", dir, fd.cFileName );
+		if( fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY )
+		{
+			if( !( fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ))
+				TreeSize( s, files, bytes );
+			continue;
+		}
+		( *files )++;
+		*bytes += ( (long long)fd.nFileSizeHigh << 32 ) | fd.nFileSizeLow;
+	} while( FindNextFileW( h, &fd ));
+	FindClose( h );
+}
+
+/* empties "dir" (keeps the folder itself), returns the number of items that could not be removed */
+static int EmptyTree( const wchar_t *dir )
+{
+	wchar_t pat[MAX_PATH * 2];
+	WIN32_FIND_DATAW fd;
+	int failed = 0;
+	swprintf( pat, MAX_PATH * 2, L"%ls\\*", dir );
+	HANDLE h = FindFirstFileW( pat, &fd );
+	if( h == INVALID_HANDLE_VALUE )
+		return 0;
+	do
+	{
+		wchar_t s[MAX_PATH * 2];
+		if( !wcscmp( fd.cFileName, L"." ) || !wcscmp( fd.cFileName, L".." ))
+			continue;
+		swprintf( s, MAX_PATH * 2, L"%ls\\%ls", dir, fd.cFileName );
+		if( fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY )
+		{
+			/* never follow a link out of the folder: only remove the link itself */
+			if( !( fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ))
+				failed += EmptyTree( s );
+			if( !RemoveDirectoryW( s ))
+				failed++;
+			continue;
+		}
+		if( fd.dwFileAttributes & FILE_ATTRIBUTE_READONLY )
+			SetFileAttributesW( s, fd.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY );
+		if( !DeleteFileW( s ))
+			failed++;
+	} while( FindNextFileW( h, &fd ));
+	FindClose( h );
+	return failed;
+}
+
+static void CleanDownloads( void )
+{
+	wchar_t pat[MAX_PATH], dirs[16][MAX_PATH];
+	WIN32_FIND_DATAW fd;
+	int ndirs = 0;
+	long long files = 0, bytes = 0;
+
+	if( !GameInstalled( ))
+	{
+		MessageBoxW( g_wnd, L"The game is not installed yet.", L"CS:OPS", MB_ICONINFORMATION );
+		return;
+	}
+	if( ProcessRunning( L"xash3d.exe", 0 ))
+	{
+		MessageBoxW( g_wnd, L"Close the game first, then try again.", L"CS:OPS", MB_ICONWARNING );
+		return;
+	}
+
+	swprintf( pat, MAX_PATH, L"%ls\\*_downloads", g_game );
+	HANDLE h = FindFirstFileW( pat, &fd );
+	if( h != INVALID_HANDLE_VALUE )
+	{
+		do
+		{
+			if(( fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) && !( fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT )
+				&& IsDownloadsDir( fd.cFileName ) && ndirs < 16 )
+			{
+				swprintf( dirs[ndirs], MAX_PATH, L"%ls\\%ls", g_game, fd.cFileName );
+				TreeSize( dirs[ndirs], &files, &bytes );
+				ndirs++;
+			}
+		} while( FindNextFileW( h, &fd ));
+		FindClose( h );
+	}
+
+	if( !files )
+	{
+		MessageBoxW( g_wnd, L"There is no downloaded content to clean.", L"CS:OPS", MB_ICONINFORMATION );
+		return;
+	}
+
+	wchar_t q[400];
+	swprintf( q, 400, L"Delete %lld file(s) (%.1f MB) downloaded from community servers?\n\n"
+		L"Maps, models, sounds and sprays from servers you joined. They will be downloaded again when you join a server that uses them.",
+		files, bytes / 1048576.0 );
+	if( MessageBoxW( g_wnd, q, L"Clean downloaded content", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2 ) != IDYES )
+		return;
+
+	HCURSOR old = SetCursor( LoadCursor( NULL, IDC_WAIT ));
+	int failed = 0;
+	for( int i = 0; i < ndirs; i++ )
+		failed += EmptyTree( dirs[i] );
+	swprintf( pat, MAX_PATH, L"%ls\\cstrike_downloads", g_game );
+	CreateDirectoryW( pat, NULL );
+	SetCursor( old );
+
+	LogLine( L"clean downloads: %lld files, %.1f MB, %d not removed", files, bytes / 1048576.0, failed );
+	if( failed )
+		swprintf( q, 400, L"Done, but %d item(s) could not be removed (in use or protected).", failed );
+	else
+		swprintf( q, 400, L"Done: %.1f MB freed.", bytes / 1048576.0 );
+	MessageBoxW( g_wnd, q, L"CS:OPS", failed ? MB_ICONWARNING : MB_ICONINFORMATION );
+}
+
 static void Click( int b )
 {
 	switch( b )
@@ -1453,6 +1599,9 @@ static void Click( int b )
 		break;
 	case B_DISCORD:
 		ShellExecuteW( NULL, L"open", DISCORD_URL, NULL, NULL, SW_SHOWNORMAL );
+		break;
+	case B_CLEAN:
+		CleanDownloads( );
 		break;
 	case B_CHECK:
 		StartWorker( );
