@@ -105,8 +105,11 @@ FR = {
 "RECONNECT  %d:%02d": "RECONNEXION  %d:%02d", "PARTY INVITE": "INVITATION DE GROUPE", "BRONZE": "BRONZE", "SILVER": "ARGENT", "GOLD": "OR",
 "PLATINUM": "PLATINE", "DIAMOND": "DIAMANT", "ELITE": "ÉLITE", "UNRANKED": "NON CLASSÉ", "INVITED": "INVITÉ", "INVITE": "INVITER",
 "RANKED MATCH:  %s": "MATCH CLASSÉ :  %s",
-"Map:  %s\n\nScore:  %d - %d%s%s\n\nKills / deaths:  %d / %d\n\nELO:  %d  (%+d)\n\nYour matches and demos are in the Ranked page (History, Demos).":
- "Carte :  %s\n\nScore :  %d - %d%s%s\n\nÉliminations / morts :  %d / %d\n\nELO :  %d  (%+d)\n\nVos matchs et vos démos sont dans la page Classé (Historique, Démos).",
+"Map:  %s\n\nScore:  %d - %d%s%s\n\nKills / deaths:  %d / %d\n\n": "Carte :  %s\n\nScore :  %d - %d%s%s\n\nÉliminations / morts :  %d / %d\n\n",
+"ADR:  %d     Headshots:  %d%%     MVP:  %d\n\n": "ADR :  %d     Tirs à la tête :  %d%%     MVP :  %d\n\n",
+"Multi-kills:  %s\n\n": "Éliminations multiples :  %s\n\n",
+"ELO:  %d  (%+d)\n\nYour matches and demos are in the Ranked page (History, Demos).": "ELO :  %d  (%+d)\n\nVos matchs et vos démos sont dans la page Classé (Historique, Démos).",
+"HEADSHOTS": "TIRS À LA TÊTE", "MVP": "MVP", "ADR": "ADR",
 "   playing ": "   en ", "%02d/%02d/%04d %02d:%02d   %s   (ranked)": "%02d/%02d/%04d %02d:%02d   %s   (classé)",
 "Matchmaking": "Matchmaking", "Demos": "Démos", "DEMOS": "DÉMOS", "WATCH": "REGARDER", "Watch this demo": "Regarder cette démo", "Find match": "Chercher un match",
 "Search a 5v5 ranked match against players close to you": "Chercher un match classé 5v5 contre des joueurs proches de vous",
@@ -141,4 +144,7 @@ FR = {
 "Auto buy ammo": "Acheter les munitions", "SECONDARY AMMO": "MUNITIONS SECONDAIRES",
 # HUD (client.dll)
 "Say": "Dire", "Say (team)": "Dire (équipe)",
+# demo player bar (client.dll)
+"Next round...": "Manche suivante...", "Paused": "En pause", "Playing": "Lecture",
+"Space: pause    Left / Right: 10 s    Down / Up: speed    N: next round    H: hide": "Espace : pause    Gauche / Droite : 10 s    Bas / Haut : vitesse    N : manche suivante    H : masquer",
 }

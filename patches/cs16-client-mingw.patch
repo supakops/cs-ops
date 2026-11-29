@@ -299,6 +299,209 @@ index 39ae6c6..e993ca2 100644
  inline void GetTeamColor( int &r, int &g, int &b, int teamIndex )
  {
  	r = 255;
+diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
+index 4a47e75..3c1f6fc 100644
+--- a/cl_dll/death.cpp
++++ b/cl_dll/death.cpp
+@@ -162,6 +162,8 @@ int CHudDeathNotice :: Draw( float flTime )
+ }
+ 
+ // This message handler may be better off elsewhere
++void RankedStats_OnDeath( int killer, int victim, int headshot ); // ranked_stats.cpp
++
+ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbuf )
+ {
+ 	m_iFlags |= HUD_DRAW;
+@@ -179,6 +181,7 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
+ 	//if (gViewPort)
+ 	//	gViewPort->DeathMsg( killer, victim );
+ 	gHUD.m_Scoreboard.DeathMsg( killer, victim );
++	RankedStats_OnDeath( killer, victim, headshot ); // CS:OPS: ranked match stats
+ 
+ 	gHUD.m_Spectator.DeathMessage(victim);
+ 	int i;
+diff --git a/cl_dll/demobar.cpp b/cl_dll/demobar.cpp
+new file mode 100644
+index 0000000..1d6a361
+--- /dev/null
++++ b/cl_dll/demobar.cpp
+@@ -0,0 +1,176 @@
++/*
++demobar.cpp - CS:OPS demo player bar
++
++While a demo plays, a bar at the bottom of the screen shows the time line,
++the speed and the keys:
++  Space          pause / resume
++  Left / Right   10 s back / forward
++  Down / Up      slower / faster (x0.25 to x8)
++  N              next round (fast forward until the next round starts)
++  H              hide / show the bar
++The engine does the work (demo_pause, demo_setspeed, demo_skip, demo_seek;
++demo_time / demo_length / demo_paused / demo_speed cvars).
++*/
++#include "hud.h"
++#include "cl_util.h"
++#include "draw_util.h"
++#include "vgui_parser.h"
++#include "keydefs.h"
++#include "demo_api.h"
++#include <string.h>
++#include <stdio.h>
++
++int g_iDemoRoundMark; // incremented on every new round (ResetHUD), see hud_msg.cpp
++
++static bool s_hidden;
++static bool s_skipRound;
++static int s_skipMark;
++static float s_speedBeforeSkip = 1.0f;
++
++static const float s_speeds[] = { 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f };
++#define NUM_SPEEDS ( sizeof( s_speeds ) / sizeof( s_speeds[0] ))
++
++static bool DemoBar_Playing( void )
++{
++	return gEngfuncs.pDemoAPI && gEngfuncs.pDemoAPI->IsPlayingback();
++}
++
++static void DemoBar_SetSpeed( float sp )
++{
++	char cmd[64];
++	snprintf( cmd, sizeof( cmd ), "demo_setspeed %g\n", sp );
++	gEngfuncs.pfnClientCmd( cmd );
++}
++
++static int DemoBar_SpeedIndex( void )
++{
++	float cur = gEngfuncs.pfnGetCvarFloat( "demo_speed" );
++	int best = 2;
++	for( int i = 0; i < (int)NUM_SPEEDS; i++ )
++		if( fabs( s_speeds[i] - cur ) < fabs( s_speeds[best] - cur ))
++			best = i;
++	return best;
++}
++
++// returns 0 when the key was used by the demo bar
++int DemoBar_Key( int down, int keynum )
++{
++	if( !DemoBar_Playing( ))
++	{
++		s_skipRound = false;
++		return 1;
++	}
++	if( !down )
++	{
++		switch( keynum )
++		{
++		case K_SPACE: case K_LEFTARROW: case K_RIGHTARROW: case K_UPARROW: case K_DOWNARROW: case 'n': case 'h':
++			return 0;
++		}
++		return 1;
++	}
++
++	switch( keynum )
++	{
++	case K_SPACE:
++		gEngfuncs.pfnClientCmd( "demo_pause\n" );
++		return 0;
++	case K_LEFTARROW:
++		gEngfuncs.pfnClientCmd( "demo_skip -10\n" );
++		return 0;
++	case K_RIGHTARROW:
++		gEngfuncs.pfnClientCmd( "demo_skip 10\n" );
++		return 0;
++	case K_UPARROW:
++	{
++		int i = DemoBar_SpeedIndex();
++		if( i + 1 < (int)NUM_SPEEDS ) DemoBar_SetSpeed( s_speeds[i + 1] );
++		s_skipRound = false;
++		return 0;
++	}
++	case K_DOWNARROW:
++	{
++		int i = DemoBar_SpeedIndex();
++		if( i > 0 ) DemoBar_SetSpeed( s_speeds[i - 1] );
++		s_skipRound = false;
++		return 0;
++	}
++	case 'n':
++		if( !s_skipRound )
++		{
++			s_speedBeforeSkip = gEngfuncs.pfnGetCvarFloat( "demo_speed" );
++			if( s_speedBeforeSkip <= 0.0f || s_speedBeforeSkip > 8.0f ) s_speedBeforeSkip = 1.0f;
++			s_skipMark = g_iDemoRoundMark;
++			s_skipRound = true;
++			if( gEngfuncs.pfnGetCvarFloat( "demo_paused" ))
++				gEngfuncs.pfnClientCmd( "demo_pause\n" );
++			DemoBar_SetSpeed( 20.0f );
++		}
++		return 0;
++	case 'h':
++		s_hidden = !s_hidden;
++		return 0;
++	}
++	return 1;
++}
++
++static void FormatTime( char *out, size_t len, float t )
++{
++	int s = t < 0 ? 0 : (int)t;
++	snprintf( out, len, "%d:%02d", s / 60, s % 60 );
++}
++
++void DemoBar_Draw( void )
++{
++	if( !DemoBar_Playing( ))
++	{
++		s_skipRound = false;
++		return;
++	}
++
++	// next round reached: back to the speed used before
++	if( s_skipRound && g_iDemoRoundMark != s_skipMark )
++	{
++		s_skipRound = false;
++		DemoBar_SetSpeed( s_speedBeforeSkip );
++	}
++
++	if( s_hidden )
++		return;
++
++	const float t = gEngfuncs.pfnGetCvarFloat( "demo_time" );
++	const float len = gEngfuncs.pfnGetCvarFloat( "demo_length" );
++	const bool paused = gEngfuncs.pfnGetCvarFloat( "demo_paused" ) != 0.0f;
++	const float speed = gEngfuncs.pfnGetCvarFloat( "demo_speed" );
++
++	const int lh = gHUD.GetCharHeight() > 0 ? gHUD.GetCharHeight() : 16;
++	const int h = lh * 3 + 18;
++	const int w = ScreenWidth * 7 / 10;
++	const int x = ( ScreenWidth - w ) / 2;
++	const int y = ScreenHeight - h - 12;
++
++	FillRGBABlend( x, y, w, h, 11, 17, 25, 200 );
++	FillRGBABlend( x, y, w, 2, 229, 163, 43, 255 );
++
++	// time line
++	const int bx = x + 14, bw = w - 28, by = y + 10, bh = 6;
++	FillRGBABlend( bx, by, bw, bh, 45, 60, 75, 255 );
++	if( len > 0.0f )
++	{
++		int fw = (int)( bw * ( t / len ));
++		if( fw > bw ) fw = bw;
++		if( fw > 0 ) FillRGBABlend( bx, by, fw, bh, 229, 163, 43, 255 );
++	}
++
++	// time, state, speed
++	char a[32], b[32], line[160];
++	FormatTime( a, sizeof( a ), t );
++	FormatTime( b, sizeof( b ), len );
++	const char *state = s_skipRound ? Localize( "Next round..." ) : ( paused ? Localize( "Paused" ) : Localize( "Playing" ));
++	snprintf( line, sizeof( line ), "%s / %s     %s     x%g", a, b, state, speed );
++	DrawUtils::DrawHudString( bx, by + bh + 6, bx + bw, line, 255, 255, 255 );
++
++	// keys
++	DrawUtils::DrawHudString( bx, by + bh + 8 + lh, bx + bw,
++		Localize( "Space: pause    Left / Right: 10 s    Down / Up: speed    N: next round    H: hide" ), 184, 194, 206 );
++}
 diff --git a/cl_dll/draw_util.cpp b/cl_dll/draw_util.cpp
 index 03628c5..0164689 100644
 --- a/cl_dll/draw_util.cpp
@@ -1102,7 +1305,7 @@ index 598f8ea..897a2cb 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..f45bb86 100644
+index 31cdc06..cc6d047 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -1139,7 +1342,7 @@ index 31cdc06..f45bb86 100644
  
  	SPR_Set(gHUD.GetSprite(m_HUD_timer), r, g, b);
  	SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_timer));
-@@ -116,6 +134,8 @@ int CHudTimer::Draw( float fTime )
+@@ -116,21 +134,35 @@ int CHudTimer::Draw( float fTime )
  
  	m_right = DrawUtils::DrawHudNumber2(x, y, true, 2, seconds, r, g, b);
  
@@ -1148,8 +1351,20 @@ index 31cdc06..f45bb86 100644
  	return 1;
  }
  
-@@ -125,12 +145,14 @@ int CHudTimer::MsgFunc_RoundTime(const char *pszName, int iSize, void *pbuf)
++extern int g_iDemoRoundMark; // demobar.cpp
++
+ int CHudTimer::MsgFunc_RoundTime(const char *pszName, int iSize, void *pbuf)
+ {
+ 	BufferReader reader( pszName, pbuf, iSize );
  	m_iTime = reader.ReadShort();
++
++	// CS:OPS: a new round for the demo player's "next round" (RoundTime comes at the start of the
++	// freeze time and again when it ends: only the first one of a round counts)
++	static float lastMark = -1000.0f;
++	const float now = gEngfuncs.GetClientTime();
++	if( now < lastMark || now - lastMark > 12.0f )
++		g_iDemoRoundMark++;
++	lastMark = now;
  	m_fStartTime = gHUD.m_flTime;
  	m_iFlags = HUD_DRAW;
 +	m_bBombPlanted = false;
@@ -1163,7 +1378,7 @@ index 31cdc06..f45bb86 100644
  	return 1;
  }
  
-@@ -266,3 +288,67 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+@@ -266,3 +298,67 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
@@ -1555,7 +1770,7 @@ index 0000000..429a480
 +	}
 +}
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..0960964 100644
+index 9901bba..99b50d1 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
 @@ -17,6 +17,7 @@
@@ -1566,16 +1781,58 @@ index 9901bba..0960964 100644
  #include "cl_util.h"
  #include "triangleapi.h"
  
-@@ -88,6 +89,8 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -24,6 +25,40 @@
+ 
+ #include "draw_util.h"
+ 
++// CS:OPS: "T 8 - 5 CT" (own team first) for Discord Rich Presence (engine cvar cl_rp_score)
++void DemoBar_Draw( void ); // demobar.cpp
++
++static void CL_UpdateRichPresenceScore( float flTime )
++{
++	static float next;
++	static char last[64];
++	if( flTime < next && flTime > next - 5.0f )
++		return;
++	next = flTime + 1.0f;
++
++	int t = -1, ct = -1;
++	for( int i = 0; i <= MAX_TEAMS; i++ )
++	{
++		if( !stricmp( g_TeamInfo[i].name, "TERRORIST" )) t = g_TeamInfo[i].frags;
++		else if( !stricmp( g_TeamInfo[i].name, "CT" )) ct = g_TeamInfo[i].frags;
++	}
++	char buf[64] = "";
++	if( t >= 0 && ct >= 0 )
++	{
++		cl_entity_t *me = gEngfuncs.GetLocalPlayer();
++		int team = me ? g_PlayerExtraInfo[me->index].teamnumber : 0;
++		if( team == TEAM_TERRORIST )
++			snprintf( buf, sizeof( buf ), "T %d - %d CT", t, ct );
++		else
++			snprintf( buf, sizeof( buf ), "CT %d - %d T", ct, t );
++	}
++	if( strcmp( buf, last ))
++	{
++		strcpy( last, buf );
++		gEngfuncs.Cvar_Set( "cl_rp_score", buf );
++	}
++}
++
+ #define MAX_LOGO_FRAMES 56
+ 
+ int grgLogoFrame[MAX_LOGO_FRAMES] = 
+@@ -88,6 +123,9 @@ int CHud :: Redraw( float flTime, int intermission )
  	m_flTimeDelta = (double)m_flTime - m_fOldTime;
  	static int m_flShotTime = 0;
  
 +	CL_UpdateTeamColors(); // CS:OPS: cl_colorblind
++	CL_UpdateRichPresenceScore( flTime ); // CS:OPS: score shown in Discord
 +
  	// Clock was reset, reset delta
  	if ( m_flTimeDelta < 0 )
  		m_flTimeDelta = 0;
-@@ -100,6 +103,8 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -100,6 +138,8 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	m_iIntermission = intermission;
  
@@ -1584,7 +1841,7 @@ index 9901bba..0960964 100644
  	UpdateDefaultHUDColor();
  
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
-@@ -122,6 +127,11 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -122,6 +162,12 @@ int CHud :: Redraw( float flTime, int intermission )
  		m_Scoreboard.Draw( flTime );
  	}
  
@@ -1592,11 +1849,12 @@ index 9901bba..0960964 100644
 +		HudFont_DrawCenterPrint();
 +
 +	SayText_DrawInput(); // CS:OPS: chat input line under the chat
++	DemoBar_Draw(); // CS:OPS: demo player bar
 +
  	// are we in demo mode? do we need to draw the logo in the top corner?
  	if (m_iLogo)
  	{
-@@ -166,6 +176,12 @@ void CHud::UpdateDefaultHUDColor()
+@@ -166,6 +212,12 @@ void CHud::UpdateDefaultHUDColor()
  {
  	int r, g, b;
  
@@ -1609,7 +1867,7 @@ index 9901bba..0960964 100644
  	if (sscanf(m_pCvarColor->string, "%d %d %d", &r, &g, &b) == 3) {
  		r = max(r, 0);
  		g = max(g, 0);
-@@ -175,8 +191,40 @@ void CHud::UpdateDefaultHUDColor()
+@@ -175,8 +227,40 @@ void CHud::UpdateDefaultHUDColor()
  		g = min(g, 255);
  		b = min(b, 255);
  
@@ -1750,7 +2008,7 @@ index c84f91a..e783408 100644
  	int InitBuiltinTextures();
  	void DrawPlayerLocation(int y);
 diff --git a/cl_dll/input.cpp b/cl_dll/input.cpp
-index c6579ca..3f20a2b 100644
+index c6579ca..7ddf008 100644
 --- a/cl_dll/input.cpp
 +++ b/cl_dll/input.cpp
 @@ -112,6 +112,33 @@ kbutton_t	in_score;
@@ -1787,6 +2045,19 @@ index c6579ca..3f20a2b 100644
  struct kblist_t
  {
  	kblist_t *next;
+@@ -365,8 +392,12 @@ HUD_Key_Event
+ Return 1 to allow engine to process the key, otherwise, act on it as needed
+ ============
+ */
++int DemoBar_Key( int down, int keynum ); // demobar.cpp
++
+ int DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCurrentBinding )
+ {
++	if( !DemoBar_Key( down, keynum ))
++		return 0; // CS:OPS: demo player keys
+ 	if( g_pMenu )
+ 		g_pMenu->Key( keynum, down );
+ 
 diff --git a/cl_dll/input/input_xash3d.cpp b/cl_dll/input/input_xash3d.cpp
 index c86bb0a..4e33867 100644
 --- a/cl_dll/input/input_xash3d.cpp
@@ -1971,10 +2242,10 @@ index 0000000..ab65bcd
 +}
 diff --git a/cl_dll/ranked.cpp b/cl_dll/ranked.cpp
 new file mode 100644
-index 0000000..ddf093f
+index 0000000..fc1afbf
 --- /dev/null
 +++ b/cl_dll/ranked.cpp
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,378 @@
 +/*
 +ranked.cpp - cstest: records the result of ranked (matchmaking) matches
 +
@@ -2019,6 +2290,12 @@ index 0000000..ddf093f
 +static float s_nextSnapshot;
 +static int   s_elo = RANKED_ELO_START, s_seq = 0;
 +static bool  s_tampered;
++static long long s_lastWhen;  // unix time of the last record built
++
++void RankedStats_Init( void );   // ranked_stats.cpp
++void RankedStats_Frame( void );
++void RankedStats_Leave( void );
++void RankedStats_Save( long long when );
 +
 +static void Ranked_Path( char *out, size_t size, const char *file )
 +{
@@ -2197,7 +2474,8 @@ index 0000000..ddf093f
 +	for( char *p = map; *p; p++ )
 +		if( *p == '|' ) *p = '_';
 +
-+	Ranked_Sign( out, size, (long long)time( NULL ), map[0] ? map : "unknown", result, myscore, enemyscore,
++	s_lastWhen = (long long)time( NULL );
++	Ranked_Sign( out, size, s_lastWhen, map[0] ? map : "unknown", result, myscore, enemyscore,
 +		g_PlayerExtraInfo[local].frags, g_PlayerExtraInfo[local].deaths, myteam == 1 ? "T" : "CT", before, after );
 +	return true;
 +}
@@ -2288,6 +2566,7 @@ index 0000000..ddf093f
 +{
 +	gEngfuncs.pfnAddCommand( "ranked_flush", Ranked_Flush_f );
 +	gEngfuncs.pfnAddCommand( "ranked_void", Ranked_Void_f );
++	RankedStats_Init();
 +}
 +
 +// called every frame from CHud::Redraw
@@ -2300,8 +2579,11 @@ index 0000000..ddf093f
 +		// out of the match: the snapshot stays until the broker decides
 +		// (reconnection, abandon or cancelled match)
 +		s_recorded = false;
++		RankedStats_Leave();
 +		return;
 +	}
++
++	RankedStats_Frame(); // CS:OPS: rounds, damage, kills, multi-kills, MVP
 +
 +	// keep the exported ELO authoritative (a console edit is overwritten)
 +	if( gEngfuncs.pfnGetCvarFloat( "mm_elo" ) != (float)s_elo )
@@ -2315,6 +2597,7 @@ index 0000000..ddf093f
 +		if( Ranked_BuildRecord( record, sizeof( record ), 0 ))
 +		{
 +			Ranked_AppendHistory( record );
++			RankedStats_Save( s_lastWhen );
 +			Ranked_Path( path, sizeof( path ), "current.txt" );
 +			remove( path );
 +			s_recorded = true;
@@ -2485,6 +2768,195 @@ index 0000000..a2b57d1
 +}
 +
 +#endif // RANKED_SIG_H
+diff --git a/cl_dll/ranked_stats.cpp b/cl_dll/ranked_stats.cpp
+new file mode 100644
+index 0000000..bbbd694
+--- /dev/null
++++ b/cl_dll/ranked_stats.cpp
+@@ -0,0 +1,183 @@
++/*
++ranked_stats.cpp - CS:OPS: match stats of ranked matches
++
++During a ranked match the client counts, for the local player:
++  rounds played, damage dealt to enemies (ADR), kills, headshots,
++  multi-kill rounds (2K, 3K, 4K, 5K) and MVP rounds.
++Damage comes from the host's engine ("mm_dmg <attacker> <victim> <health lost>",
++see sv_main.c SV_RankedDamageFrame), kills from DeathMsg, rounds from the team scores.
++MVP of a round: the player of the winning team with the most kills that round
++(most damage breaks a tie).
++
++When the match is recorded (ranked.cpp), a line is appended to ranked/stats.txt:
++  time|rounds|damage|kills|headshots|2k|3k|4k|5k|mvp
++"time" is the unix time of the matching line of history.txt. 50 lines are kept.
++These numbers are informative: they are not part of the signed ELO history.
++*/
++#include "hud.h"
++#include "cl_util.h"
++#include "parsemsg.h"
++#include <stdio.h>
++#include <string.h>
++#include <stdlib.h>
++
++extern extra_player_info_t g_PlayerExtraInfo[MAX_PLAYERS+1];
++extern hud_player_info_t   g_PlayerInfoList[MAX_PLAYERS+1];
++extern team_info_t         g_TeamInfo[MAX_TEAMS+1];
++
++static int s_roundKills[MAX_PLAYERS + 1];
++static int s_roundDmg[MAX_PLAYERS + 1];
++static int s_rounds, s_dmg, s_kills, s_hs, s_multi[6], s_mvp;
++static int s_lastT = -1, s_lastCT = -1;
++
++static int RS_Local( void )
++{
++	for( int i = 1; i <= MAX_PLAYERS; i++ )
++		if( g_PlayerInfoList[i].thisplayer )
++			return i;
++	return -1;
++}
++
++static bool RS_InMatch( void )
++{
++	return gEngfuncs.pfnGetCvarFloat( "mm_inmatch" ) != 0.0f;
++}
++
++static void RS_ResetRound( void )
++{
++	memset( s_roundKills, 0, sizeof( s_roundKills ));
++	memset( s_roundDmg, 0, sizeof( s_roundDmg ));
++}
++
++static void RS_ResetMatch( void )
++{
++	RS_ResetRound();
++	s_rounds = s_dmg = s_kills = s_hs = s_mvp = 0;
++	memset( s_multi, 0, sizeof( s_multi ));
++}
++
++static void RS_Scores( int *t, int *ct )
++{
++	*t = *ct = -1;
++	for( int i = 0; i <= MAX_TEAMS; i++ )
++	{
++		if( !stricmp( g_TeamInfo[i].name, "TERRORIST" )) *t = g_TeamInfo[i].frags;
++		else if( !stricmp( g_TeamInfo[i].name, "CT" )) *ct = g_TeamInfo[i].frags;
++	}
++}
++
++// "mm_dmg <attacker> <victim> <amount>" sent by the host
++static void RS_Damage_f( void )
++{
++	if( gEngfuncs.Cmd_Argc() < 4 || !RS_InMatch( ))
++		return;
++	const int a = atoi( gEngfuncs.Cmd_Argv( 1 )), v = atoi( gEngfuncs.Cmd_Argv( 2 ));
++	int amount = atoi( gEngfuncs.Cmd_Argv( 3 ));
++	if( a < 1 || a > MAX_PLAYERS || v < 1 || v > MAX_PLAYERS || amount <= 0 )
++		return;
++	if( amount > 100 ) amount = 100;
++	const int ta = g_PlayerExtraInfo[a].teamnumber, tv = g_PlayerExtraInfo[v].teamnumber;
++	if( ta == tv )
++		return; // team damage does not count
++	s_roundDmg[a] += amount;
++	if( a == RS_Local( ))
++		s_dmg += amount;
++}
++
++void RankedStats_OnDeath( int killer, int victim, int headshot )
++{
++	if( !RS_InMatch( ) || killer < 1 || killer > MAX_PLAYERS || killer == victim )
++		return;
++	if( victim >= 1 && victim <= MAX_PLAYERS && g_PlayerExtraInfo[killer].teamnumber == g_PlayerExtraInfo[victim].teamnumber )
++		return; // team kill
++	s_roundKills[killer]++;
++	if( killer == RS_Local( ))
++	{
++		s_kills++;
++		if( headshot )
++			s_hs++;
++	}
++}
++
++// a round ended: winner 1 = T, 2 = CT
++static void RS_EndRound( int winner )
++{
++	const int me = RS_Local( );
++	s_rounds++;
++	if( me > 0 )
++	{
++		const int k = s_roundKills[me];
++		if( k >= 2 )
++			s_multi[k > 5 ? 5 : k]++;
++
++		int best = -1;
++		for( int i = 1; i <= MAX_PLAYERS; i++ )
++		{
++			if( g_PlayerExtraInfo[i].teamnumber != winner || !s_roundKills[i] )
++				continue;
++			if( best < 0 || s_roundKills[i] > s_roundKills[best] ||
++				( s_roundKills[i] == s_roundKills[best] && s_roundDmg[i] > s_roundDmg[best] ))
++				best = i;
++		}
++		if( best == me )
++			s_mvp++;
++	}
++	RS_ResetRound();
++}
++
++// every frame during a ranked match (from Ranked_Frame)
++void RankedStats_Frame( void )
++{
++	int t, ct;
++	RS_Scores( &t, &ct );
++	if( t < 0 || ct < 0 )
++		return;
++	if( s_lastT < 0 || t + ct < s_lastT + s_lastCT )
++	{
++		// first look at the scores, or the scores were reset (end of the warmup): the match starts
++		RS_ResetMatch();
++	}
++	else if( t > s_lastT )
++		RS_EndRound( 1 );
++	else if( ct > s_lastCT )
++		RS_EndRound( 2 );
++	s_lastT = t;
++	s_lastCT = ct;
++}
++
++void RankedStats_Leave( void )
++{
++	s_lastT = s_lastCT = -1;
++}
++
++// the match was recorded at unix time "when": keep its stats
++void RankedStats_Save( long long when )
++{
++	char path[256], lines[60][128];
++	int n = 0;
++	snprintf( path, sizeof( path ), "%s/ranked/stats.txt", gEngfuncs.pfnGetGameDirectory());
++	FILE *f = fopen( path, "r" );
++	if( f )
++	{
++		while( n < 60 && fgets( lines[n], sizeof( lines[n] ), f ))
++		{
++			if( lines[n][0] != '\n' && lines[n][0] )
++				n++;
++		}
++		fclose( f );
++	}
++	const int skip = n >= 50 ? n - 49 : 0;
++	f = fopen( path, "w" );
++	if( !f )
++		return;
++	for( int i = skip; i < n; i++ )
++		fputs( lines[i], f );
++	fprintf( f, "%lld|%d|%d|%d|%d|%d|%d|%d|%d|%d\n", when, s_rounds, s_dmg, s_kills, s_hs,
++		s_multi[2], s_multi[3], s_multi[4], s_multi[5], s_mvp );
++	fclose( f );
++}
++
++void RankedStats_Init( void )
++{
++	gEngfuncs.pfnAddCommand( "mm_dmg", RS_Damage_f );
++}
 diff --git a/cl_dll/saytext.cpp b/cl_dll/saytext.cpp
 index f903c70..500227e 100644
 --- a/cl_dll/saytext.cpp

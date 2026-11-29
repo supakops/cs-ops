@@ -17,6 +17,470 @@ index 9b98264..1079b6f 100644
  	#if !defined( offsetof )
  		#define offsetof( s, m )   __builtin_offsetof( s, m )
  	#endif // !defined( offsetof )
+diff --git a/engine/client/cl_demo.c b/engine/client/cl_demo.c
+index e1c46ca..4072fc0 100644
+--- a/engine/client/cl_demo.c
++++ b/engine/client/cl_demo.c
+@@ -111,6 +111,24 @@ struct
+ 
+ static qboolean CL_NextDemo( void );
+ 
++// CS:OPS demo player: pause, speed, seek (driven by the client's demo bar)
++static CVAR_DEFINE_AUTO( demo_time, "0", FCVAR_READ_ONLY, "demo playback: current time in seconds (CS:OPS)" );
++static CVAR_DEFINE_AUTO( demo_length, "0", FCVAR_READ_ONLY, "demo playback: length in seconds (CS:OPS)" );
++static CVAR_DEFINE_AUTO( demo_paused, "0", FCVAR_READ_ONLY, "demo playback: 1 while paused (CS:OPS)" );
++static CVAR_DEFINE_AUTO( demo_speed, "1", FCVAR_READ_ONLY, "demo playback: speed (CS:OPS)" );
++static qboolean demo_pause;
++static float demo_seek_pending = -1.0f;  // restart then jump to this time
++static qboolean demo_seek_burst;         // a jump forward is being caught up: stop the sound burst
++static char demo_replay[MAX_QPATH];
++
++static void CL_DemoSetRO( convar_t *cv, float value )
++{
++	char v[32];
++	Q_snprintf( v, sizeof( v ), "%g", value );
++	Cvar_FullSet( cv->name, v, cv->flags );
++}
++
++
+ static int CL_GetDemoNetProtocol( connprotocol_t proto )
+ {
+ 	switch( proto )
+@@ -940,12 +958,21 @@ qboolean CL_DemoReadMessage( byte *buffer, size_t *length )
+ 		return false;
+ 	}
+ 
+-	if(( !cl.background && ( cl.paused || cls.key_dest != key_game )) || cls.key_dest == key_console )
++	if(( !cl.background && ( cl.paused || cls.key_dest != key_game )) || cls.key_dest == key_console || demo_pause )
+ 	{
+ 		demo.starttime += host.frametime;
+ 		return false; // paused
+ 	}
+ 
++	// CS:OPS: a jump backwards restarted the demo: go to the asked time once the playback runs
++	if( demo_seek_pending >= 0.0f && demo.entry && demo.entry->entrytype == DEMO_NORMAL && demo.framecount > 2 )
++	{
++		Con_DPrintf( "demo seek: applying %.1f (frame %d)\n", demo_seek_pending, demo.framecount );
++		demo.starttime -= demo_seek_pending;
++		demo_seek_pending = -1.0f;
++		demo_seek_burst = true;
++	}
++
+ 	if( cls.demoplayback == DEMO_QUAKE1 )
+ 		return CL_DemoReadMessageQuake( buffer, length );
+ 
+@@ -1170,6 +1197,15 @@ void CL_StopPlayback( void )
+ {
+ 	if( !cls.demoplayback ) return;
+ 
++	// CS:OPS demo player: back to normal time (unless we are restarting for a jump backwards)
++	demo_pause = false;
++	CL_DemoSetRO( &demo_paused, 0 );
++	if( demo_seek_pending < 0.0f )
++	{
++		Cvar_DirectSet( &sys_timescale, "1" );
++		CL_DemoSetRO( &demo_speed, 1 );
++	}
++
+ 	// release demofile
+ 	FS_Close( cls.demofile );
+ 	cls.demoplayback = false;
+@@ -1766,3 +1802,101 @@ void CL_ListDemo_f( void )
+ 
+ 	FS_Close( f );
+ }
++
++
++/*
++==============================================================================
++CS:OPS demo player commands
++==============================================================================
++*/
++static float CL_DemoCurrentTime( void )
++{
++	if( !cls.demoplayback || !demo.entry || demo.entry->entrytype != DEMO_NORMAL )
++		return 0.0f;
++	float t = CL_GetDemoPlaybackClock() - demo.starttime;
++	return t < 0.0f ? 0.0f : t;
++}
++
++static float CL_DemoLength( void )
++{
++	float len = 0.0f;
++	for( int i = 0; i < demo.directory.numentries; i++ )
++		if( demo.directory.entries[i].entrytype == DEMO_NORMAL )
++			len += demo.directory.entries[i].playback_time;
++	return len;
++}
++
++static void CL_DemoPause_f( void )
++{
++	if( !cls.demoplayback ) return;
++	demo_pause = !demo_pause;
++	CL_DemoSetRO( &demo_paused, demo_pause ? 1 : 0 );
++}
++
++static void CL_DemoSpeed_f( void )
++{
++	if( !cls.demoplayback || Cmd_Argc() < 2 ) return;
++	float sp = bound( 0.25f, Q_atof( Cmd_Argv( 1 )), 20.0f );
++	Cvar_DirectSetValue( &sys_timescale, sp );
++	CL_DemoSetRO( &demo_speed, sp );
++}
++
++static void CL_DemoSeekTo( float target )
++{
++	float now = CL_DemoCurrentTime();
++	float len = CL_DemoLength();
++	Con_DPrintf( "demo seek: now %.1f target %.1f len %.1f name %s\n", now, target, len, cls.demoname );
++	if( len > 0.0f && target > len - 0.5f ) target = len - 0.5f;
++	if( target < 0.0f ) target = 0.0f;
++	if( target >= now )
++	{
++		demo.starttime -= ( target - now );
++		demo_seek_burst = true;
++		return;
++	}
++	// backwards: play the demo again from the start and jump to the time
++	Q_strncpy( demo_replay, cls.demoname, sizeof( demo_replay ));
++	demo_seek_pending = target;
++	Cbuf_AddTextf( "playdemo \"%s\"\n", demo_replay );
++}
++
++static void CL_DemoSeek_f( void )
++{
++	if( !cls.demoplayback || Cmd_Argc() < 2 ) return;
++	CL_DemoSeekTo( Q_atof( Cmd_Argv( 1 )));
++}
++
++static void CL_DemoSkip_f( void )
++{
++	if( !cls.demoplayback || Cmd_Argc() < 2 ) return;
++	CL_DemoSeekTo( CL_DemoCurrentTime() + Q_atof( Cmd_Argv( 1 )));
++}
++
++// called every frame after the packets were read
++void CL_DemoPlayerFrame( void )
++{
++	static double next;
++	if( demo_seek_burst )
++	{
++		// the sounds of the skipped part all started in this frame: drop them
++		S_StopAllSounds( false );
++		demo_seek_burst = false;
++	}
++	if( !cls.demoplayback || host.realtime < next )
++		return;
++	next = host.realtime + 0.1;
++	CL_DemoSetRO( &demo_time, CL_DemoCurrentTime( ));
++	CL_DemoSetRO( &demo_length, CL_DemoLength( ));
++}
++
++void CL_DemoPlayerInit( void )
++{
++	Cvar_RegisterVariable( &demo_time );
++	Cvar_RegisterVariable( &demo_length );
++	Cvar_RegisterVariable( &demo_paused );
++	Cvar_RegisterVariable( &demo_speed );
++	Cmd_AddCommand( "demo_pause", CL_DemoPause_f, "pause / resume the demo (CS:OPS)" );
++	Cmd_AddCommand( "demo_setspeed", CL_DemoSpeed_f, "demo playback speed, 0.25 to 20 (CS:OPS)" );
++	Cmd_AddCommand( "demo_seek", CL_DemoSeek_f, "jump to a time of the demo, in seconds (CS:OPS)" );
++	Cmd_AddCommand( "demo_skip", CL_DemoSkip_f, "jump forward or back in the demo, in seconds (CS:OPS)" );
++}
+diff --git a/engine/client/cl_discord.c b/engine/client/cl_discord.c
+new file mode 100644
+index 0000000..f634187
+--- /dev/null
++++ b/engine/client/cl_discord.c
+@@ -0,0 +1,288 @@
++/*
++cl_discord.c - Discord Rich Presence (CS:OPS)
++
++Talks to the Discord desktop client through its local IPC pipe
++(\\.\pipe\discord-ipc-N), so no Discord library is shipped.
++The activity shows where the player is (menus, ranked search, map, score).
++The score comes from client.dll (cvar cl_rp_score, "8 - 5" = own team first).
++Everything runs on a background thread: the game never waits for Discord.
++*/
++#include "common.h"
++#include "client.h"
++
++#if XASH_WIN32
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++
++static CVAR_DEFINE_AUTO( discord_rpc, "1", FCVAR_ARCHIVE, "show what you play in your Discord profile (Rich Presence)" );
++static CVAR_DEFINE_AUTO( discord_appid, "1444000000000000000", FCVAR_PRIVILEGED, "Discord application id used for Rich Presence (CS:OPS)" );
++static CVAR_DEFINE_AUTO( cl_rp_score, "", 0, "score shown in Discord Rich Presence, set by client.dll" );
++
++static CRITICAL_SECTION rp_lock;
++static HANDLE rp_thread, rp_wake;
++static volatile LONG rp_quit;
++static char rp_json[2048];    // activity to send (built on the main thread)
++static int rp_serial;         // changes each time rp_json changes
++static char rp_appid[32];
++static int rp_enabled;
++static qboolean rp_init;
++
++static char rp_lastkey[512];  // details|state of the last activity built
++static time_t rp_start;       // start timestamp of the current activity
++static double rp_nextbuild;
++
++static void RP_Escape( char *dst, size_t size, const char *src )
++{
++	size_t o = 0;
++	for( ; *src && o + 7 < size; src++ )
++	{
++		unsigned char c = (unsigned char)*src;
++		if( c == '"' || c == '\\' )
++		{
++			dst[o++] = '\\';
++			dst[o++] = c;
++		}
++		else if( c < 32 )
++			dst[o++] = ' ';
++		else
++			dst[o++] = c;
++	}
++	dst[o] = 0;
++}
++
++/* ---------------------------------------------------------------- pipe -- */
++static HANDLE RP_Open( void )
++{
++	for( int i = 0; i < 10; i++ )
++	{
++		char name[64];
++		Q_snprintf( name, sizeof( name ), "\\\\.\\pipe\\discord-ipc-%d", i );
++		HANDLE h = CreateFileA( name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL );
++		if( h != INVALID_HANDLE_VALUE )
++			return h;
++	}
++	return INVALID_HANDLE_VALUE;
++}
++
++static qboolean RP_Send( HANDLE h, int op, const char *json )
++{
++	DWORD len = (DWORD)Q_strlen( json ), done;
++	byte hdr[8];
++	hdr[0] = op & 255; hdr[1] = ( op >> 8 ) & 255; hdr[2] = ( op >> 16 ) & 255; hdr[3] = ( op >> 24 ) & 255;
++	hdr[4] = len & 255; hdr[5] = ( len >> 8 ) & 255; hdr[6] = ( len >> 16 ) & 255; hdr[7] = ( len >> 24 ) & 255;
++	if( !WriteFile( h, hdr, 8, &done, NULL ) || done != 8 )
++		return false;
++	if( !WriteFile( h, json, len, &done, NULL ) || done != len )
++		return false;
++	return true;
++}
++
++// read whatever Discord answered (READY, command replies) so the pipe never fills up
++static qboolean RP_Drain( HANDLE h )
++{
++	DWORD avail = 0;
++	char buf[4096];
++	while( PeekNamedPipe( h, NULL, 0, NULL, &avail, NULL ))
++	{
++		DWORD got = 0;
++		if( !avail )
++			return true;
++		if( !ReadFile( h, buf, avail > sizeof( buf ) ? sizeof( buf ) : avail, &got, NULL ))
++			return false;
++	}
++	return false; // pipe closed (Discord quit)
++}
++
++static DWORD WINAPI RP_Thread( LPVOID arg )
++{
++	HANDLE pipe = INVALID_HANDLE_VALUE;
++	int sent = -1;
++	double retry = 0;
++	(void)arg;
++
++	while( !rp_quit )
++	{
++		WaitForSingleObject( rp_wake, 1000 );
++		if( rp_quit )
++			break;
++
++		char json[2048], appid[32];
++		int serial, enabled;
++		EnterCriticalSection( &rp_lock );
++		Q_strncpy( json, rp_json, sizeof( json ));
++		Q_strncpy( appid, rp_appid, sizeof( appid ));
++		serial = rp_serial;
++		enabled = rp_enabled;
++		LeaveCriticalSection( &rp_lock );
++
++		if( !enabled || !appid[0] )
++		{
++			if( pipe != INVALID_HANDLE_VALUE )
++			{
++				CloseHandle( pipe ); // closing the pipe clears the activity
++				pipe = INVALID_HANDLE_VALUE;
++			}
++			sent = -1;
++			continue;
++		}
++
++		if( pipe == INVALID_HANDLE_VALUE )
++		{
++			double now = Platform_DoubleTime();
++			if( now < retry )
++				continue;
++			retry = now + 15.0; // Discord not running: try again later
++			pipe = RP_Open();
++			if( pipe == INVALID_HANDLE_VALUE )
++				continue;
++			char hs[128];
++			Q_snprintf( hs, sizeof( hs ), "{\"v\":1,\"client_id\":\"%s\"}", appid );
++			if( !RP_Send( pipe, 0, hs ))
++			{
++				CloseHandle( pipe );
++				pipe = INVALID_HANDLE_VALUE;
++				continue;
++			}
++			Sleep( 300 );
++			sent = -1;
++		}
++
++		if( !RP_Drain( pipe ))
++		{
++			CloseHandle( pipe );
++			pipe = INVALID_HANDLE_VALUE;
++			continue;
++		}
++
++		if( serial != sent && json[0] )
++		{
++			char frame[2300];
++			Q_snprintf( frame, sizeof( frame ), "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":%lu,\"activity\":%s},\"nonce\":\"%d\"}",
++				(unsigned long)GetCurrentProcessId(), json, serial );
++			if( RP_Send( pipe, 1, frame ))
++				sent = serial;
++			else
++			{
++				CloseHandle( pipe );
++				pipe = INVALID_HANDLE_VALUE;
++			}
++		}
++	}
++
++	if( pipe != INVALID_HANDLE_VALUE )
++		CloseHandle( pipe );
++	return 0;
++}
++
++/* -------------------------------------------------------------- activity -- */
++static void RP_Build( void )
++{
++	const qboolean fr = !Q_stricmp( Cvar_VariableString( "ui_language" ), "french" );
++	char details[128], state[128];
++	const char *status = Cvar_VariableString( "mm_status" );
++	const qboolean ranked = Cvar_VariableInteger( "mm_inmatch" ) != 0;
++
++	details[0] = state[0] = 0;
++
++	if( cls.demoplayback )
++	{
++		Q_strncpy( details, fr ? "Regarde une démo" : "Watching a demo", sizeof( details ));
++		Q_strncpy( state, clgame.mapname, sizeof( state ));
++	}
++	else if( cls.state == ca_active && clgame.mapname[0] )
++	{
++		const char *score = cl_rp_score.string;
++		if( ranked )
++			Q_snprintf( details, sizeof( details ), fr ? "Match classé - %s" : "Ranked match - %s", clgame.mapname );
++		else if( SV_Active( ))
++			Q_snprintf( details, sizeof( details ), fr ? "Partie locale - %s" : "Local game - %s", clgame.mapname );
++		else
++			Q_snprintf( details, sizeof( details ), fr ? "Serveur en ligne - %s" : "Online server - %s", clgame.mapname );
++		if( score[0] )
++			Q_snprintf( state, sizeof( state ), "Score : %s", score );
++		if( !fr && score[0] )
++			Q_snprintf( state, sizeof( state ), "Score: %s", score );
++	}
++	else if( cls.state != ca_disconnected && cls.state != ca_active )
++		Q_strncpy( details, fr ? "Connexion..." : "Connecting...", sizeof( details ));
++	else if( !Q_strncmp( status, "searching", 9 ))
++		Q_strncpy( details, fr ? "Recherche un match classé" : "Searching a ranked match", sizeof( details ));
++	else if( !Q_strncmp( status, "confirm", 7 ) || !Q_strncmp( status, "found", 5 ))
++		Q_strncpy( details, fr ? "Match classé trouvé" : "Ranked match found", sizeof( details ));
++	else
++		Q_strncpy( details, fr ? "Dans les menus" : "In the menus", sizeof( details ));
++
++	// the timer restarts when the situation changes (not on every score change)
++	char key[512];
++	Q_snprintf( key, sizeof( key ), "%s|%s", details, fr ? "fr" : "en" );
++	if( Q_strcmp( key, rp_lastkey ))
++	{
++		Q_strncpy( rp_lastkey, key, sizeof( rp_lastkey ));
++		rp_start = time( NULL );
++	}
++
++	char ed[256], es[256], json[1536];
++	RP_Escape( ed, sizeof( ed ), details );
++	RP_Escape( es, sizeof( es ), state );
++	Q_snprintf( json, sizeof( json ),
++		"{\"details\":\"%s\"%s%s%s,"
++		"\"timestamps\":{\"start\":%lld},"
++		"\"assets\":{\"large_image\":\"logo\",\"large_text\":\"Counter-Strike: ONE POINT SIX\"},"
++		"\"buttons\":[{\"label\":\"%s\",\"url\":\"https://github.com/supakops/cs-ops/releases/latest\"},"
++		"{\"label\":\"Discord\",\"url\":\"https://discord.gg/crHBr2Bgfw\"}]}",
++		ed, es[0] ? ",\"state\":\"" : "", es, es[0] ? "\"" : "",
++		(long long)rp_start, fr ? "Télécharger CS:OPS" : "Get CS:OPS" );
++
++	EnterCriticalSection( &rp_lock );
++	if( Q_strcmp( json, rp_json ))
++	{
++		Q_strncpy( rp_json, json, sizeof( rp_json ));
++		rp_serial++;
++	}
++	if( Q_strcmp( rp_appid, discord_appid.string ) || rp_enabled != ( discord_rpc.value != 0 ))
++		rp_serial++;
++	Q_strncpy( rp_appid, discord_appid.string, sizeof( rp_appid ));
++	rp_enabled = discord_rpc.value != 0;
++	LeaveCriticalSection( &rp_lock );
++}
++
++void Discord_Init( void )
++{
++	Cvar_RegisterVariable( &discord_rpc );
++	Cvar_RegisterVariable( &discord_appid );
++	Cvar_RegisterVariable( &cl_rp_score );
++	if( Host_IsDedicated( ))
++		return;
++	InitializeCriticalSection( &rp_lock );
++	rp_wake = CreateEventA( NULL, FALSE, FALSE, NULL );
++	rp_quit = 0;
++	rp_thread = CreateThread( NULL, 0, RP_Thread, NULL, 0, NULL );
++	rp_init = true;
++}
++
++void Discord_Frame( void )
++{
++	if( !rp_init || host.realtime < rp_nextbuild )
++		return;
++	rp_nextbuild = host.realtime + 2.0;
++	RP_Build();
++	SetEvent( rp_wake );
++}
++
++void Discord_Shutdown( void )
++{
++	if( !rp_init )
++		return;
++	rp_quit = 1;
++	SetEvent( rp_wake );
++	WaitForSingleObject( rp_thread, 2000 );
++	CloseHandle( rp_thread );
++	CloseHandle( rp_wake );
++	DeleteCriticalSection( &rp_lock );
++	rp_init = false;
++}
++#else
++void Discord_Init( void ) { }
++void Discord_Frame( void ) { }
++void Discord_Shutdown( void ) { }
++#endif
 diff --git a/engine/client/cl_efrag.c b/engine/client/cl_efrag.c
 index ec7fdeb..f1b7fd2 100644
 --- a/engine/client/cl_efrag.c
@@ -33,7 +497,7 @@ index ec7fdeb..f1b7fd2 100644
  		if( pent->visframe != framecount )
  		{
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
-index 48a7c27..190a804 100644
+index 48a7c27..59de40a 100644
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
 @@ -55,6 +55,8 @@ static CVAR_DEFINE_AUTO( cl_nodelta, "0", 0, "disable delta-compression for serv
@@ -398,6 +862,32 @@ index 48a7c27..190a804 100644
  	Cvar_RegisterVariable( &cl_bmodelinterp );
  	Cvar_RegisterVariable( &cl_clockreset );
  	Cvar_RegisterVariable( &cl_fixtimerate );
+@@ -3892,6 +4075,8 @@ void Host_ClientBegin( void )
+ 	if( SV_Active( )) CL_SendCommand ();
+ 
+ 	SteamBroker_Frame();
++	Discord_Frame();
++	CL_DemoPlayerFrame();
+ }
+ 
+ /*
+@@ -3985,6 +4170,8 @@ void CL_Init( void )
+ 
+ 	ID_Init();
+ 	SteamBroker_Init();
++	Discord_Init();
++	CL_DemoPlayerInit();
+ 
+ 	// client must be always initialized last so it can fetch all cvars
+ 	if( !CL_LoadProgs( libpath ))
+@@ -4021,6 +4208,7 @@ void CL_Shutdown( void )
+ 	SCR_Shutdown ();
+ 	CL_UnloadProgs ();
+ 	SteamBroker_Shutdown();
++	Discord_Shutdown();
+ 	cls.initialized = false;
+ 
+ 	VGui_Shutdown();
 diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
 index 51b5def..e7752c3 100644
 --- a/engine/client/cl_steam.c
@@ -931,7 +1421,7 @@ index 51b5def..e7752c3 100644
  	broker.socket = INVALID_SOCKET;
  	broker.rx_buffer_pos = 0;
 diff --git a/engine/client/client.h b/engine/client/client.h
-index ecb69a1..3e55e1f 100644
+index ecb69a1..33ed80b 100644
 --- a/engine/client/client.h
 +++ b/engine/client/client.h
 @@ -278,6 +278,17 @@ typedef struct
@@ -969,12 +1459,17 @@ index ecb69a1..3e55e1f 100644
  extern convar_t	cl_nosmooth;
  extern convar_t	cl_smoothtime;
  extern convar_t	cl_crosshair;
-@@ -1225,6 +1239,8 @@ void CL_GetSecuredClientAPI( CL_EXPORT_FUNCS F );
+@@ -1225,6 +1239,13 @@ void CL_GetSecuredClientAPI( CL_EXPORT_FUNCS F );
  void SteamBroker_Init( void );
  void SteamBroker_Shutdown( void );
  void SteamBroker_Frame( void );
 +void SteamBroker_NoteServerDrop( void ); // cstest
 +void SteamBroker_RequestServerList( void ); // CS:OPS: Steam server list for the browser
++void Discord_Init( void ); // CS:OPS: Discord Rich Presence (cl_discord.c)
++void Discord_Frame( void );
++void Discord_Shutdown( void );
++void CL_DemoPlayerInit( void ); // CS:OPS demo player (cl_demo.c)
++void CL_DemoPlayerFrame( void );
  qboolean SteamBroker_InitiateGameConnection( netadr_t serveradr, int challenge );
  void SteamBroker_TerminateGameConnection( void );
  
@@ -1743,7 +2238,7 @@ index f25ef0e..e71f9e8 100644
  
  void Sys_RestoreCrashHandler( void )
 diff --git a/engine/server/server.h b/engine/server/server.h
-index d61e51b..a39e4d8 100644
+index d61e51b..81db765 100644
 --- a/engine/server/server.h
 +++ b/engine/server/server.h
 @@ -228,6 +228,8 @@ typedef struct sv_client_s
@@ -1772,6 +2267,14 @@ index d61e51b..a39e4d8 100644
  void SV_RunCmd( sv_client_t *cl, usercmd_t *ucmd, int random_seed );
  
  //
+@@ -742,4 +747,6 @@ static inline qboolean SV_CheckGroupTrace( const edict_t *e1, const edict_t *e2
+ 	return true;
+ }
+ 
+-#endif//SERVER_H
++void SV_RankedNoteTrace( edict_t *skip, edict_t *hit ); // CS:OPS (sv_main.c)
++
++#endif
 diff --git a/engine/server/sv_client.c b/engine/server/sv_client.c
 index c95ce9a..f3e047f 100644
 --- a/engine/server/sv_client.c
@@ -1808,10 +2311,18 @@ index c95ce9a..f3e047f 100644
  		svgame.dllFuncs.pfnClientCommand( cl->edict );
  
 diff --git a/engine/server/sv_game.c b/engine/server/sv_game.c
-index 37e79df..f990811 100644
+index 37e79df..7f69865 100644
 --- a/engine/server/sv_game.c
 +++ b/engine/server/sv_game.c
-@@ -4032,6 +4032,9 @@ void GAME_EXPORT SV_PlaybackEventFull( int flags, const edict_t *pInvoker, word
+@@ -2107,6 +2107,7 @@ static void GAME_EXPORT pfnTraceLine( const float *v1, const float *v2, int fNoM
+ 	if( !SV_IsValidEdict( trace.ent ))
+ 		trace.ent = svgame.edicts;
+ 	SV_ConvertTrace( ptr, &trace );
++	SV_RankedNoteTrace( pentToSkip, trace.ent ); // CS:OPS: who shot whom (ranked match stats)
+ }
+ 
+ /*
+@@ -4032,6 +4033,9 @@ void GAME_EXPORT SV_PlaybackEventFull( int flags, const edict_t *pInvoker, word
  		return;
  	}
  
@@ -1822,7 +2333,7 @@ index 37e79df..f990811 100644
  
  	if( origin && !VectorIsNull( origin ))
 diff --git a/engine/server/sv_main.c b/engine/server/sv_main.c
-index 985e438..2a49d66 100644
+index 985e438..c353e16 100644
 --- a/engine/server/sv_main.c
 +++ b/engine/server/sv_main.c
 @@ -66,6 +66,9 @@ CVAR_DEFINE_AUTO( sv_trace_messages, "0", FCVAR_LATCH, "enable server usermessag
@@ -1865,7 +2376,114 @@ index 985e438..2a49d66 100644
  			if( !NET_CompareBaseAdr( net_from, cl->netchan.remote_address ))
  				continue;
  
-@@ -699,6 +718,9 @@ void Host_ServerFrame( void )
+@@ -602,6 +621,90 @@ static qboolean SV_IsSimulating( void )
+ SV_RunGameFrame
+ =================
+ */
++/*
++=================
++SV_RankedDamageFrame
++
++CS:OPS: while hosting a ranked match, send every hit (attacker, victim, health
++lost) to the players, so their match stats can show the damage dealt (ADR).
++The game DLL is Valve's, so the engine watches the players' health instead.
++=================
++*/
++// last player whose trace hit each player during this server frame
++static int ranked_lasttracer[MAX_CLIENTS + 1];
++
++static int SV_RankedClientNum( edict_t *e )
++{
++	if( !SV_IsValidEdict( e ))
++		return 0;
++	int n = NUM_FOR_EDICT( e );
++	if( n >= 1 && n <= svs.maxclients )
++		return n;
++	if( SV_IsValidEdict( e->v.owner ))
++	{
++		n = NUM_FOR_EDICT( e->v.owner ); // grenade -> thrower
++		if( n >= 1 && n <= svs.maxclients )
++			return n;
++	}
++	return 0;
++}
++
++void SV_RankedNoteTrace( edict_t *skip, edict_t *hit )
++{
++	if( !Cvar_VariableInteger( "mm_inmatch" ) || !skip || !hit )
++		return;
++	const int victim = SV_RankedClientNum( hit );
++	if( victim < 1 || NUM_FOR_EDICT( hit ) != victim )
++		return; // only traces that end on a player
++	const int shooter = SV_RankedClientNum( skip );
++	if( shooter && shooter != victim )
++		ranked_lasttracer[victim] = shooter;
++}
++
++static void SV_RankedDamageFrame( void )
++{
++	static float prevhealth[MAX_CLIENTS + 1];
++	static qboolean active;
++
++	if( !Cvar_VariableInteger( "mm_inmatch" ) || svs.maxclients <= 1 )
++	{
++		active = false;
++		return;
++	}
++
++	for( int i = 0; i < svs.maxclients; i++ )
++	{
++		sv_client_t *cl = &svs.clients[i];
++		edict_t *ent = cl->edict;
++		const int victim = i + 1;
++
++		if( cl->state != cs_spawned || !SV_IsValidEdict( ent ))
++		{
++			prevhealth[victim] = 0.0f;
++			continue;
++		}
++
++		const float hp = ent->v.health > 0.0f ? ent->v.health : 0.0f;
++		const float old = prevhealth[victim];
++		prevhealth[victim] = hp;
++
++		if( !active || hp >= old || old <= 0.0f )
++			continue;
++
++		// the game sets dmg_inflictor when it does (HL rules); otherwise the last player whose
++		// shot (trace) ended on this player during the frame
++		int attacker = SV_RankedClientNum( ent->v.dmg_inflictor );
++		if( !attacker || attacker == victim )
++			attacker = ranked_lasttracer[victim];
++		if( attacker < 1 || attacker > svs.maxclients || attacker == victim )
++			continue;
++
++		SV_BroadcastCommand( "mm_dmg %d %d %d\n", attacker, victim, (int)( old - hp + 0.5f ));
++	}
++	active = true;
++	memset( ranked_lasttracer, 0, sizeof( ranked_lasttracer ));
++}
++
+ static qboolean SV_RunGameFrame( void )
+ {
+ 	sv.simulating = SV_IsSimulating();
+@@ -619,6 +722,7 @@ static qboolean SV_RunGameFrame( void )
+ 			sv.frametime = fps;
+ 
+ 			SV_Physics();
++			SV_RankedDamageFrame();
+ 
+ 			sv.time_residual -= fps;
+ 			sv.time += fps;
+@@ -630,6 +734,7 @@ static qboolean SV_RunGameFrame( void )
+ 	else
+ 	{
+ 		SV_Physics();
++		SV_RankedDamageFrame();
+ 		sv.time += sv.frametime;
+ 		return true;
+ 	}
+@@ -699,6 +804,9 @@ void Host_ServerFrame( void )
  	// read packets from clients
  	SV_ReadPackets ();
  
@@ -1875,7 +2493,7 @@ index 985e438..2a49d66 100644
  	// refresh physic movevars on the client side
  	SV_UpdateMovevars ( false );
  
-@@ -987,6 +1009,9 @@ void SV_Init( void )
+@@ -987,6 +1095,9 @@ void SV_Init( void )
  	Cvar_RegisterVariable( &sv_enttools_maxfire );
  
  	Cvar_RegisterVariable( &sv_speedhack_kick );

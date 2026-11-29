@@ -5428,10 +5428,10 @@ index 616065d..d99763a 100644
  ADD_MENU( menu_playersetup, CMenuPlayerSetup, UI_PlayerSetup_Menu );
 diff --git a/menus/Ranked.cpp b/menus/Ranked.cpp
 new file mode 100644
-index 0000000..ff0e6d6
+index 0000000..f2da3f5
 --- /dev/null
 +++ b/menus/Ranked.cpp
-@@ -0,0 +1,1187 @@
+@@ -0,0 +1,1247 @@
 +/*
 +Ranked.cpp - cstest: ranked (matchmaking) page
 +
@@ -5557,12 +5557,16 @@ index 0000000..ff0e6d6
 +	int myScore, enemyScore, kills, deaths;
 +	char side[4];
 +	int eloBefore, eloAfter;
++	// CS:OPS match stats (ranked/stats.txt, written by client.dll), when known
++	bool hasStats;
++	int rounds, damage, statKills, headshots, multi[4], mvp; // multi: 2K, 3K, 4K, 5K
 +};
 +
 +struct rankedProfile_t
 +{
 +	int matches, wins, losses, draws, abandons, cancelled;
 +	int kills, deaths;
++	int statRounds, statDamage, statKills, statHeadshots, mvps; // matches with stats only
 +	int elo;
 +	int count; // entries in history[], newest first
 +	rankedMatch_t history[RANKED_HISTORY_SHOWN];
@@ -5619,9 +5623,44 @@ index 0000000..ff0e6d6
 +	}
 +	EngFuncs::COM_FreeFile( data );
 +
++	// match stats (not signed: informative only), joined by match time
++	data = (char *)EngFuncs::COM_LoadFile( "ranked/stats.txt", &len );
++	if( data )
++	{
++		for( char *l = data; l && *l; )
++		{
++			char *nx = strchr( l, '\n' );
++			if( nx ) *nx++ = 0;
++			long long when = 0;
++			int r, dmg, k, hs, k2, k3, k4, k5, mvp;
++			if( sscanf( l, "%lld|%d|%d|%d|%d|%d|%d|%d|%d|%d", &when, &r, &dmg, &k, &hs, &k2, &k3, &k4, &k5, &mvp ) == 10 )
++			{
++				for( int i = 0; i < n; i++ )
++				{
++					if( all[i].time != when )
++						continue;
++					rankedMatch_t &m = all[i];
++					m.hasStats = true;
++					m.rounds = r; m.damage = dmg; m.statKills = k; m.headshots = hs;
++					m.multi[0] = k2; m.multi[1] = k3; m.multi[2] = k4; m.multi[3] = k5; m.mvp = mvp;
++				}
++			}
++			l = nx;
++		}
++		EngFuncs::COM_FreeFile( data );
++	}
++
 +	for( int i = 0; i < n; i++ )
 +	{
 +		const rankedMatch_t &m = all[i];
++		if( m.hasStats && m.result != 'X' )
++		{
++			p.statRounds += m.rounds;
++			p.statDamage += m.damage;
++			p.statKills += m.statKills;
++			p.statHeadshots += m.headshots;
++			p.mvps += m.mvp;
++		}
 +		p.elo = m.eloAfter;
 +		if( m.result == 'X' )
 +		{
@@ -6407,10 +6446,10 @@ index 0000000..ff0e6d6
 +	STAT( "LOSSES", MM_ERR, "%d", p.losses );
 +	STAT( "DRAWS", MM_MUTED, "%d", p.draws );
 +	STAT( "K / D", MM_TEXT, "%.2f", p.deaths ? (float)p.kills / p.deaths : (float)p.kills );
-+	STAT( "KILLS", MM_TEXT, "%d", p.kills );
-+	STAT( "DEATHS", MM_TEXT, "%d", p.deaths );
++	if( p.statRounds ) STAT( "ADR", MM_TEXT, "%d", p.statDamage / p.statRounds ); else STAT( "ADR", MM_MUTED, "-" );
++	if( p.statKills ) STAT( "HEADSHOTS", MM_TEXT, "%d%%", p.statHeadshots * 100 / p.statKills ); else STAT( "HEADSHOTS", MM_MUTED, "-" );
++	STAT( "MVP", MM_TEXT, "%d", p.mvps );
 +	STAT( "ABANDONS", p.abandons ? MM_ERR : MM_TEXT, "%d", p.abandons );
-+	STAT( "CANCELLED", MM_MUTED, "%d", p.cancelled );
 +#undef STAT
 +	for( int i = 0; i < ns; i++ )
 +	{
@@ -6463,9 +6502,9 @@ index 0000000..ff0e6d6
 +	char buf[256];
 +
 +	R_Panel( 50, 172, 924, 488, "LAST MATCHES" );
-+	static const int cols[] = { 74, 214, 364, 444, 574, 674, 774, 864 };
-+	static const char *heads[] = { "DATE", "MAP", "SIDE", "RESULT", "SCORE", "K / D", "ELO", "CHANGE" };
-+	for( int i = 0; i < 8; i++ )
++	static const int cols[] = { 74, 204, 334, 394, 504, 584, 664, 734, 804, 874 };
++	static const char *heads[] = { "DATE", "MAP", "SIDE", "RESULT", "SCORE", "K / D", "ADR", "MVP", "ELO", "CHANGE" };
++	for( int i = 0; i < 10; i++ )
 +		R_Text( uiStatic.hSmallFont, cols[i], 208, 120, 20, heads[i], MM_DISABLED, 13 );
 +	R_Fill( 70, 232, 884, 1, MM_SEP );
 +
@@ -6484,20 +6523,27 @@ index 0000000..ff0e6d6
 +
 +		time_t tt = (time_t)m.time;
 +		struct tm *lt = localtime( &tt );
-+		if( lt ) strftime( buf, sizeof( buf ), "%d/%m/%Y %H:%M", lt ); else buf[0] = 0;
-+		R_Text( uiStatic.hSmallFont, cols[0], y, 140, 36, buf, MM_MUTED, 15 );
++		if( lt ) strftime( buf, sizeof( buf ), "%d/%m/%y %H:%M", lt ); else buf[0] = 0;
++		R_Text( uiStatic.hSmallFont, cols[0], y, 126, 36, buf, MM_MUTED, 14 );
 +		R_Text( uiStatic.hDefaultFont, cols[1], y, 145, 36, m.map, MM_TEXT, 17 );
 +		R_Text( uiStatic.hSmallFont, cols[2], y, 70, 36, m.side[0] ? m.side : "-", !strcmp( m.side, "CT" ) ? MM_CT : ( !strcmp( m.side, "T" ) ? MM_T : MM_MUTED ), 15 );
 +		R_Text( uiStatic.hDefaultFont, cols[3], y, 120, 36, res, rc, 17 );
 +		snprintf( buf, sizeof( buf ), "%d - %d", m.myScore, m.enemyScore );
 +		R_Text( uiStatic.hDefaultFont, cols[4], y, 95, 36, buf, MM_TEXT, 17 );
 +		snprintf( buf, sizeof( buf ), "%d / %d", m.kills, m.deaths );
-+		R_Text( uiStatic.hDefaultFont, cols[5], y, 95, 36, buf, MM_TEXT, 17 );
++		R_Text( uiStatic.hDefaultFont, cols[5], y, 80, 36, buf, MM_TEXT, 17 );
++		if( m.hasStats && m.rounds )
++			snprintf( buf, sizeof( buf ), "%d", m.damage / m.rounds );
++		else
++			snprintf( buf, sizeof( buf ), "-" );
++		R_Text( uiStatic.hDefaultFont, cols[6], y, 70, 36, buf, m.hasStats ? MM_TEXT : MM_MUTED, 17 );
++		snprintf( buf, sizeof( buf ), m.hasStats ? "%d" : "-", m.mvp );
++		R_Text( uiStatic.hDefaultFont, cols[7], y, 70, 36, buf, m.hasStats ? MM_TEXT : MM_MUTED, 17 );
 +		snprintf( buf, sizeof( buf ), "%d", m.eloAfter );
-+		R_Text( uiStatic.hDefaultFont, cols[6], y, 85, 36, buf, MM_MUTED, 17 );
++		R_Text( uiStatic.hDefaultFont, cols[8], y, 70, 36, buf, MM_MUTED, 17 );
 +		int d = m.eloAfter - m.eloBefore;
 +		snprintf( buf, sizeof( buf ), "%+d", d );
-+		R_Text( uiStatic.hBoldFont, cols[7], y, 80, 36, buf, d > 0 ? MM_OK : ( d < 0 ? MM_ERR : MM_MUTED ), 18 );
++		R_Text( uiStatic.hBoldFont, cols[9], y, 80, 36, buf, d > 0 ? MM_OK : ( d < 0 ? MM_ERR : MM_MUTED ), 18 );
 +	}
 +}
 +
@@ -6583,14 +6629,28 @@ index 0000000..ff0e6d6
 +	const int d = m.eloAfter - m.eloBefore;
 +
 +	snprintf( title, tlen, L( "RANKED MATCH:  %s" ), L( res ));
-+	snprintf( body, blen, L(
-+		"Map:  %s\n\n"
-+		"Score:  %d - %d%s%s\n\n"
-+		"Kills / deaths:  %d / %d\n\n"
-+		"ELO:  %d  (%+d)\n\n"
-+		"Your matches and demos are in the Ranked page (History, Demos)." ),
-+		m.map, m.myScore, m.enemyScore, m.side[0] ? L( "   playing " ) : "", m.side,
-+		m.kills, m.deaths, m.eloAfter, d );
++	size_t o = 0;
++	o += snprintf( body + o, blen - o, L( "Map:  %s\n\nScore:  %d - %d%s%s\n\nKills / deaths:  %d / %d\n\n" ),
++		m.map, m.myScore, m.enemyScore, m.side[0] ? L( "   playing " ) : "", m.side, m.kills, m.deaths );
++	if( m.hasStats && o < blen )
++	{
++		o += snprintf( body + o, blen - o, L( "ADR:  %d     Headshots:  %d%%     MVP:  %d\n\n" ),
++			m.rounds ? m.damage / m.rounds : 0, m.statKills ? m.headshots * 100 / m.statKills : 0, m.mvp );
++		char mk[96] = "";
++		static const char *names[4] = { "2K", "3K", "4K", "5K" };
++		for( int i = 3; i >= 0; i-- )
++		{
++			if( !m.multi[i] )
++				continue;
++			char one[24];
++			snprintf( one, sizeof( one ), "%s%d x %s", mk[0] ? ",  " : "", m.multi[i], names[i] );
++			strncat( mk, one, sizeof( mk ) - strlen( mk ) - 1 );
++		}
++		if( mk[0] && o < blen )
++			o += snprintf( body + o, blen - o, L( "Multi-kills:  %s\n\n" ), mk );
++	}
++	if( o < blen )
++		snprintf( body + o, blen - o, L( "ELO:  %d  (%+d)\n\nYour matches and demos are in the Ranked page (History, Demos)." ), m.eloAfter, d );
 +	return true;
 +}
 +
