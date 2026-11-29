@@ -4909,6 +4909,21 @@ zigG`Lr&z0t)?OGt___g91`!{Ryf3he@U+x%g{=TFbJ*+U-xIx$d(7S77l*M0`x7V&
 zANatYVp#s{J3ePP-q!}9Oqy33IuqyiB0dUx7O?H*cu(OZlO-0F$)X))vQUT2k3JCo
 M$Fq1xQCcSZKd0OK&Hw-a
 
+diff --git a/game_launch/wscript b/game_launch/wscript
+index 2e2fff6..bef76e2 100644
+--- a/game_launch/wscript
++++ b/game_launch/wscript
+@@ -30,6 +30,10 @@ def build(bld):
+ 	if bld.env.DEST_OS == 'linux':
+ 		bld.env.LDFLAGS += ['-Wl,--no-as-needed', '-lm']
+ 
++	# CS:OPS: GUI subsystem with MinGW, so no console window opens next to the game
++	if bld.env.DEST_OS == 'win32' and bld.env.COMPILER_CC != 'msvc':
++		bld.env.LINKFLAGS_cxxprogram = list(bld.env.LINKFLAGS_cxxprogram or []) + ['-mwindows']
++
+ 	bld.program(source = source,
+ 		target   = 'xash3d', # hl.exe
+ 		use      = 'sdk_includes DL USER32 SHELL32 werror yy_thunks',
 diff --git a/ref/gl/gl_studio.c b/ref/gl/gl_studio.c
 index 39873fb..72b5b66 100644
 --- a/ref/gl/gl_studio.c
