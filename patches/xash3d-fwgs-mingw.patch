@@ -889,7 +889,7 @@ index 48a7c27..59de40a 100644
  
  	VGui_Shutdown();
 diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
-index 51b5def..e7752c3 100644
+index 51b5def..a39d761 100644
 --- a/engine/client/cl_steam.c
 +++ b/engine/client/cl_steam.c
 @@ -14,6 +14,7 @@ GNU General Public License for more details.
@@ -1175,7 +1175,7 @@ index 51b5def..e7752c3 100644
  		return;
  	}
  
-@@ -501,6 +749,92 @@ void SteamBroker_Frame( void )
+@@ -501,6 +749,96 @@ void SteamBroker_Frame( void )
  	if( Q_stricmp( cl_ticket_generator.string, "steam" ) != 0 )
  		return;
  
@@ -1249,6 +1249,10 @@ index 51b5def..e7752c3 100644
 +				SteamBroker_SendText( "sb_mm_left" );
 +			}
 +			mm_server_dropped = false;
++
++			// CS:OPS: back to the main menu (not the console), where the match recap is shown
++			if( !UI_IsVisible( ))
++				UI_SetActiveMenu( true );
 +		}
 +	}
 +
@@ -1268,7 +1272,7 @@ index 51b5def..e7752c3 100644
  	// update state machine
  	switch( broker.state )
  	{
-@@ -519,8 +853,151 @@ void SteamBroker_Frame( void )
+@@ -519,8 +857,151 @@ void SteamBroker_Frame( void )
  	}
  }
  
