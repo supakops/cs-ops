@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.9.7
+version 0.9.8
 base files/
 launcher a98b69bfda3c6bcee28e7f647e77e801afc30165a96b1022934a99cd39950c7d 253440 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,7 +46,7 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file 6c93b0933332d9fdd22a0d9ff238a4afffe1b8b21bd07baf9f13948e8870f7dd 1523426 cstrike/cl_dlls/client.dll
+file 21225ef2ccf81cd3cca91d32144f5c4cf24dcfcf76966a48138d0e9602466688 1525016 cstrike/cl_dlls/client.dll
 file 55b52605ddf070608eebac418599d9636011ca8ca21d1df1dc7647cac45791e4 1675565 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
@@ -66,7 +66,7 @@ file d822d05beb3281622335f59552cab6c4661849e2471582906e5e1f67b4e7ccb4 471683 ste
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 valve/extras.pk3
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
-file 2286e4144c212c8a3ce2c3d8db522b54b59fc639e856356d2cd36b690850e189 3998074 xash.dll
+file ae4e17a43e19beabc765731c92a2130a211b699658422f4d1d921b0f695218bc 3998074 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
-note Various bugfixes.
-notefr Corrections de bugs diverses.
+note Smoke grenades: the cloud now always appears, even when the smoke goes off out of your sight.
+notefr Fumigènes : le nuage apparaît désormais toujours, même quand la smoke éclate hors de votre vue.
