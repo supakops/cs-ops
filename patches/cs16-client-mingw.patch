@@ -528,10 +528,10 @@ index d04a538..a9ef71d 100644
  	HOOK_EVENT( decal_reset, DecalReset );
  	HOOK_EVENT( elite_left, FireEliteLeft );
 diff --git a/cl_dll/events/event_createsmoke.cpp b/cl_dll/events/event_createsmoke.cpp
-index 0d267fb..c678da2 100644
+index 0d267fb..526bbfe 100644
 --- a/cl_dll/events/event_createsmoke.cpp
 +++ b/cl_dll/events/event_createsmoke.cpp
-@@ -30,71 +30,200 @@
+@@ -30,71 +30,202 @@
  #include "com_model.h"
  
  #define SMOKE_CLOUDS 20
@@ -658,7 +658,9 @@ index 0d267fb..c678da2 100644
 +		{
 +			made++;
 +			// don't die when animation is ended
-+			pTemp->flags |= (FTENT_SPRANIMATELOOP | FTENT_COLLIDEWORLD | FTENT_CLIENTCUSTOM);
++			// FTENT_PERSIST: a temp entity out of the player's sight is deleted at once
++			// (HUD_TempEntUpdate), so a smoke going off far away had no cloud on arrival
++			pTemp->flags |= (FTENT_SPRANIMATELOOP | FTENT_COLLIDEWORLD | FTENT_CLIENTCUSTOM | FTENT_PERSIST);
 +			pTemp->flags &= ~(FTENT_NOMODEL);
 +			pTemp->die = now + ( late ? SMOKE_LIFE + 25.0f : SMOKE_LIFE ); // late: set when the puffs stop
 +			pTemp->callback = CloudThink;
