@@ -515,11 +515,23 @@ index 03628c5..0164689 100644
  
  #define IsColorString( p )	( p && *( p ) == '^' && *(( p ) + 1) && *(( p ) + 1) >= '0' && *(( p ) + 1 ) <= '9' )
  #define ColorIndex( c )	((( c ) - '0' ) & 7 )
+diff --git a/cl_dll/ev_common.cpp b/cl_dll/ev_common.cpp
+index d04a538..a9ef71d 100644
+--- a/cl_dll/ev_common.cpp
++++ b/cl_dll/ev_common.cpp
+@@ -48,6 +48,7 @@ void Game_HookEvents( void )
+ 	HOOK_EVENT( awp, FireAWP );
+ 	HOOK_EVENT( createexplo, CreateExplo );
+ 	HOOK_EVENT( createsmoke, CreateSmoke );
++	gEngfuncs.pfnRegisterVariable( "cl_smoke_debug", "0", 0 ); // CS:OPS: smoke diagnostics
+ 	HOOK_EVENT( deagle, FireDEAGLE );
+ 	HOOK_EVENT( decal_reset, DecalReset );
+ 	HOOK_EVENT( elite_left, FireEliteLeft );
 diff --git a/cl_dll/events/event_createsmoke.cpp b/cl_dll/events/event_createsmoke.cpp
-index 0d267fb..1f792d8 100644
+index 0d267fb..c678da2 100644
 --- a/cl_dll/events/event_createsmoke.cpp
 +++ b/cl_dll/events/event_createsmoke.cpp
-@@ -30,71 +30,135 @@
+@@ -30,71 +30,200 @@
  #include "com_model.h"
  
  #define SMOKE_CLOUDS 20
@@ -536,22 +548,52 @@ index 0d267fb..1f792d8 100644
 +// CS:OPS: clouds created this round. The server sends the "explosion" event only
 +// to the players who can see or hear the grenade at that moment: a player who
 +// arrives later only gets the puffs, and had no cloud at all. A puff without a
-+// cloud nearby now creates it ("late" cloud). Its age is unknown, so it stays
++// cloud creates it ("late" cloud), where the grenade went off. Its age is unknown, so it stays
 +// opaque until the puffs stop, then fades out like everyone else's cloud (a late
 +// cloud never disappears before the real one).
-+static struct { Vector org; float time, lastPuff; bool late; } s_clouds[32];
++static struct { Vector org; float time, lastPuff, until; bool late; } s_clouds[32]; // until: end of the cloud on screen
 +static int s_cloudNext;
++
++// cl_smoke_debug 1: every smoke event, cloud and failure in the console / engine.log
++static int SmokeDebug( void )
++{
++	return gEngfuncs.pfnGetCvarFloat( "cl_smoke_debug" ) != 0.0f;
++}
++
++static int LocalIndex( void )
++{
++	cl_entity_t *me = gEngfuncs.GetLocalPlayer();
++	return me ? me->index : 0;
++}
++
++// console + cstrike/smoke_debug_p<player>.txt (one file per player: several game windows on one PC)
++static void SmokeLog( const char *fmt, ... )
++{
++	char text[512], path[64];
++	va_list args;
++	va_start( args, fmt );
++	vsnprintf( text, sizeof( text ), fmt, args );
++	va_end( args );
++	gEngfuncs.Con_Printf( "%s", text );
++	snprintf( path, sizeof( path ), "cstrike/smoke_debug_p%d.txt", LocalIndex( ));
++	FILE *f = fopen( path, "a" );
++	if( f )
++	{
++		fputs( text, f );
++		fclose( f );
++	}
++}
 +
 +static int FindCloud( const Vector &org )
 +{
 +	const float now = gEngfuncs.GetClientTime();
 +	for( int i = 0; i < 32; i++ )
 +	{
-+		if( s_clouds[i].time <= 0.0f || now - s_clouds[i].time > SMOKE_LIFE + 25.0f )
-+			continue;
++		if( s_clouds[i].time <= 0.0f || now > s_clouds[i].until )
++			continue; // gone from the screen: a new smoke there needs its own cloud
 +		if( g_flRoundTime > 0.0f && s_clouds[i].time < g_flRoundTime )
 +			continue; // removed with the previous round
-+		if(( s_clouds[i].org - org ).Length() < 400.0f ) // the grenade can still roll after the explosion (~300 units seen)
++		if(( s_clouds[i].org - org ).Length() < 32.0f ) // same smoke: both give the exact point where it went off
 +			return i;
 +	}
 +	return -1;
@@ -583,28 +625,20 @@ index 0d267fb..1f792d8 100644
  
 -	if( !args->bparam2 ) //first explosion
 +	if( !pGasModel )
-+		return;
-+	const int rec = s_cloudNext;
-+	s_cloudNext = ( s_cloudNext + 1 ) % 32;
-+	s_clouds[rec].org = origin;
-+	s_clouds[rec].time = s_clouds[rec].lastPuff = now;
-+	s_clouds[rec].late = late;
-+
-+	for( int i = 0; i < SMOKE_CLOUDS; i++ )
  	{
 -		const model_t *pGasModel = gEngfuncs.GetSpritePointer(gHUD.m_hGasPuff);
++		if( SmokeDebug( )) SmokeLog( "smoke[p%d]: no gas puff sprite, cloud not created\n", LocalIndex( ));
++		return;
++	}
++	const int rec = s_cloudNext;
++	int made = 0;
+ 
+-		for( int i = 0; i < SMOKE_CLOUDS; i++ )
++	for( int i = 0; i < SMOKE_CLOUDS; i++ )
++	{
 +		// randomize smoke cloud position
 +		Vector org = origin;
 +		if( i != 0 )
-+		{
-+			org.x += Com_RandomFloat(-100.0f, 100.0f);
-+			org.y += Com_RandomFloat(-100.0f, 100.0f);
-+		}
-+		org.z += 30;
- 
--		for( int i = 0; i < SMOKE_CLOUDS; i++ )
-+		pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocNoModel( org );
-+		if( pTemp )
  		{
 -			// randomize smoke cloud position
 -			Vector org = args->origin;
@@ -614,18 +648,27 @@ index 0d267fb..1f792d8 100644
 -				org.y += Com_RandomFloat(-100.0f, 100.0f);
 -			}
 -			org.z += 30; 
++			org.x += Com_RandomFloat(-100.0f, 100.0f);
++			org.y += Com_RandomFloat(-100.0f, 100.0f);
++		}
++		org.z += 30;
++
++		pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocNoModel( org );
++		if( pTemp )
++		{
++			made++;
 +			// don't die when animation is ended
 +			pTemp->flags |= (FTENT_SPRANIMATELOOP | FTENT_COLLIDEWORLD | FTENT_CLIENTCUSTOM);
 +			pTemp->flags &= ~(FTENT_NOMODEL);
 +			pTemp->die = now + ( late ? SMOKE_LIFE + 25.0f : SMOKE_LIFE ); // late: set when the puffs stop
 +			pTemp->callback = CloudThink;
-+
-+			// !!! Setup model !!!
-+			pTemp->entity.model = (struct model_s*)pGasModel;
-+			pTemp->frameMax = max( 0, pGasModel->numframes - 1 );
  
 -			pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocNoModel( org );
 -			if( pTemp )
++			// !!! Setup model !!!
++			pTemp->entity.model = (struct model_s*)pGasModel;
++			pTemp->frameMax = max( 0, pGasModel->numframes - 1 );
++
 +			pTemp->entity.curstate.fuser3 = now + ( late ? SMOKE_LIFE + 25.0f : 15.0f ); // start fading after 15 sec
 +			pTemp->entity.curstate.fuser4 = now; // entity creation time
 +			pTemp->entity.curstate.iuser4 = rec + 1;
@@ -685,23 +728,57 @@ index 0d267fb..1f792d8 100644
  			}
  		}
  	}
++
++	// a cloud is only known when it was really created (no free temp entity: a later puff retries)
++	if( made > 0 )
++	{
++		s_cloudNext = ( s_cloudNext + 1 ) % 32;
++		s_clouds[rec].org = origin;
++		s_clouds[rec].time = s_clouds[rec].lastPuff = now;
++		s_clouds[rec].late = late;
++		s_clouds[rec].until = now + ( late ? PUFF_STOP_AFTER + DIE_AFTER_LAST : SMOKE_LIFE );
++	}
++	if( SmokeDebug( ))
++		SmokeLog( "smoke[p%d]: %s cloud at %.0f %.0f %.0f, %d/%d sprites%s (t=%.2f)\n", LocalIndex( ), late ? "LATE" : "normal",
++			origin.x, origin.y, origin.z, made, SMOKE_CLOUDS, made ? "" : " - NO FREE TEMP ENTITY", now );
 +}
 +
 +void EV_CreateSmoke(event_args_s *args)
 +{
++	if( SmokeDebug( ) && !args->bparam2 )
++		SmokeLog( "smoke[p%d]: explosion event at %.0f %.0f %.0f (t=%.2f)\n", LocalIndex( ), args->origin[0], args->origin[1], args->origin[2], gEngfuncs.GetClientTime( ));
 +	if( !args->bparam2 ) //first explosion
 +	{
 +		CreateCloud( args->origin, false );
 +	}
  	else // second and other
  	{
-+		const int rec = FindCloud( args->origin );
++		// Like the Steam client: the game sends with every puff the point where the grenade
++		// went off (in "angles"), while the puff itself comes from the grenade, which rolls on.
++		// The cloud is always at that point, for everyone, even without the explosion event.
++		Vector blast( args->angles );
++		if( blast.Length() < 1.0f )
++			blast = Vector( args->origin ); // another game dll that does not send it
++		const int rec = FindCloud( blast );
++		if( SmokeDebug( ))
++		{
++			if( rec >= 0 )
++				SmokeLog( "smoke[p%d]: puff at %.0f %.0f %.0f, went off at %.0f %.0f %.0f, cloud at %.0f %.0f %.0f (t=%.2f)\n", LocalIndex( ), args->origin[0], args->origin[1], args->origin[2],
++					blast.x, blast.y, blast.z, s_clouds[rec].org.x, s_clouds[rec].org.y, s_clouds[rec].org.z, gEngfuncs.GetClientTime( ));
++			else
++				SmokeLog( "smoke[p%d]: puff at %.0f %.0f %.0f, went off at %.0f %.0f %.0f, no cloud yet (t=%.2f)\n", LocalIndex( ), args->origin[0], args->origin[1], args->origin[2],
++					blast.x, blast.y, blast.z, gEngfuncs.GetClientTime( ));
++		}
 +		if( rec < 0 )
 +		{
-+			CreateCloud( args->origin, true );
++			CreateCloud( blast, true );
 +		}
 +		else
++		{
 +			s_clouds[rec].lastPuff = gEngfuncs.GetClientTime();
++			if( s_clouds[rec].late ) // a late cloud lasts until the puffs stop, then fades out
++				s_clouds[rec].until = s_clouds[rec].lastPuff + PUFF_STOP_AFTER + DIE_AFTER_LAST;
++		}
 +
  		int g = gEngfuncs.pfnRandomLong(155, 175);
  
