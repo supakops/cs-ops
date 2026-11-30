@@ -1,7 +1,7 @@
 cstest-manifest 1
-version 0.9.5
+version 0.9.6
 base files/
-launcher 40433764c567c5dcecc19eed6ce83e4bf502e400f1a6d43b7001f779d673d9ad 657918 CSOPS.exe
+launcher a98b69bfda3c6bcee28e7f647e77e801afc30165a96b1022934a99cd39950c7d 253440 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
 file d3b64e450a4cb9717e0890949e5708387ea563a1c188ff175f844b6415e936f2 1658 cstrike/addons/yapb/conf/avatars.cfg
 file f444d9de73e452b26a469f063edeea1de7cae597d99a0898b1a00b8965b6e828 6853 cstrike/addons/yapb/conf/chatter.cfg
@@ -68,13 +68,3 @@ file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 va
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
 file 2286e4144c212c8a3ce2c3d8db522b54b59fc639e856356d2cd36b690850e189 3998074 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
-note Ranked: half-time. After 12 rounds the teams switch sides ($800 and starting weapons, kills and deaths kept). The score follows each team.
-note Ranked: the result and the ELO are recorded as soon as the last round ends. Everyone is then disconnected and back on the main menu with the match recap (no more next map).
-note Ranked: if you leave and the match ends during your 5-minute reconnection window, you get the real result without abandon penalty (keep the game open).
-note Ranked: the History shows the side you started on.
-note Fixed the team scores being read from the wrong scoreboard slots.
-notefr Classé : mi-temps. Après 12 manches, les équipes changent de camp (800 $ et armes de départ, éliminations et morts conservées). Le score suit chaque équipe.
-notefr Classé : le résultat et l'ELO sont enregistrés dès la fin de la dernière manche. Tout le monde est ensuite déconnecté et revient au menu principal avec le récap du match (plus de carte suivante).
-notefr Classé : si vous quittez et que le match se termine pendant vos 5 minutes de reconnexion, vous obtenez le vrai résultat sans pénalité d'abandon (gardez le jeu ouvert).
-notefr Classé : l'historique indique le camp de départ.
-notefr Correction des scores d'équipes lus au mauvais endroit du tableau des scores.
