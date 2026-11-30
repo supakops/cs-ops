@@ -1,5 +1,1 @@
-Classé : mi-temps. Après 12 manches, les équipes changent de camp (800 $ et armes de départ, éliminations et morts conservées). Le score suit chaque équipe.
-Classé : le résultat et l'ELO sont enregistrés dès la fin de la dernière manche. Tout le monde est ensuite déconnecté et revient au menu principal avec le récap du match (plus de carte suivante).
-Classé : si vous quittez et que le match se termine pendant vos 5 minutes de reconnexion, vous obtenez le vrai résultat sans pénalité d'abandon (gardez le jeu ouvert).
-Classé : l'historique indique le camp de départ.
-Correction des scores d'équipes lus au mauvais endroit du tableau des scores.
+Corrections de bugs diverses.

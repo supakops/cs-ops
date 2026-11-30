@@ -1,5 +1,1 @@
-Ranked: half-time. After 12 rounds the teams switch sides ($800 and starting weapons, kills and deaths kept). The score follows each team.
-Ranked: the result and the ELO are recorded as soon as the last round ends. Everyone is then disconnected and back on the main menu with the match recap (no more next map).
-Ranked: if you leave and the match ends during your 5-minute reconnection window, you get the real result without abandon penalty (keep the game open).
-Ranked: the History shows the side you started on.
-Fixed the team scores being read from the wrong scoreboard slots.
+Various bugfixes.
