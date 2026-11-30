@@ -515,6 +515,197 @@ index 03628c5..0164689 100644
  
  #define IsColorString( p )	( p && *( p ) == '^' && *(( p ) + 1) && *(( p ) + 1) >= '0' && *(( p ) + 1 ) <= '9' )
  #define ColorIndex( c )	((( c ) - '0' ) & 7 )
+diff --git a/cl_dll/events/event_createsmoke.cpp b/cl_dll/events/event_createsmoke.cpp
+index 0d267fb..1f792d8 100644
+--- a/cl_dll/events/event_createsmoke.cpp
++++ b/cl_dll/events/event_createsmoke.cpp
+@@ -30,71 +30,135 @@
+ #include "com_model.h"
+ 
+ #define SMOKE_CLOUDS 20
++extern float g_flRoundTime;
++#define SMOKE_LIFE   30.0f // seconds the cloud stays (fading after 15)
+ 
+-void EV_CreateSmoke(event_args_s *args)
++// The game sends a puff of the grenade every second, from the explosion until
++// 21 s later; the cloud fades from 15 s and is gone about 9 s after the last puff.
++#define PUFF_STOP_AFTER  1.5f // no puff for this long: the grenade stopped smoking
++#define FADE_BEFORE_LAST 6.1f // fade start, before the last puff
++#define DIE_AFTER_LAST   8.9f // end of the cloud, after the last puff
++
++// CS:OPS: clouds created this round. The server sends the "explosion" event only
++// to the players who can see or hear the grenade at that moment: a player who
++// arrives later only gets the puffs, and had no cloud at all. A puff without a
++// cloud nearby now creates it ("late" cloud). Its age is unknown, so it stays
++// opaque until the puffs stop, then fades out like everyone else's cloud (a late
++// cloud never disappears before the real one).
++static struct { Vector org; float time, lastPuff; bool late; } s_clouds[32];
++static int s_cloudNext;
++
++static int FindCloud( const Vector &org )
++{
++	const float now = gEngfuncs.GetClientTime();
++	for( int i = 0; i < 32; i++ )
++	{
++		if( s_clouds[i].time <= 0.0f || now - s_clouds[i].time > SMOKE_LIFE + 25.0f )
++			continue;
++		if( g_flRoundTime > 0.0f && s_clouds[i].time < g_flRoundTime )
++			continue; // removed with the previous round
++		if(( s_clouds[i].org - org ).Length() < 400.0f ) // the grenade can still roll after the explosion (~300 units seen)
++			return i;
++	}
++	return -1;
++}
++
++static void CloudThink( struct tempent_s *te, float frametime, float currenttime )
++{
++	// late cloud: once the puffs stopped, fade out with the same timing as the real cloud
++	const int rec = te->entity.curstate.iuser4 - 1;
++	if( rec >= 0 && rec < 32 && s_clouds[rec].late && currenttime - s_clouds[rec].lastPuff > PUFF_STOP_AFTER )
++	{
++		te->entity.curstate.fuser3 = s_clouds[rec].lastPuff - FADE_BEFORE_LAST;
++		te->die = s_clouds[rec].lastPuff + DIE_AFTER_LAST;
++	}
++
++	if( te->entity.curstate.renderamt > 0 && currenttime >= te->entity.curstate.fuser3 )
++	{
++		te->entity.curstate.renderamt = 255.0f - (currenttime - te->entity.curstate.fuser3) * te->entity.baseline.renderamt ;
++		if( te->entity.curstate.renderamt < 0 ) te->entity.curstate.renderamt = 0;
++	}
++	EV_CS16Client_KillEveryRound( te, frametime, currenttime );
++}
++
++static void CreateCloud( const Vector &origin, bool late )
+ {
+ 	TEMPENTITY *pTemp;
++	const model_t *pGasModel = gEngfuncs.GetSpritePointer(gHUD.m_hGasPuff);
++	const float now = gEngfuncs.GetClientTime();
+ 
+-	if( !args->bparam2 ) //first explosion
++	if( !pGasModel )
++		return;
++	const int rec = s_cloudNext;
++	s_cloudNext = ( s_cloudNext + 1 ) % 32;
++	s_clouds[rec].org = origin;
++	s_clouds[rec].time = s_clouds[rec].lastPuff = now;
++	s_clouds[rec].late = late;
++
++	for( int i = 0; i < SMOKE_CLOUDS; i++ )
+ 	{
+-		const model_t *pGasModel = gEngfuncs.GetSpritePointer(gHUD.m_hGasPuff);
++		// randomize smoke cloud position
++		Vector org = origin;
++		if( i != 0 )
++		{
++			org.x += Com_RandomFloat(-100.0f, 100.0f);
++			org.y += Com_RandomFloat(-100.0f, 100.0f);
++		}
++		org.z += 30;
+ 
+-		for( int i = 0; i < SMOKE_CLOUDS; i++ )
++		pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocNoModel( org );
++		if( pTemp )
+ 		{
+-			// randomize smoke cloud position
+-			Vector org = args->origin;
+-			if( i != 0 )
+-			{
+-				org.x += Com_RandomFloat(-100.0f, 100.0f);
+-				org.y += Com_RandomFloat(-100.0f, 100.0f);
+-			}
+-			org.z += 30; 
++			// don't die when animation is ended
++			pTemp->flags |= (FTENT_SPRANIMATELOOP | FTENT_COLLIDEWORLD | FTENT_CLIENTCUSTOM);
++			pTemp->flags &= ~(FTENT_NOMODEL);
++			pTemp->die = now + ( late ? SMOKE_LIFE + 25.0f : SMOKE_LIFE ); // late: set when the puffs stop
++			pTemp->callback = CloudThink;
++
++			// !!! Setup model !!!
++			pTemp->entity.model = (struct model_s*)pGasModel;
++			pTemp->frameMax = max( 0, pGasModel->numframes - 1 );
+ 
+-			pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocNoModel( org );
+-			if( pTemp )
++			pTemp->entity.curstate.fuser3 = now + ( late ? SMOKE_LIFE + 25.0f : 15.0f ); // start fading after 15 sec
++			pTemp->entity.curstate.fuser4 = now; // entity creation time
++			pTemp->entity.curstate.iuser4 = rec + 1;
++
++			pTemp->entity.curstate.renderamt = 255;
++			pTemp->entity.curstate.rendermode = kRenderTransAlpha;
++			pTemp->entity.curstate.rendercolor.r = Com_RandomLong(210, 230);
++			pTemp->entity.curstate.rendercolor.g = Com_RandomLong(210, 230);
++			pTemp->entity.curstate.rendercolor.b = Com_RandomLong(210, 230);
++			pTemp->entity.curstate.scale = 5.0f;
++
++			// make it move slowly
++			pTemp->entity.baseline.origin.x = Com_RandomLong(-5, 5);
++			pTemp->entity.baseline.origin.y = Com_RandomLong(-5, 5);
++			pTemp->entity.baseline.renderamt = 18;
++
++			if( i == 0 )
+ 			{
+-				// don't die when animation is ended
+-				pTemp->flags |= (FTENT_SPRANIMATELOOP | FTENT_COLLIDEWORLD | FTENT_CLIENTCUSTOM);
+-				pTemp->flags &= ~(FTENT_NOMODEL);
+-				pTemp->die = gEngfuncs.GetClientTime() + 30.0f;
+-				pTemp->callback = [](struct tempent_s *te, float frametime, float currenttime) -> void
+-				{
+-					if( te->entity.curstate.renderamt > 0 && currenttime >= te->entity.curstate.fuser3 )
+-					{
+-						te->entity.curstate.renderamt = 255.0f - (currenttime - te->entity.curstate.fuser3) * te->entity.baseline.renderamt ;
+-						if( te->entity.curstate.renderamt < 0 ) te->entity.curstate.renderamt = 0;
+-					}
+-					EV_CS16Client_KillEveryRound( te, frametime, currenttime );
+-				};
+-
+-				// !!! Setup model !!!
+-				pTemp->entity.model = (struct model_s*)pGasModel;
+-				pTemp->frameMax = max( 0, pGasModel->numframes - 1 );
+-
+-				pTemp->entity.curstate.fuser3 = gEngfuncs.GetClientTime() + 15.0f; // start fading after 15 sec
+-				pTemp->entity.curstate.fuser4 = gEngfuncs.GetClientTime(); // entity creation time
+-
+-				pTemp->entity.curstate.renderamt = 255;
+-				pTemp->entity.curstate.rendermode = kRenderTransAlpha;
+-				pTemp->entity.curstate.rendercolor.r = Com_RandomLong(210, 230);
+-				pTemp->entity.curstate.rendercolor.g = Com_RandomLong(210, 230);
+-				pTemp->entity.curstate.rendercolor.b = Com_RandomLong(210, 230);
+-				pTemp->entity.curstate.scale = 5.0f;
+-
+-				// make it move slowly
+-				pTemp->entity.baseline.origin.x = Com_RandomLong(-5, 5);
+-				pTemp->entity.baseline.origin.y = Com_RandomLong(-5, 5);
+-				pTemp->entity.baseline.renderamt = 18;
+-
+-				if( i == 0 )
+-				{
+-					gHUD.m_Spectator.AddOverviewEntityToList( gHUD.m_hGasPuff, &pTemp->entity, 14.0f );
+-				}
++				gHUD.m_Spectator.AddOverviewEntityToList( gHUD.m_hGasPuff, &pTemp->entity, 14.0f );
+ 			}
+ 		}
+ 	}
++}
++
++void EV_CreateSmoke(event_args_s *args)
++{
++	if( !args->bparam2 ) //first explosion
++	{
++		CreateCloud( args->origin, false );
++	}
+ 	else // second and other
+ 	{
++		const int rec = FindCloud( args->origin );
++		if( rec < 0 )
++		{
++			CreateCloud( args->origin, true );
++		}
++		else
++			s_clouds[rec].lastPuff = gEngfuncs.GetClientTime();
++
+ 		int g = gEngfuncs.pfnRandomLong(155, 175);
+ 
+ 		Vector dir( args->fparam1, args->fparam2, 0.0f );
 diff --git a/cl_dll/health.cpp b/cl_dll/health.cpp
 index 117e099..fb87913 100644
 --- a/cl_dll/health.cpp

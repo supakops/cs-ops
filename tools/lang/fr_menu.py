@@ -145,6 +145,7 @@ FR = {
 # HUD (client.dll)
 "Say": "Dire", "Say (team)": "Dire (équipe)",
 # demo player bar (client.dll)
+"Performance display": "Affichage des performances", "FPS": "FPS", "Full": "Complet",
 "Next round...": "Manche suivante...", "Paused": "En pause", "Playing": "Lecture",
 "Space: pause    Left / Right: 10 s    Down / Up: speed    N: next round    H: hide": "Espace : pause    Gauche / Droite : 10 s    Bas / Haut : vitesse    N : manche suivante    H : masquer",
 }

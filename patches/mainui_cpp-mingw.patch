@@ -9557,10 +9557,10 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..e814a2b 100644
+index c8713a1..20e6238 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
-@@ -19,35 +19,266 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,35 +19,271 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -9818,6 +9818,11 @@ index c8713a1..e814a2b 100644
 +		CMenuSettingsList::AddOption( hs, "Extra large", 640 );
 +		hs->restart = true; // hud_scale is latched
 +	}
++	// CS:OPS: performance overlay (client perf_panel.cpp, top right)
++	r = list.AddChoice( "Performance display", "cl_perfpanel", 0 );
++	L::AddOption( r, "Off", 0 );
++	L::AddOption( r, "FPS", 1 );
++	L::AddOption( r, "Full", 2 ); // FPS, 1% low, frame time, ping, loss, choke
 +	list.AddSlider( "Radar zoom", "hud_radar_zoom", 0.5f, 2.0f, 0.25f, 2, 1.0f );
 +	list.AddToggle( "Radar turns with the view", "hud_radar_rotate", true );
 +
