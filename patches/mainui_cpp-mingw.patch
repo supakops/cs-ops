@@ -4151,7 +4151,7 @@ index 1ed8bbd..0000000
 -	menu_gyro->Show();
 -}
 diff --git a/menus/Main.cpp b/menus/Main.cpp
-index 3f1fa58..d9efacc 100644
+index 3f1fa58..478bd26 100644
 --- a/menus/Main.cpp
 +++ b/menus/Main.cpp
 @@ -38,6 +38,121 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -4404,20 +4404,38 @@ index 3f1fa58..d9efacc 100644
 -
 -	if ( bShowNewGame )
 -		AddItem( newGame );
+-
+-	if( UI_IsCZDS( ))
+-		AddItem( worldMap );
+-
+-	if ( bShowHazardCourse )
+-		AddItem( hazardCourse );
+-
+-	AddItem( configuration );
+-
+-	if ( bShowSaveRestore )
+-		AddItem( saveRestore );
+-
+-	AddItem( multiPlayer );
+-
+-	if ( bCustomGame )
+-		AddItem( customGame );
+-
+-	AddItem( readme );
+-	AddItem( previews );
+-	AddItem( quit );
+-	AddItem( minimizeBtn );
+-	AddItem( quitButton );
 +/*
 +Positions of the modern layout, in virtual 1024x768 units.
 +*/
 +void CMenuMain::PositionModern( bool connected )
 +{
 +	const bool single = gpGlobals->maxClients < 2;
- 
--	if( UI_IsCZDS( ))
--		AddItem( worldMap );
++
 +	backdrop.SetRect( 0, 0, 1024, 768 );
 +	backdrop.connected = connected;
- 
--	if ( bShowHazardCourse )
--		AddItem( hazardCourse );
++
 +	// top bar: navigation after the game name, window buttons on the right
 +	mmNavPlay.SetRect( 245, 0, 95, MM_BAR_H );
 +	mmNavRanked.SetRect( 340, 0, 110, MM_BAR_H );
@@ -4425,35 +4443,24 @@ index 3f1fa58..d9efacc 100644
 +	mmNavConsole.SetRect( 840, 0, 100, MM_BAR_H );
 +	mmMinimize.SetRect( 950, 0, 30, MM_BAR_H );
 +	mmQuit.SetRect( 985, 0, 30, MM_BAR_H );
- 
--	AddItem( configuration );
++
 +	// left card
 +	const int bx = 70, bw = 300;
 +	int y = 172;
- 
--	if ( bShowSaveRestore )
--		AddItem( saveRestore );
++
 +	mmQuickPlay.SetRect( bx, y, bw, 74 );
 +	mmResume.SetRect( bx, y, bw, 74 );
 +	y += 74 + 18;
- 
--	AddItem( multiPlayer );
++
++	// CS:OPS: always given its size, even hidden: a button laid out with no size the first time
++	// sizes itself to its text from then on (the Disconnect background was too narrow)
++	mmDisconnect.SetRect( bx, y, bw, 46 );
 +	if( connected && !single )
-+	{
-+		mmDisconnect.SetRect( bx, y, bw, 46 );
 +		y += 54;
-+	}
- 
--	if ( bCustomGame )
--		AddItem( customGame );
++
 +	mmBrowser.SetRect( bx, y, bw, 46 ); y += 54;
 +	mmCreate.SetRect( bx, y, bw, 46 ); y += 54;
- 
--	AddItem( readme );
--	AddItem( previews );
--	AddItem( quit );
--	AddItem( minimizeBtn );
--	AddItem( quitButton );
++
 +	mmQuickPlay.SetVisibility( !connected );
 +	mmResume.SetVisibility( connected );
 +	mmDisconnect.SetVisibility( connected && !single );
@@ -4513,10 +4520,10 @@ index 3f1fa58..d9efacc 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..4d1cc3e
+index 0000000..f52aaa2
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,337 @@
+@@ -0,0 +1,338 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -4677,7 +4684,8 @@ index 0000000..4d1cc3e
 +public:
 +	enum style_e { STYLE_PRIMARY, STYLE_LIST, STYLE_NAV };
 +
-+	CMenuModernButton() { style = STYLE_LIST; active = false; subtitle = NULL; }
++	// a size from the start: one with no size at its first layout would size itself to its text for good
++	CMenuModernButton() { style = STYLE_LIST; active = false; subtitle = NULL; size.w = size.h = 1; }
 +	void Draw() override;
 +
 +	style_e style;
