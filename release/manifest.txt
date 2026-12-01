@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.9.8
+version 0.9.9
 base files/
 launcher a98b69bfda3c6bcee28e7f647e77e801afc30165a96b1022934a99cd39950c7d 253440 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,8 +46,8 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file 21225ef2ccf81cd3cca91d32144f5c4cf24dcfcf76966a48138d0e9602466688 1525016 cstrike/cl_dlls/client.dll
-file 55b52605ddf070608eebac418599d9636011ca8ca21d1df1dc7647cac45791e4 1675565 cstrike/cl_dlls/menu.dll
+file 7b2d527523786a1caa14d1d91e860c013bee6688f7236790fd204e8848aa19b0 1526659 cstrike/cl_dlls/client.dll
+file 2603cead55f6a42e3cc4682bcc00599506b07e51eb2d3a238ba18431459e5479 1676589 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
@@ -55,7 +55,7 @@ file 28dfb7d608808ef3fc2ce682fac579fc1b4d6b522c73363120874db7ca153cf6 25586240 c
 file 23d419f6371a42392a9ffca59ce724bf7f74b428ba20c90a8164be5c50d87e11 855 cstrike/mm_server.cfg
 file 410aece43892944f36b8afbaa217f0681e68bf0f4db58671b56826e6599dfa9e 305 cstrike/mm_warmup.cfg
 file 504371bc6984b05d7a02b6148bb47208d9876699c37fba4a4eafdd34e773a168 33 cstrike/mmami.cfg
-file 85bb8ddf68ccd9d5c77aacb710d8511875eb1fc235616c16b9c3c7ab1e414b1b 17564 cstrike/resource/csops_french.txt
+file eba6bcd87b4e009c21c81539b5218bb9925aff3bef31aa29ba53f04e8c021d59 17630 cstrike/resource/csops_french.txt
 file 0ae6da43d6ae51b5ac5f1a4ff8109987423530f0eb7d9fccda55c31a259c5c81 261268 filesystem_stdio.dll
 file 385f505be71c0127d12b8fbd0cdc14541becbe513102a603e313b5b37ab56da5 211951 libgcc_s_dw2-1.dll
 file 947039d528d9684a4ba08e601a9ef98a6a58b1f0e7bd568ff749adf0332ac116 4170878 libstdc++-6.dll
@@ -68,5 +68,9 @@ file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 va
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
 file ae4e17a43e19beabc765731c92a2130a211b699658422f4d1d921b0f695218bc 3998074 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
-note Smoke grenades: the cloud now always appears, even when the smoke goes off out of your sight.
-notefr Fumigènes : le nuage apparaît désormais toujours, même quand la smoke éclate hors de votre vue.
+note HUD: team score (rounds won) above the round timer, in the HUD color.
+note HUD: round timer recentered (no stopwatch icon), players alive moved slightly further from it.
+note Custom menus and scoreboard: new background opacity setting (Settings > Video > Interface).
+notefr HUD : score des équipes (manches gagnées) au-dessus du chrono, dans la couleur du HUD.
+notefr HUD : chrono recentré (sans icône de chronomètre), compteurs de survivants un peu plus espacés.
+notefr Menus et scoreboard Custom : nouveau réglage d'opacité du fond (Paramètres > Vidéo > Interface).
