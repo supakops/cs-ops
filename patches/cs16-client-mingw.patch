@@ -806,7 +806,7 @@ index 117e099..fb87913 100644
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..60906cb 100644
+index 9ae956c..76be3e0 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
@@ -836,7 +836,7 @@ index 9ae956c..60906cb 100644
 +	m_pCvarSafe = CVAR_CREATE( "hud_safezone", "0", FCVAR_ARCHIVE );
 +	m_pCvarStyle = CVAR_CREATE( "hud_style", "2", FCVAR_ARCHIVE ); // CS:OPS: Custom by default on a fresh install
 +	m_pCvarPanel = CVAR_CREATE( "hud_panel", "45", FCVAR_ARCHIVE );
-+	CVAR_CREATE( "gui_bg_opacity", "100", FCVAR_ARCHIVE ); // CS:OPS: background opacity of the Custom menus and scoreboard (percent)
++	CVAR_CREATE( "gui_bg_alpha", "50", FCVAR_ARCHIVE ); // CS:OPS: background opacity of the Custom menus and scoreboard (percent)
 +	m_pCvarSaturation = CVAR_CREATE( "hud_saturation", "100", FCVAR_ARCHIVE );
 +	m_pCvarAlpha = CVAR_CREATE( "hud_alpha", "1", FCVAR_ARCHIVE ); // global HUD opacity, applied in DrawUtils::ScaleColors
  
@@ -1100,7 +1100,7 @@ index f088a47..1ce8f1b 100644
  	SPR_Set( m_sprite.spr, r, g, b );
  	SPR_DrawAdditive( 0, x, y, &m_sprite.rect );
 diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
-index 598f8ea..042759b 100644
+index 598f8ea..4d7399e 100644
 --- a/cl_dll/hud/scoreboard.cpp
 +++ b/cl_dll/hud/scoreboard.cpp
 @@ -39,6 +39,19 @@ int g_iUser2;
@@ -1296,10 +1296,10 @@ index 598f8ea..042759b 100644
  }
 +
 +// ---------------------------------------------------------------------------------------------
-+// CS:OPS: gui_bg_opacity (percent) scales the backgrounds of the Custom scoreboard (text and lines unchanged)
++// CS:OPS: gui_bg_alpha (percent) scales the backgrounds of the Custom scoreboard (text and lines unchanged)
 +static int SB_Bg( int a )
 +{
-+	float p = CVAR_GET_FLOAT( "gui_bg_opacity" );
++	float p = CVAR_GET_FLOAT( "gui_bg_alpha" );
 +	if( p < 0.0f ) p = 0.0f;
 +	else if( p > 100.0f ) p = 100.0f;
 +	return (int)( a * p / 100.0f + 0.5f );

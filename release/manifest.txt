@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.9.9
+version 0.9.9b
 base files/
 launcher a98b69bfda3c6bcee28e7f647e77e801afc30165a96b1022934a99cd39950c7d 253440 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,8 +46,8 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file 7b2d527523786a1caa14d1d91e860c013bee6688f7236790fd204e8848aa19b0 1526659 cstrike/cl_dlls/client.dll
-file 2603cead55f6a42e3cc4682bcc00599506b07e51eb2d3a238ba18431459e5479 1676589 cstrike/cl_dlls/menu.dll
+file 9cecb87b5e919f0ebde3a247535c839cf8b567dd813179a57f3246ebff2d51d4 1526659 cstrike/cl_dlls/client.dll
+file d2dde6aabe5d48b03cf6a7a13b7fe2f30e8f878a84e0a522a996203f3d73bc63 1677101 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
@@ -68,9 +68,3 @@ file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 va
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
 file ae4e17a43e19beabc765731c92a2130a211b699658422f4d1d921b0f695218bc 3998074 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
-note HUD: team score (rounds won) above the round timer, in the HUD color.
-note HUD: round timer recentered (no stopwatch icon), players alive moved slightly further from it.
-note Custom menus and scoreboard: new background opacity setting (Settings > Video > Interface).
-notefr HUD : score des équipes (manches gagnées) au-dessus du chrono, dans la couleur du HUD.
-notefr HUD : chrono recentré (sans icône de chronomètre), compteurs de survivants un peu plus espacés.
-notefr Menus et scoreboard Custom : nouveau réglage d'opacité du fond (Paramètres > Vidéo > Interface).

@@ -9557,7 +9557,7 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..22c9700 100644
+index c8713a1..64397cf 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
 @@ -19,35 +19,272 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -9805,7 +9805,7 @@ index c8713a1..22c9700 100644
 +	list.AddText( "Custom: exact color (R G B)", "hud_color", 11 ); // any color, e.g. "255 120 200"
 +	list.AddSlider( "Custom: panel opacity (%)", "hud_panel", 0, 100, 5, 0, 45 );
 +	list.AddSlider( "Custom: color saturation (%)", "hud_saturation", 0, 100, 5, 0, 100 );
-+	list.AddSlider( "Custom menus: background (%)", "gui_bg_opacity", 0, 100, 5, 0, 100 ); // buy/team menus, scoreboard
++	list.AddSlider( "Custom menus: background (%)", "gui_bg_alpha", 0, 100, 5, 0, 50 ); // buy/team menus, scoreboard
 +
 +	list.AddSlider( "HUD opacity", "hud_alpha", 0.2f, 1.0f, 0.05f, 2, 1.0f );
 +	list.AddSlider( "HUD safe zone (%)", "hud_safezone", 0, 15, 1, 0, 0 );
@@ -11372,7 +11372,7 @@ index 7d67022..275fe0b 100644
 +	BaseClass::Char( ch );
 +}
 diff --git a/menus/client/ClientWindow.h b/menus/client/ClientWindow.h
-index 1683dca..6f61d6c 100644
+index 1683dca..7e6d7ff 100644
 --- a/menus/client/ClientWindow.h
 +++ b/menus/client/ClientWindow.h
 @@ -19,6 +19,35 @@ GNU General Public License for more details.
@@ -11384,12 +11384,12 @@ index 1683dca..6f61d6c 100644
 +// "Custom" style of the in-game menus (team, class, buy): Buy menu style = Custom (_vgui_menus 2)
 +static inline bool UI_ClientCustom() { return EngFuncs::GetCvarFloat( "_vgui_menus" ) >= 2.0f; }
 +
-+// CS:OPS: gui_bg_opacity (percent): opacity of the backgrounds of the Custom menus and scoreboard.
++// CS:OPS: gui_bg_alpha (percent): opacity of the backgrounds of the Custom menus and scoreboard.
 +// Only the backgrounds: text, lines, borders and pictures are not changed.
 +static inline unsigned int UI_GuiBg( unsigned int color )
 +{
-+	const char *s = EngFuncs::GetCvarString( "gui_bg_opacity" );
-+	float p = ( s && *s ) ? (float)atof( s ) : 100.0f;
++	const char *s = EngFuncs::GetCvarString( "gui_bg_alpha" );
++	float p = ( s && *s ) ? (float)atof( s ) : 50.0f;
 +	if( p < 0.0f ) p = 0.0f;
 +	else if( p > 100.0f ) p = 100.0f;
 +	return ( color & 0xFFFFFFU ) | ( (unsigned int)( ( color >> 24 ) * p / 100.0f + 0.5f ) << 24 );
