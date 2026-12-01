@@ -35,7 +35,7 @@ FR = {
 "Classic": "Classique", "Modern": "Moderne", "Custom": "Personnalisé", "Orange": "Orange", "Amber": "Ambre", "Green": "Vert", "Cyan": "Cyan",
 "Blue": "Bleu", "White": "Blanc", "Pink": "Rose", "Red": "Rouge",
 "Custom: HUD color": "Personnalisé : couleur du HUD", "Custom: exact color (R G B)": "Personnalisé : couleur exacte (R V B)",
-"Custom: panel opacity (%)": "Personnalisé : opacité des panneaux (%)", "Custom: color saturation (%)": "Personnalisé : saturation des couleurs (%)", "Custom menus: background (%)": "Menus personnalisés : fond (%)", "HUD": "HUD", "Radar": "Radar", "Radar background": "Fond du radar", "In-game menus": "Menus en jeu",
+"Custom: panel opacity (%)": "Personnalisé : opacité des panneaux (%)", "Custom: color saturation (%)": "Personnalisé : saturation des couleurs (%)", "Custom menus: background (%)": "Menus personnalisés : fond (%)", "HUD": "HUD", "Radar": "Radar", "Radar background": "Fond du radar", "In-game menus": "Menus en jeu", "Custom: radar size (%)": "Personnalisé : taille du radar (%)", "Elements": "Éléments", "Location name (under the radar)": "Nom du lieu (sous le radar)", "Round timer": "Chrono du round", "Team score": "Score des équipes", "Players alive": "Joueurs en vie", "Scenario icon (hostages, VIP...)": "Icône de scénario (otages, VIP...)",
 "HUD opacity": "Opacité du HUD", "HUD safe zone (%)": "Marge du HUD (%)", "HUD size": "Taille du HUD", "Native (smallest)": "Native (la plus petite)",
 "Small": "Petite", "Normal": "Normale", "Large": "Grande", "Extra large": "Très grande",
 "Radar zoom": "Zoom du radar", "Radar turns with the view": "Le radar tourne avec la vue", "Weapon view": "Vue de l'arme",

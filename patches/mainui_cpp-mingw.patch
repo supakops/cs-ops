@@ -4160,10 +4160,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..47b6563
+index 0000000..d978c4e
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,377 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4307,7 +4307,7 @@ index 0000000..47b6563
 +	CMenuHudPreview() { iFlags = QMF_INACTIVE | QMF_MOUSEONLY; hImage = 0; memset( idx, 0, sizeof( idx )); }
 +	void Draw() override;
 +
-+	enum { I_STYLE, I_COLOR, I_EXACT, I_PANEL, I_SAT, I_ALPHA, I_RSTYLE, I_RSOLID, I_RZOOM, I_RROT, I_COUNT };
++	enum { I_STYLE, I_COLOR, I_EXACT, I_SAT, I_ALPHA, I_RSTYLE, I_RSOLID, I_RZOOM, I_RROT, I_RSIZE, I_SHOWRADAR, I_COUNT };
 +
 +	CMenuSettingsList *list;
 +	int idx[I_COUNT];
@@ -4316,6 +4316,7 @@ index 0000000..47b6563
 +private:
 +	const CMenuSettingsList::Row &Row( int i ) const { return list->rows[idx[i]]; }
 +	float V( int i ) const { return Row( i ).cur; }
++	float Choice( int i ) const { const CMenuSettingsList::Row &r = Row( i ); return ( r.cur >= 0 && r.cur < r.nopt ) ? r.optVal[(int)r.cur] : 0.0f; }
 +	void HudColor( int &r, int &g, int &b ) const;
 +	void DrawRadar( int cx, int cy, int R ) const;
 +};
@@ -4323,12 +4324,7 @@ index 0000000..47b6563
 +// the HUD color as the game computes it (hud_redraw.cpp, CHud::UpdateDefaultHUDColor)
 +void CMenuHudPreview::HudColor( int &r, int &g, int &b ) const
 +{
-+	const int style = (int)V( I_STYLE );
-+	if( style == 1 )
-+	{
-+		r = 0xEB; g = 0xF0; b = 0xF5; // Modern: soft white digits
-+		return;
-+	}
++	const int style = (int)Choice( I_STYLE );
 +
 +	const CMenuSettingsList::Row &c = Row( I_COLOR );
 +	const char *s = Row( I_EXACT ).text;
@@ -4422,14 +4418,17 @@ index 0000000..47b6563
 +	else
 +		UI_FillRect( m_scPos, m_scSize, uiPromptBgColor );
 +
-+	// radar in the top left corner, as in the game
-+	const int R = (int)( 70 * sy );
-+	DrawRadar( m_scPos.x + (int)( 12 * sx ) + R, m_scPos.y + (int)( 12 * sy ) + R, R );
++	// radar in the top left corner, as in the game (the Custom one has its own size)
++	if( V( I_SHOWRADAR ) != 0.0f )
++	{
++		const float size = V( I_RSTYLE ) != 0.0f ? bound( 50.0f, V( I_RSIZE ), 150.0f ) / 100.0f : 1.0f;
++		const int R = (int)( 62 * sy * size );
++		DrawRadar( m_scPos.x + (int)( 10 * sx ) + R, m_scPos.y + (int)( 10 * sy ) + R, R );
++	}
 +
-+	// a piece of HUD at the bottom: health and money in the HUD color, on its panel
++	// a piece of HUD at the bottom: health and money in the HUD color
 +	int r, g, b;
 +	HudColor( r, g, b );
-+	const int style = (int)V( I_STYLE );
 +	const float k = bound( 0.2f, V( I_ALPHA ), 1.0f );
 +	const int ph = (int)( 34 * sy ), py = m_scPos.y + m_scSize.h - ph - (int)( 14 * sy );
 +	const int chH = (int)( 24 * sy );
@@ -4438,16 +4437,16 @@ index 0000000..47b6563
 +		{ m_scPos.x + m_scSize.w - (int)( 14 * sx ) - (int)( 110 * sx ), (int)( 110 * sx ), "$ 800" } };
 +	for( int i = 0; i < 2; i++ )
 +	{
-+		if( style != 0 )
-+		{
-+			const int a = style == 2 ? (int)( bound( 0.0f, V( I_PANEL ), 100.0f ) * 2.55f ) : 166;
-+			if( a > 0 )
-+				UI_FillRect( parts[i].x, py, parts[i].w, ph, ARGB( (int)( a * k ), 11, 17, 25 ));
-+		}
 +		UI_DrawString( uiStatic.hBoldFont, parts[i].x, py, parts[i].w, ph, parts[i].text, ARGB( (int)( 255 * k ), r, g, b ), chH, QM_CENTER, ETF_NOSIZELIMIT );
 +	}
 +
 +	UI_DrawRectangle( m_scPos, m_scSize, 0x60FFFFFFU );
++}
++
++static float GetHudStyle()
++{
++	const float v = EngFuncs::GetCvarFloat( "hud_style" );
++	return v == 1.0f ? 2.0f : v;
 +}
 +
 +class CMenuHud : public CMenuSettingsPage
@@ -4475,8 +4474,8 @@ index 0000000..47b6563
 +	id[CMenuHudPreview::I_STYLE] = list.nrows;
 +	r = list.AddChoice( "HUD style", "hud_style", 2 );
 +	L::AddOption( r, "Classic", 0 );
-+	L::AddOption( r, "Modern", 1 );
-+	L::AddOption( r, "Custom", 2 );
++	L::AddOption( r, "Custom", 2 ); // the Modern style (1) was removed: it shows as Custom
++	r->get = GetHudStyle;
 +
 +	id[CMenuHudPreview::I_COLOR] = list.nrows;
 +	r = list.AddChoice( "Custom: HUD color", "hud_color", 0 );
@@ -4486,8 +4485,6 @@ index 0000000..47b6563
 +		L::AddOption( r, s_hudCols[i].name, (float)i, s_hudCols[i].rgb );
 +	id[CMenuHudPreview::I_EXACT] = list.nrows;
 +	list.AddText( "Custom: exact color (R G B)", "hud_color", 11 ); // any color, e.g. "255 120 200"
-+	id[CMenuHudPreview::I_PANEL] = list.nrows;
-+	list.AddSlider( "Custom: panel opacity (%)", "hud_panel", 0, 100, 5, 0, 45 );
 +	id[CMenuHudPreview::I_SAT] = list.nrows;
 +	list.AddSlider( "Custom: color saturation (%)", "hud_saturation", 0, 100, 5, 0, 100 );
 +	id[CMenuHudPreview::I_ALPHA] = list.nrows;
@@ -4520,6 +4517,17 @@ index 0000000..47b6563
 +	list.AddSlider( "Radar zoom", "hud_radar_zoom", 0.5f, 2.0f, 0.25f, 2, 1.0f );
 +	id[CMenuHudPreview::I_RROT] = list.nrows;
 +	list.AddToggle( "Radar turns with the view", "hud_radar_rotate", true );
++	id[CMenuHudPreview::I_RSIZE] = list.nrows;
++	list.AddSlider( "Custom: radar size (%)", "hud_radar_size", 50, 150, 5, 0, 100 );
++
++	list.AddHeader( "Elements" );
++	id[CMenuHudPreview::I_SHOWRADAR] = list.nrows;
++	list.AddToggle( "Radar", "hud_show_radar", true );
++	list.AddToggle( "Location name (under the radar)", "hud_show_location", true );
++	list.AddToggle( "Round timer", "hud_show_timer", true );
++	list.AddToggle( "Team score", "hud_show_score", true );
++	list.AddToggle( "Players alive", "hud_show_alive", true );
++	list.AddToggle( "Scenario icon (hostages, VIP...)", "hud_show_scenario", true );
 +
 +	list.AddHeader( "In-game menus" );
 +	list.AddSlider( "Custom menus: background (%)", "gui_bg_alpha", 0, 100, 5, 0, 50 ); // buy/team menus, scoreboard
