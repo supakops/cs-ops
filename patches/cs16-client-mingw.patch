@@ -1636,7 +1636,7 @@ index 598f8ea..042759b 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..9811cb3 100644
+index 31cdc06..987fb0e 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -1821,7 +1821,7 @@ index 31cdc06..9811cb3 100644
 +		else if( g_PlayerExtraInfo[i].teamnumber == TEAM_CT ) ct++;
 +	}
 +
-+	int pad = gHUD.m_iFontHeight / 2;
++	int pad = gHUD.m_iFontHeight; // CS:OPS: a little further from the timer (was half the font height)
 +	if( CL_ColorBlind( ))
 +	{
 +		DrawAliveSide( t, true, leftEdge - pad, y, 230, 159, 0 );
