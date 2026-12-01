@@ -851,7 +851,7 @@ index 9ae956c..76be3e0 100644
  	m_iRes = 640;
  
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 0047462..f23cbb4 100644
+index 0047462..f8a0634 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -38,6 +38,19 @@
@@ -903,25 +903,37 @@ index 0047462..f23cbb4 100644
  struct extra_player_info_t 
  {
  	short frags;
-@@ -803,6 +824,9 @@ public:
+@@ -803,6 +824,10 @@ public:
  	int Init( void );
  	int VidInit( void );
  	int Draw(float fTime);
++	void Reset() { m_bBombPlanted = m_bBombTimer = false; } // CS:OPS: a new spawn, a new round: no bomb planted
 +	void DrawAliveSide( int count, bool leftSide, int edge, int y, int r, int g, int b );
 +	void DrawAliveCounts( int leftEdge, int rightEdge, int y );
 +	void DrawTeamScore( int timerY ); // CS:OPS: rounds won, T - CT, above the round timer
  	// set up the timer.
  	// [short]
  	CHudMsgFunc(RoundTime);
-@@ -811,6 +835,7 @@ public:
+@@ -811,6 +836,10 @@ public:
  	CHudMsgFunc(ShowTimer);
  
  	int m_right;
 +	bool m_bBombPlanted = false; // the C4 is planted: the timer is replaced by a blinking bomb
++	bool m_bBombTimer = false;   // and the server shows the time left before the explosion (C4 timer plugins)
++	float m_flPlantTime = -1000.0f, m_flTimerMsgTime = -1000.0f;
++	void BombPlanted();
  private:
  	int m_HUD_timer;
  	int m_iTime;
-@@ -1010,11 +1035,15 @@ public:
+@@ -902,6 +931,7 @@ private:
+ 	int m_iFlashAlpha;
+ 	float m_fFlashRate;
+ 	float m_fNextFlash;
++	bool m_bBombIcon = false; // CS:OPS: the server's blinking bomb ("bombticking"), drawn by the timer
+ };
+ 
+ //
+@@ -1010,11 +1040,15 @@ public:
  
  	inline short GetCharWidth ( unsigned char ch )
  	{
@@ -937,7 +949,7 @@ index 0047462..f23cbb4 100644
  		return m_scrinfo.iCharHeight;
  	}
  
-@@ -1059,9 +1088,20 @@ public:
+@@ -1059,9 +1093,20 @@ public:
  	cvar_t *cl_viewbob;
  
  	cvar_t* m_pCvarColor;
@@ -1028,7 +1040,7 @@ index c4acdf3..70bc320 100644
  	SPR_DrawAdditive(0, x, y, &m_hDollar.rect);
  
 diff --git a/cl_dll/hud/radar.cpp b/cl_dll/hud/radar.cpp
-index cb15a19..b7a1465 100644
+index cb15a19..82b2460 100644
 --- a/cl_dll/hud/radar.cpp
 +++ b/cl_dll/hud/radar.cpp
 @@ -91,6 +91,8 @@ int CHudRadar::Init()
@@ -1082,15 +1094,26 @@ index cb15a19..b7a1465 100644
  	{
  		gHUD.m_SpectatorGui.m_bBombPlanted = 0;
 -		gHUD.m_Timer.m_iFlags = 0;
-+		gHUD.m_Timer.m_bBombPlanted = true; // the timer keeps drawing (blinking C4 + players alive)
++		gHUD.m_Timer.BombPlanted(); // the timer keeps drawing (blinking C4 + players alive)
  	}
  	return 1;
  }
 diff --git a/cl_dll/hud/scenario.cpp b/cl_dll/hud/scenario.cpp
-index f088a47..d36f1b7 100644
+index f088a47..acc6493 100644
 --- a/cl_dll/hud/scenario.cpp
 +++ b/cl_dll/hud/scenario.cpp
-@@ -79,8 +79,12 @@ int CHudScenario::Draw(float flTime)
+@@ -64,6 +64,10 @@ int CHudScenario::Draw(float flTime)
+ 	if (!(gHUD.m_iWeaponBits & (1<<(WEAPON_SUIT)) ))
+ 		return 1;
+ 
++	// CS:OPS: a blinking bomb sent by the server (C4 timer plugins) is drawn by the timer, next to its seconds
++	if( m_bBombIcon && gHUD.m_Timer.m_bBombPlanted )
++		return 1;
++
+ 	int r, g, b;
+ 	int x, y;
+ 	DrawUtils::UnpackRGB( r, g, b, gHUD.m_iDefaultHUDColor );
+@@ -79,8 +83,12 @@ int CHudScenario::Draw(float flTime)
  
  	DrawUtils::ScaleColors( r, g, b, m_iAlpha );
  
@@ -1105,6 +1128,14 @@ index f088a47..d36f1b7 100644
  
  	SPR_Set( m_sprite.spr, r, g, b );
  	SPR_DrawAdditive( 0, x, y, &m_sprite.rect );
+@@ -102,6 +110,7 @@ int CHudScenario::MsgFunc_Scenario(const char *pszName, int iSize, void *buf)
+ 
+ 	const char *spriteName = reader.ReadString();
+ 	m_sprite.SetSpriteByName( spriteName );
++	m_bBombIcon = !strncmp( spriteName, "bombticking", 11 );
+ 
+ 	m_iFlashAlpha = reader.ReadByte();
+ 	m_fFlashRate = reader.ReadShort() * 0.01;
 diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
 index 598f8ea..4d7399e 100644
 --- a/cl_dll/hud/scoreboard.cpp
@@ -1642,7 +1673,7 @@ index 598f8ea..4d7399e 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..44d5112 100644
+index 31cdc06..ae2e3bc 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -1654,7 +1685,7 @@ index 31cdc06..44d5112 100644
  int CHudTimer::Init()
  {
  	HOOK_MESSAGE( gHUD.m_Timer, RoundTime );
-@@ -88,26 +90,34 @@ int CHudTimer::Draw( float fTime )
+@@ -88,26 +90,64 @@ int CHudTimer::Draw( float fTime )
  
  	DrawUtils::ScaleColors( r, g, b, MIN_ALPHA );
  
@@ -1688,12 +1719,42 @@ index 31cdc06..44d5112 100644
 -		x = DrawUtils::DrawHudNumber2(x, y, true, 2, minutes, r, g, b);
 +	if( m_bBombPlanted )
 +	{
-+		// the bomb is planted: a blinking C4 replaces the round timer, the players alive stay shown
-+		int pad = gHUD.m_iFontHeight / 4;
-+		gHUD.DrawHudPanel( x - pad, y - pad, totalWidth + pad * 2, gHUD.m_iFontHeight + pad * 2 );
-+		float sc = gHUD.m_iFontHeight / 16.0f;
-+		DrawBombIcon( x + totalWidth / 2, y + ( gHUD.m_iFontHeight - (int)( 12 * sc ) ) / 2, sc, gHUD.m_flTime, gHUD.m_iFontHeight );
-+		DrawAliveCounts( x, x + totalWidth, y );
++		// the bomb is planted: the blinking bomb of the game (the round timer is gone), and when the server
++		// sends the time left before the explosion, its seconds next to it; the players alive stay shown
++		const int fh = gHUD.m_iFontHeight, pad = fh / 4;
++		const int spr = gHUD.GetSpriteIndex( "bombticking" );
++		const bool on = ( (int)( gHUD.m_flTime * 2.0f ) & 1 ) == 0;
++		const int left = max( 0, (int)( m_iTime + m_fStartTime - gHUD.m_flTime ));
++		const int digits = left >= 100 ? 3 : ( left >= 10 ? 2 : 1 );
++		const int iw = spr >= 0 ? gHUD.GetSpriteRect( spr ).right - gHUD.GetSpriteRect( spr ).left : (int)( 16 * fh / 16.0f );
++		const int gap = iDigitWidth / 2;
++		const int groupW = m_bBombTimer ? digits * iDigitWidth + gap + iw : iw;
++		const int boxW = max( groupW, totalWidth );
++		const int bx = ( ScreenWidth - boxW ) / 2;
++		gHUD.DrawHudPanel( bx - pad, y - pad, boxW + pad * 2, fh + pad * 2 );
++
++		int gx = ( ScreenWidth - groupW ) / 2;
++		if( m_bBombTimer )
++		{
++			DrawUtils::UnpackRGB( r, g, b, left > 10 || on ? gHUD.m_iDefaultHUDColor : RGB_REDISH );
++			DrawUtils::ScaleColors( r, g, b, MIN_ALPHA );
++			gx = DrawUtils::DrawHudNumber2( gx, y, false, digits, left, r, g, b ) + gap;
++		}
++		if( spr >= 0 )
++		{
++			const wrect_t &rc = gHUD.GetSpriteRect( spr );
++			DrawUtils::UnpackRGB( r, g, b, gHUD.m_iDefaultHUDColor );
++			DrawUtils::ScaleColors( r, g, b, on ? 255 : MIN_ALPHA );
++			SPR_Set( gHUD.GetSprite( spr ), r, g, b );
++			SPR_DrawAdditive( 0, gx, y + ( fh - ( rc.bottom - rc.top )) / 2, &rc );
++		}
++		else
++		{
++			float sc = fh / 16.0f;
++			DrawBombIcon( gx + iw / 2, y + ( fh - (int)( 12 * sc ) ) / 2, sc, gHUD.m_flTime, fh );
++		}
++		m_right = bx + boxW;
++		DrawAliveCounts( bx, bx + boxW, y );
 +		DrawTeamScore( y );
 +		return 1;
 +	}
@@ -1702,7 +1763,7 @@ index 31cdc06..44d5112 100644
  
  	// Draw colon (":")
  	FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
-@@ -116,21 +126,36 @@ int CHudTimer::Draw( float fTime )
+@@ -116,24 +156,56 @@ int CHudTimer::Draw( float fTime )
  
  	m_right = DrawUtils::DrawHudNumber2(x, y, true, 2, seconds, r, g, b);
  
@@ -1717,6 +1778,7 @@ index 31cdc06..44d5112 100644
  int CHudTimer::MsgFunc_RoundTime(const char *pszName, int iSize, void *pbuf)
  {
  	BufferReader reader( pszName, pbuf, iSize );
++	const int prevLeft = (int)( m_iTime + m_fStartTime - gHUD.m_flTime );
  	m_iTime = reader.ReadShort();
 +
 +	// CS:OPS: a new round for the demo player's "next round" (RoundTime comes at the start of the
@@ -1728,18 +1790,37 @@ index 31cdc06..44d5112 100644
 +	lastMark = now;
  	m_fStartTime = gHUD.m_flTime;
  	m_iFlags = HUD_DRAW;
-+	m_bBombPlanted = false;
++	// CS:OPS: some servers (C4 timer plugins) send the time left before the explosion as a round time
++	// right after the plant: the bomb stays planted, only its seconds are shown
++	m_flTimerMsgTime = gHUD.m_flTime;
++	// (some send it again every second: a countdown that keeps going is still the bomb's)
++	if( m_bBombPlanted && ( fabs( gHUD.m_flTime - m_flPlantTime ) < 5.0f || ( m_bBombTimer && m_iTime <= prevLeft + 2 )))
++		m_bBombTimer = true;
++	else
++		m_bBombPlanted = m_bBombTimer = false;
  	return 1;
  }
  
  int CHudTimer::MsgFunc_ShowTimer(const char *pszName, int iSize, void *pbuf)
  {
  	m_iFlags = HUD_DRAW;
-+	m_bBombPlanted = false;
++	if( !( m_bBombPlanted && ( m_bBombTimer || fabs( gHUD.m_flTime - m_flPlantTime ) < 5.0f )))
++		m_bBombPlanted = m_bBombTimer = false;
  	return 1;
  }
  
-@@ -266,3 +291,111 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
++void CHudTimer::BombPlanted()
++{
++	m_bBombPlanted = true;
++	m_flPlantTime = gHUD.m_flTime;
++	// the server's C4 timer may also come just before the plant message
++	m_bBombTimer = fabs( gHUD.m_flTime - m_flTimerMsgTime ) < 5.0f && m_iTime <= 90;
++}
++
+ #define UPDATE_BOTPROGRESS 0
+ #define CREATE_BOTPROGRESS 1
+ #define REMOVE_BOTPROGRESS 2
+@@ -266,3 +338,111 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
