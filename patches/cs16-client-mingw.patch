@@ -806,7 +806,7 @@ index 117e099..fb87913 100644
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..aaab485 100644
+index 9ae956c..60906cb 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
@@ -829,19 +829,20 @@ index 9ae956c..aaab485 100644
  	CVAR_CREATE( "_cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
  	CVAR_CREATE( "_ah", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
  
-@@ -354,6 +360,11 @@ void CHud :: Init( void )
+@@ -354,6 +360,12 @@ void CHud :: Init( void )
  
  	// The cvar was taken from the OpenAG client
  	m_pCvarColor = CVAR_CREATE( "hud_color", "255 160 0", FCVAR_ARCHIVE );
 +	m_pCvarSafe = CVAR_CREATE( "hud_safezone", "0", FCVAR_ARCHIVE );
 +	m_pCvarStyle = CVAR_CREATE( "hud_style", "2", FCVAR_ARCHIVE ); // CS:OPS: Custom by default on a fresh install
 +	m_pCvarPanel = CVAR_CREATE( "hud_panel", "45", FCVAR_ARCHIVE );
++	CVAR_CREATE( "gui_bg_opacity", "100", FCVAR_ARCHIVE ); // CS:OPS: background opacity of the Custom menus and scoreboard (percent)
 +	m_pCvarSaturation = CVAR_CREATE( "hud_saturation", "100", FCVAR_ARCHIVE );
 +	m_pCvarAlpha = CVAR_CREATE( "hud_alpha", "1", FCVAR_ARCHIVE ); // global HUD opacity, applied in DrawUtils::ScaleColors
  
  	if ( gEngfuncs.pfnGetCvarFloat( "developer" ) > 0.0f )
  	{
-@@ -470,6 +481,7 @@ void CHud :: VidInit( void )
+@@ -470,6 +482,7 @@ void CHud :: VidInit( void )
  	m_hsprLogo = 0;
  
  	m_flScale = (float)TrueWidth / (float)ScreenWidth;
@@ -1098,7 +1099,7 @@ index f088a47..1ce8f1b 100644
  	SPR_Set( m_sprite.spr, r, g, b );
  	SPR_DrawAdditive( 0, x, y, &m_sprite.rect );
 diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
-index 598f8ea..7856483 100644
+index 598f8ea..042759b 100644
 --- a/cl_dll/hud/scoreboard.cpp
 +++ b/cl_dll/hud/scoreboard.cpp
 @@ -39,6 +39,19 @@ int g_iUser2;
@@ -1288,12 +1289,21 @@ index 598f8ea..7856483 100644
  
  	return 1;
  }
-@@ -823,3 +882,335 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
+@@ -823,3 +882,344 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
  {
  	m_bForceDraw = m_bShowscoresHeld = false; // and disable it
  }
 +
 +// ---------------------------------------------------------------------------------------------
++// CS:OPS: gui_bg_opacity (percent) scales the backgrounds of the Custom scoreboard (text and lines unchanged)
++static int SB_Bg( int a )
++{
++	float p = CVAR_GET_FLOAT( "gui_bg_opacity" );
++	if( p < 0.0f ) p = 0.0f;
++	else if( p > 100.0f ) p = 100.0f;
++	return (int)( a * p / 100.0f + 0.5f );
++}
++
 +// Custom scoreboard (_vgui_menus 2): flat dark panel, gold header line, CT block then T block,
 +// each with a colored band (round score in big digits, team name, players), sorted player rows,
 +// dead players dimmed, own row highlighted, spectators on one line at the bottom.
@@ -1422,9 +1432,9 @@ index 598f8ea..7856483 100644
 +
 +	// panel + header
 +	const int w = xend - xstart;
-+	FillRGBABlend( xstart, ystart, w, yend - ystart, 11, 17, 25, 240 );   // #0B1119
++	FillRGBABlend( xstart, ystart, w, yend - ystart, 11, 17, 25, SB_Bg( 240 ));   // #0B1119
 +	const int hh = SB_HeaderHeight( rowH, fh );
-+	FillRGBABlend( xstart, ystart, w, hh, 21, 31, 42, 250 );              // #151F2A
++	FillRGBABlend( xstart, ystart, w, hh, 21, 31, 42, SB_Bg( 250 ));              // #151F2A
 +	FillRGBA( xstart, ystart + hh - 2, w, 2, 229, 163, 43, 255 );         // #E5A32B
 +
 +	DrawUtils::DrawHudString( xstart + pad, ystart + ( hh - fh ) / 2, xstart + w / 2, serverName, 231, 235, 239 );
@@ -1545,8 +1555,8 @@ index 598f8ea..7856483 100644
 +		return y;
 +
 +	// team band: tinted header, strip on the left, 2 px separator under it
-+	FillRGBABlend( xstart, y, w, bandH, 26, 37, 48, 255 );               // #1A2530
-+	FillRGBABlend( xstart, y, w, bandH, r, g, b, 70 );
++	FillRGBABlend( xstart, y, w, bandH, 26, 37, 48, SB_Bg( 255 ));               // #1A2530
++	FillRGBABlend( xstart, y, w, bandH, r, g, b, SB_Bg( 70 ));
 +	FillRGBA( xstart, y, 4, bandH, r, g, b, 255 );
 +	FillRGBA( xstart, y + bandH - 2, w, 2, r, g, b, 255 );
 +	int x = DrawUtils::DrawHudNumber2( xstart + pad, y + ( bandH - digitH ) / 2, score, r, g, b );
@@ -1572,13 +1582,13 @@ index 598f8ea..7856483 100644
 +		// alternate rows #131D27 / #192430, local player #2A3541 with an orange border
 +		if( pl->thisplayer )
 +		{
-+			FillRGBABlend( xstart, y, w, rowH, 42, 53, 65, 255 );
++			FillRGBABlend( xstart, y, w, rowH, 42, 53, 65, SB_Bg( 255 ));
 +			FillRGBA( xstart, y, 3, rowH, 229, 163, 43, 255 );
 +		}
 +		else if( k & 1 )
-+			FillRGBABlend( xstart, y, w, rowH, 25, 36, 48, 255 );
++			FillRGBABlend( xstart, y, w, rowH, 25, 36, 48, SB_Bg( 255 ));
 +		else
-+			FillRGBABlend( xstart, y, w, rowH, 19, 29, 39, 255 );
++			FillRGBABlend( xstart, y, w, rowH, 19, 29, 39, SB_Bg( 255 ));
 +
 +		int cr = 231, cg = 235, cb = 239;
 +		if( ex->dead ) { cr = 119; cg = 132; cb = 146; }

@@ -9557,10 +9557,10 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..20e6238 100644
+index c8713a1..22c9700 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
-@@ -19,35 +19,271 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,35 +19,272 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -9805,6 +9805,7 @@ index c8713a1..20e6238 100644
 +	list.AddText( "Custom: exact color (R G B)", "hud_color", 11 ); // any color, e.g. "255 120 200"
 +	list.AddSlider( "Custom: panel opacity (%)", "hud_panel", 0, 100, 5, 0, 45 );
 +	list.AddSlider( "Custom: color saturation (%)", "hud_saturation", 0, 100, 5, 0, 100 );
++	list.AddSlider( "Custom menus: background (%)", "gui_bg_opacity", 0, 100, 5, 0, 100 ); // buy/team menus, scoreboard
 +
 +	list.AddSlider( "HUD opacity", "hud_alpha", 0.2f, 1.0f, 0.05f, 2, 1.0f );
 +	list.AddSlider( "HUD safe zone (%)", "hud_safezone", 0, 15, 1, 0, 0 );
@@ -11078,7 +11079,7 @@ index 35f984c..e0e4555 100644
  void CClientMainBuyMenu::_Init()
  {
 diff --git a/menus/client/ClientWindow.cpp b/menus/client/ClientWindow.cpp
-index 7d67022..7cb90ed 100644
+index 7d67022..275fe0b 100644
 --- a/menus/client/ClientWindow.cpp
 +++ b/menus/client/ClientWindow.cpp
 @@ -1,3 +1,6 @@
@@ -11106,8 +11107,8 @@ index 7d67022..7cb90ed 100644
 +		const int line = Q_max( 2, (int)( 2 * uiStatic.scaleY ) );
 +		char title[128];
 +
-+		UI_FillRect( m_scPos, m_scSize, 0xF0101820U );
-+		UI_FillRect( m_scPos, Size( m_scSize.w, bar ), MM_PANEL_SOLID );
++		UI_FillRect( m_scPos, m_scSize, UI_GuiBg( 0xF0101820U ));
++		UI_FillRect( m_scPos, Size( m_scSize.w, bar ), UI_GuiBg( MM_PANEL_SOLID ));
 +		UI_FillRect( m_scPos.x, m_scPos.y + bar - line, m_scSize.w, line, MM_ACCENT );
 +		UI_DrawRectangleExt( m_scPos, m_scSize, MM_SEP, 1 );
 +		MM_Upper( szName, title, sizeof( title ) );
@@ -11306,8 +11307,8 @@ index 7d67022..7cb90ed 100644
 +		const bool narrowCard = m_scSize.w < (int)( 260 * uiStatic.scaleX );
 +		const int labelH = (int)( ( narrowCard ? 58 : 46 ) * uiStatic.scaleY );
 +
-+		UI_FillRect( m_scPos, m_scSize, focused ? MM_PANEL_HOT : 0xFF1A2530U );
-+		UI_FillRect( m_scPos, m_scSize, ( ( focused ? 0x30U : 0x18U ) << 24 ) | tint );
++		UI_FillRect( m_scPos, m_scSize, UI_GuiBg( focused ? MM_PANEL_HOT : 0xFF1A2530U ));
++		UI_FillRect( m_scPos, m_scSize, UI_GuiBg( ( ( focused ? 0x30U : 0x18U ) << 24 ) | tint ));
 +		UI_FillRect( m_scPos.x, m_scPos.y, m_scSize.w, line, 0xFF000000U | tint );
 +		if( focused )
 +			UI_DrawRectangleExt( m_scPos, m_scSize, focusBorder ? focusBorder : ( 0xFF000000U | tint ), 2 );
@@ -11320,7 +11321,7 @@ index 7d67022..7cb90ed 100644
 +			grayed ? 0xFF606060U : uiColorWhite, cardImage, QM_DRAWTRANS );
 +
 +		const int ly = m_scPos.y + m_scSize.h - labelH;
-+		UI_FillRect( m_scPos.x, ly, m_scSize.w, labelH, 0xC00B1119U );
++		UI_FillRect( m_scPos.x, ly, m_scSize.w, labelH, UI_GuiBg( 0xC00B1119U ));
 +		const bool narrow = m_scSize.w < (int)( 260 * uiStatic.scaleX );
 +		if( narrow )
 +		{
@@ -11350,7 +11351,7 @@ index 7d67022..7cb90ed 100644
 +	}
 +
 +	// rows: normal / hover / selected (category shown) / dimmed (not affordable)
-+	UI_FillRect( m_scPos, m_scSize, selected ? MM_SELECTED : ( focused ? 0xFF2B3B4BU : 0xFF17222DU ) );
++	UI_FillRect( m_scPos, m_scSize, UI_GuiBg( selected ? MM_SELECTED : ( focused ? 0xFF2B3B4BU : 0xFF17222DU )));
 +	if( focused || selected )
 +		UI_FillRect( m_scPos.x, m_scPos.y, Q_max( 2, (int)( 2 * uiStatic.scaleX ) ), m_scSize.h, MM_ACCENT );
 +
@@ -11371,10 +11372,10 @@ index 7d67022..7cb90ed 100644
 +	BaseClass::Char( ch );
 +}
 diff --git a/menus/client/ClientWindow.h b/menus/client/ClientWindow.h
-index 1683dca..c25a58d 100644
+index 1683dca..6f61d6c 100644
 --- a/menus/client/ClientWindow.h
 +++ b/menus/client/ClientWindow.h
-@@ -19,6 +19,24 @@ GNU General Public License for more details.
+@@ -19,6 +19,35 @@ GNU General Public License for more details.
  #include "BaseClientWindow.h"
  #include "Action.h"
  
@@ -11382,6 +11383,17 @@ index 1683dca..c25a58d 100644
 +
 +// "Custom" style of the in-game menus (team, class, buy): Buy menu style = Custom (_vgui_menus 2)
 +static inline bool UI_ClientCustom() { return EngFuncs::GetCvarFloat( "_vgui_menus" ) >= 2.0f; }
++
++// CS:OPS: gui_bg_opacity (percent): opacity of the backgrounds of the Custom menus and scoreboard.
++// Only the backgrounds: text, lines, borders and pictures are not changed.
++static inline unsigned int UI_GuiBg( unsigned int color )
++{
++	const char *s = EngFuncs::GetCvarString( "gui_bg_opacity" );
++	float p = ( s && *s ) ? (float)atof( s ) : 100.0f;
++	if( p < 0.0f ) p = 0.0f;
++	else if( p > 100.0f ) p = 100.0f;
++	return ( color & 0xFFFFFFU ) | ( (unsigned int)( ( color >> 24 ) * p / 100.0f + 0.5f ) << 24 );
++}
 +
 +// button of the client menus: classic look, or flat dark row / big card in the Custom style
 +class CClientButton : public CMenuAction
@@ -11399,7 +11411,7 @@ index 1683dca..c25a58d 100644
  class CClientWindow : public CMenuBaseClientWindow
  {
  public:
-@@ -41,18 +59,51 @@ public:
+@@ -41,18 +70,51 @@ public:
  		}
  	}
  
@@ -11452,7 +11464,7 @@ index 1683dca..c25a58d 100644
  			EngFuncs::KEY_SetDest( KEY_GAME );
  			EngFuncs::ClientCmd( false, "touch_setclientonly 0" );
  		}
-@@ -69,6 +120,7 @@ public:
+@@ -69,6 +131,7 @@ public:
  	CMenuAction *AddButton( int key, const char *name, Point pos, CEventCallback callback );
  
  	bool KeyUp( int key ) override;
@@ -11460,7 +11472,7 @@ index 1683dca..c25a58d 100644
  	bool KeyDown( int key ) override;
  	void VidInit() override;
  	void Draw() override;
-@@ -80,6 +132,14 @@ protected:
+@@ -80,6 +143,14 @@ protected:
  	int m_iNumBtns;
  
  private:

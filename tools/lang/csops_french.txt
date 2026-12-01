@@ -97,6 +97,7 @@
 "Custom: exact color (R G B)"	"Personnalisé : couleur exacte (R V B)"
 "Custom: panel opacity (%)"	"Personnalisé : opacité des panneaux (%)"
 "Custom: color saturation (%)"	"Personnalisé : saturation des couleurs (%)"
+"Custom menus: background (%)"	"Menus personnalisés : fond (%)"
 "HUD opacity"	"Opacité du HUD"
 "HUD safe zone (%)"	"Marge du HUD (%)"
 "HUD size"	"Taille du HUD"
