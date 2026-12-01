@@ -66,7 +66,7 @@ index db9e8bd..b7ac81f 100755
  	ui_background_stretch = EngFuncs::CvarRegister( "ui_background_stretch", "0", FCVAR_ARCHIVE );
  	ui_logohorizontal = EngFuncs::CvarRegister( "ui_logohorizontal", "0", FCVAR_ARCHIVE );
 diff --git a/BaseMenu.h b/BaseMenu.h
-index 31d9107..e522f94 100755
+index 31d9107..654d9cf 100755
 --- a/BaseMenu.h
 +++ b/BaseMenu.h
 @@ -291,27 +291,22 @@ void UI_LanGame_Menu( void );
@@ -104,7 +104,15 @@ index 31d9107..e522f94 100755
  bool UI_AdvUserOptions_IsAvailable( void );
  void UI_AdvUserOptions_Menu( void );
  bool UI_AdvServerOptions_IsAvailable( void );
-@@ -332,17 +327,6 @@ public:
+@@ -321,6 +316,7 @@ void UI_InputDevices_Menu( void );
+ void UI_OpenUpdatePage(bool engine , bool preferstore);
+ 
+ void UI_Crosshair_Menu( void );
++void UI_Hud_Menu( void );
+ 
+ //
+ //-----------------------------------------------------
+@@ -332,17 +328,6 @@ public:
  	gameinfo2_t m_gameinfo;
  };
  
@@ -4150,6 +4158,319 @@ index 1ed8bbd..0000000
 -	menu_gyro->SetGamepadMode( false );
 -	menu_gyro->Show();
 -}
+diff --git a/menus/Hud.cpp b/menus/Hud.cpp
+new file mode 100644
+index 0000000..de1730d
+--- /dev/null
++++ b/menus/Hud.cpp
+@@ -0,0 +1,307 @@
++/*
++Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
++
++This program is free software; you can redistribute it and/or
++modify it under the terms of the GNU General Public License
++as published by the Free Software Foundation; either version 2
++of the License, or (at your option) any later version.
++
++This program is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++
++See the GNU General Public License for more details.
++*/
++
++#include "Framework.h"
++#include "SettingsList.h"
++#include <stdio.h>
++#include <math.h>
++
++static const struct { const char *name, *rgb; } s_hudCols[] = {
++	{ "Orange", "255 160 0" }, { "Amber", "255 200 40" }, { "Green", "90 230 120" }, { "Cyan", "80 220 255" },
++	{ "Blue", "100 150 255" }, { "White", "255 255 255" }, { "Pink", "255 120 200" }, { "Red", "255 80 80" } };
++
++static inline unsigned int ARGB( int a, int r, int g, int b )
++{
++	return ( (unsigned int)( a & 255 ) << 24 ) | ( ( r & 255 ) << 16 ) | ( ( g & 255 ) << 8 ) | ( b & 255 );
++}
++
++class CMenuHudPreview : public CMenuBaseItem
++{
++public:
++	CMenuHudPreview() { iFlags = QMF_INACTIVE | QMF_MOUSEONLY; hImage = 0; memset( idx, 0, sizeof( idx )); }
++	void Draw() override;
++
++	enum { I_STYLE, I_COLOR, I_EXACT, I_PANEL, I_SAT, I_ALPHA, I_RSTYLE, I_RSOLID, I_RZOOM, I_RROT, I_COUNT };
++
++	CMenuSettingsList *list;
++	int idx[I_COUNT];
++	HIMAGE hImage;
++
++private:
++	const CMenuSettingsList::Row &Row( int i ) const { return list->rows[idx[i]]; }
++	float V( int i ) const { return Row( i ).cur; }
++	void HudColor( int &r, int &g, int &b ) const;
++	void DrawRadar( int cx, int cy, int R ) const;
++};
++
++// the HUD color as the game computes it (hud_redraw.cpp, CHud::UpdateDefaultHUDColor)
++void CMenuHudPreview::HudColor( int &r, int &g, int &b ) const
++{
++	const int style = (int)V( I_STYLE );
++	if( style == 1 )
++	{
++		r = 0xEB; g = 0xF0; b = 0xF5; // Modern: soft white digits
++		return;
++	}
++
++	const CMenuSettingsList::Row &c = Row( I_COLOR );
++	const char *s = Row( I_EXACT ).text;
++	if( c.cur != c.orig && c.cur >= 0 && c.cur < c.nopt )
++		s = c.optKey[(int)c.cur];
++	if( sscanf( s, "%d %d %d", &r, &g, &b ) != 3 )
++	{
++		r = 255; g = 160; b = 0;
++	}
++	r = bound( 0, r, 255 ); g = bound( 0, g, 255 ); b = bound( 0, b, 255 );
++
++	if( style == 2 )
++	{
++		const float sat = bound( 0.0f, V( I_SAT ) / 100.0f, 1.0f );
++		const int gray = ( r * 30 + g * 59 + b * 11 ) / 100;
++		r = gray + (int)( ( r - gray ) * sat );
++		g = gray + (int)( ( g - gray ) * sat );
++		b = gray + (int)( ( b - gray ) * sat );
++	}
++}
++
++// the radar of the HUD (client radar.cpp): Classic (green) or Custom (dark blue, lighter view cone, amber ring)
++void CMenuHudPreview::DrawRadar( int cx, int cy, int R ) const
++{
++	const bool custom = V( I_RSTYLE ) != 0.0f, solid = V( I_RSOLID ) != 0.0f, turns = V( I_RROT ) != 0.0f;
++	const float zoom = bound( 0.5f, V( I_RZOOM ), 2.0f );
++	const float viewYaw = 35.0f; // the player looks a bit to the right of north
++
++	unsigned int bg, cone, ring, cross;
++	if( custom )
++	{
++		bg = ARGB( solid ? 255 : 150, 16, 24, 32 );
++		cone = ARGB( solid ? 255 : 165, 36, 52, 68 );
++		ring = ARGB( 255, 229, 163, 43 );
++		cross = ARGB( solid ? 140 : 110, 90, 110, 130 );
++	}
++	else
++	{
++		bg = ARGB( solid ? 255 : 110, 0, 120, 0 );
++		cone = ARGB( solid ? 255 : 130, 40, 165, 40 );
++		ring = ARGB( solid ? 255 : 140, 0, 70, 0 );
++		cross = ARGB( solid ? 255 : 140, 0, 70, 0 );
++	}
++
++	// view cone: up when the radar turns with the view, the real direction when north stays up
++	float dx = 0.0f, dy = -1.0f;
++	if( !turns )
++	{
++		const float a = viewYaw * (float)M_PI / 180.0f;
++		dx = sinf( a ); dy = -cosf( a );
++	}
++	const float c = 0.70710678f;
++	const float u[2][2] = { { dx * c - dy * c, dx * c + dy * c }, { dx * c + dy * c, -dx * c + dy * c } };
++	const int rings = Q_max( 1, R / 55 );
++
++	for( int j = -R; j < R; j++ )
++	{
++		const float py = j + 0.5f;
++		const float w = sqrtf( (float)R * R - py * py );
++		float lo = -w, hi = w;
++		// the classic sprite's lighter quarter always points up
++		const float ux0 = custom ? u[0][0] : c, uy0 = custom ? u[0][1] : -c;
++		const float ux1 = custom ? u[1][0] : -c, uy1 = custom ? u[1][1] : -c;
++		const float uu[2][2] = { { ux0, uy0 }, { ux1, uy1 } };
++		for( int k = 0; k < 2; k++ )
++		{
++			if( fabsf( uu[k][0] ) < 1e-4f )
++			{
++				if( uu[k][1] * py < 0.0f ) { lo = 1.0f; hi = 0.0f; }
++				continue;
++			}
++			const float bnd = -uu[k][1] * py / uu[k][0];
++			if( uu[k][0] > 0.0f ) lo = Q_max( lo, bnd ); else hi = Q_min( hi, bnd );
++		}
++		const int xl = cx + (int)floorf( -w + 0.5f ), xr = cx + (int)floorf( w + 0.5f );
++		const int y = cy + j;
++		if( hi > lo )
++		{
++			const int c0 = cx + (int)floorf( lo + 0.5f ), c1 = cx + (int)floorf( hi + 0.5f );
++			if( c0 > xl ) UI_FillRect( xl, y, c0 - xl, 1, bg );
++			if( c1 > c0 ) UI_FillRect( c0, y, c1 - c0, 1, cone );
++			if( xr > c1 ) UI_FillRect( c1, y, xr - c1, 1, bg );
++		}
++		else if( xr > xl )
++			UI_FillRect( xl, y, xr - xl, 1, bg );
++
++		const float ri = (float)( R - rings );
++		if( fabsf( py ) < ri )
++		{
++			const int wi = (int)floorf( sqrtf( ri * ri - py * py ) + 0.5f );
++			if( cx - wi > xl ) UI_FillRect( xl, y, cx - wi - xl, 1, ring );
++			if( xr > cx + wi ) UI_FillRect( cx + wi, y, xr - cx - wi, 1, ring );
++		}
++		else if( xr > xl )
++			UI_FillRect( xl, y, xr - xl, 1, ring );
++	}
++	const int len = R - rings;
++	UI_FillRect( cx, cy - len, 1, len * 2, cross );
++	UI_FillRect( cx - len, cy, len * 2, 1, cross );
++
++	// teammates (white) and the bomb carrier (red), placed around the player
++	static const struct { float x, y; bool red; } mates[] = { { 260, 420, false }, { -520, 180, false }, { 140, -300, false }, { 600, -120, true } };
++	const float scale = R / 1024.0f * zoom * 1.6f;
++	const float yaw = turns ? viewYaw * (float)M_PI / 180.0f : 0.0f;
++	const int ds = Q_max( 2, R / 26 );
++	for( size_t i = 0; i < V_ARRAYSIZE( mates ); i++ )
++	{
++		// world: x = east, y = north; radar: up = the view (turns) or north
++		float wx = mates[i].x, wy = mates[i].y;
++		float rx = wx * cosf( yaw ) - wy * sinf( yaw );
++		float ry = wx * sinf( yaw ) + wy * cosf( yaw );
++		int px = cx + (int)( rx * scale ), py = cy - (int)( ry * scale );
++		const float d = sqrtf( (float)( px - cx ) * ( px - cx ) + (float)( py - cy ) * ( py - cy ));
++		if( d > R - rings - ds )
++		{
++			const float k = ( R - rings - ds ) / d;
++			px = cx + (int)( ( px - cx ) * k );
++			py = cy + (int)( ( py - cy ) * k );
++		}
++		UI_FillRect( px - ds / 2, py - ds / 2, ds, ds, mates[i].red ? ARGB( 255, 255, 60, 60 ) : ARGB( 255, 255, 255, 255 ));
++	}
++	// the player
++	UI_FillRect( cx - ds / 2, cy - ds / 2, ds, ds, ARGB( 255, 255, 255, 255 ));
++}
++
++void CMenuHudPreview::Draw()
++{
++	const float sx = uiStatic.scaleX, sy = uiStatic.scaleY;
++
++	UI_DrawString( uiStatic.hBoldFont, m_scPos.x, m_scPos.y - (int)( 36 * sy ), m_scSize.w, (int)( 30 * sy ), "PREVIEW", MM_MUTED, (int)( 19 * sy ), QM_LEFT, ETF_NOSIZELIMIT );
++
++	if( hImage )
++	{
++		EngFuncs::PIC_Set( hImage, 255, 255, 255 );
++		EngFuncs::PIC_DrawTrans( m_scPos, m_scSize );
++	}
++	else
++		UI_FillRect( m_scPos, m_scSize, uiPromptBgColor );
++
++	// radar in the top left corner, as in the game
++	const int R = (int)( 70 * sy );
++	DrawRadar( m_scPos.x + (int)( 12 * sx ) + R, m_scPos.y + (int)( 12 * sy ) + R, R );
++
++	// a piece of HUD at the bottom: health and money in the HUD color, on its panel
++	int r, g, b;
++	HudColor( r, g, b );
++	const int style = (int)V( I_STYLE );
++	const float k = bound( 0.2f, V( I_ALPHA ), 1.0f );
++	const int ph = (int)( 34 * sy ), py = m_scPos.y + m_scSize.h - ph - (int)( 14 * sy );
++	const int chH = (int)( 24 * sy );
++	struct { int x, w; const char *text; } parts[2] = {
++		{ m_scPos.x + (int)( 14 * sx ), (int)( 92 * sx ), "+ 100" },
++		{ m_scPos.x + m_scSize.w - (int)( 14 * sx ) - (int)( 110 * sx ), (int)( 110 * sx ), "$ 800" } };
++	for( int i = 0; i < 2; i++ )
++	{
++		if( style != 0 )
++		{
++			const int a = style == 2 ? (int)( bound( 0.0f, V( I_PANEL ), 100.0f ) * 2.55f ) : 166;
++			if( a > 0 )
++				UI_FillRect( parts[i].x, py, parts[i].w, ph, ARGB( (int)( a * k ), 11, 17, 25 ));
++		}
++		UI_DrawString( uiStatic.hBoldFont, parts[i].x, py, parts[i].w, ph, parts[i].text, ARGB( (int)( 255 * k ), r, g, b ), chH, QM_CENTER, ETF_NOSIZELIMIT );
++	}
++
++	UI_DrawRectangle( m_scPos, m_scSize, 0x60FFFFFFU );
++}
++
++class CMenuHud : public CMenuSettingsPage
++{
++public:
++	CMenuHud() : CMenuSettingsPage( "CMenuHud" ) { }
++
++	CMenuHudPreview preview;
++
++private:
++	void _Init() override;
++};
++
++void CMenuHud::_Init()
++{
++	typedef CMenuSettingsList L;
++	CMenuSettingsList::Row *r;
++	int *id = preview.idx;
++
++	BeginPage( MMTAB_HUD );
++	list.LX = 40;
++	list.LW = 540;
++
++	list.AddHeader( "HUD" );
++	id[CMenuHudPreview::I_STYLE] = list.nrows;
++	r = list.AddChoice( "HUD style", "hud_style", 2 );
++	L::AddOption( r, "Classic", 0 );
++	L::AddOption( r, "Modern", 1 );
++	L::AddOption( r, "Custom", 2 );
++
++	id[CMenuHudPreview::I_COLOR] = list.nrows;
++	r = list.AddChoice( "Custom: HUD color", "hud_color", 0 );
++	r->str = true;
++	r->defStr = "255 160 0";
++	for( size_t i = 0; i < V_ARRAYSIZE( s_hudCols ); i++ )
++		L::AddOption( r, s_hudCols[i].name, (float)i, s_hudCols[i].rgb );
++	id[CMenuHudPreview::I_EXACT] = list.nrows;
++	list.AddText( "Custom: exact color (R G B)", "hud_color", 11 ); // any color, e.g. "255 120 200"
++	id[CMenuHudPreview::I_PANEL] = list.nrows;
++	list.AddSlider( "Custom: panel opacity (%)", "hud_panel", 0, 100, 5, 0, 45 );
++	id[CMenuHudPreview::I_SAT] = list.nrows;
++	list.AddSlider( "Custom: color saturation (%)", "hud_saturation", 0, 100, 5, 0, 100 );
++	id[CMenuHudPreview::I_ALPHA] = list.nrows;
++	list.AddSlider( "HUD opacity", "hud_alpha", 0.2f, 1.0f, 0.05f, 2, 1.0f );
++	list.AddSlider( "HUD safe zone (%)", "hud_safezone", 0, 15, 1, 0, 0 );
++	// HUD size (hud_scale = width of the virtual HUD screen: smaller = bigger HUD)
++	r = list.AddChoice( "HUD size", "hud_scale", 1024 );
++	L::AddOption( r, "Native (smallest)", 0 );
++	L::AddOption( r, "Small", 1280 );
++	L::AddOption( r, "Normal", 1024 );
++	L::AddOption( r, "Large", 800 );
++	L::AddOption( r, "Extra large", 640 );
++	r->restart = true; // hud_scale is latched
++	// performance overlay (client perf_panel.cpp, top right)
++	r = list.AddChoice( "Performance display", "cl_perfpanel", 0 );
++	L::AddOption( r, "Off", 0 );
++	L::AddOption( r, "FPS", 1 );
++	L::AddOption( r, "Full", 2 ); // FPS, 1% low, frame time, ping, loss, choke
++
++	list.AddHeader( "Radar" );
++	id[CMenuHudPreview::I_RSTYLE] = list.nrows;
++	r = list.AddChoice( "Radar style", "hud_radar_style", 1 );
++	L::AddOption( r, "Classic", 0 );
++	L::AddOption( r, "Custom", 1 );
++	id[CMenuHudPreview::I_RSOLID] = list.nrows;
++	r = list.AddChoice( "Radar background", "cl_radartype", 0 );
++	L::AddOption( r, "Transparent", 0 );
++	L::AddOption( r, "Solid", 1 );
++	id[CMenuHudPreview::I_RZOOM] = list.nrows;
++	list.AddSlider( "Radar zoom", "hud_radar_zoom", 0.5f, 2.0f, 0.25f, 2, 1.0f );
++	id[CMenuHudPreview::I_RROT] = list.nrows;
++	list.AddToggle( "Radar turns with the view", "hud_radar_rotate", true );
++
++	list.AddHeader( "In-game menus" );
++	list.AddSlider( "Custom menus: background (%)", "gui_bg_alpha", 0, 100, 5, 0, 50 ); // buy/team menus, scoreboard
++
++	EndPage();
++
++	preview.list = &list;
++	preview.hImage = EngFuncs::PIC_Load( "gfx/vgui/crosshair.tga", 0 );
++	preview.SetRect( 640, 160, 330, 300 );
++	AddItem( preview );
++}
++
++ADD_MENU( menu_hud, CMenuHud, UI_Hud_Menu );
 diff --git a/menus/Main.cpp b/menus/Main.cpp
 index 3f1fa58..478bd26 100644
 --- a/menus/Main.cpp
@@ -4520,10 +4841,10 @@ index 3f1fa58..478bd26 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..f52aaa2
+index 0000000..8d8c1c5
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,338 @@
+@@ -0,0 +1,339 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -4735,7 +5056,7 @@ index 0000000..f52aaa2
 +// Settings pages: every page of the settings area (controls, audio, video, crosshair,
 +// profile...) shares the same top bar and a tab bar to jump between them.
 +// ---------------------------------------------------------------------------
-+enum { MMTAB_VIDEO = 0, MMTAB_AUDIO, MMTAB_GAME, MMTAB_CONTROLS, MMTAB_CROSSHAIR, MMTAB_PROFILE, MMTAB_TRAINING, MMTAB_COUNT };
++enum { MMTAB_VIDEO = 0, MMTAB_AUDIO, MMTAB_GAME, MMTAB_CONTROLS, MMTAB_CROSSHAIR, MMTAB_HUD, MMTAB_PROFILE, MMTAB_TRAINING, MMTAB_COUNT };
 +
 +static inline bool MM_HasTraining()
 +{
@@ -4751,6 +5072,7 @@ index 0000000..f52aaa2
 +	case MMTAB_GAME: UI_GameOptions_Menu(); break;
 +	case MMTAB_CONTROLS: UI_Controls_Menu(); break;
 +	case MMTAB_CROSSHAIR: UI_Crosshair_Menu(); break;
++	case MMTAB_HUD: UI_Hud_Menu(); break;
 +	case MMTAB_PROFILE: UI_PlayerSetup_Menu(); break;
 +	case MMTAB_TRAINING:
 +		UI_PrepareSingleplayerGame( 1 );
@@ -4797,8 +5119,8 @@ index 0000000..f52aaa2
 +// Call at the very beginning of _Init of a settings page, before any other AddItem.
 +static inline void UI_ModernChrome( CMenuFramework *fw, int tab )
 +{
-+	static const char *names[MMTAB_COUNT] = { "Video", "Audio", "Game", "Controls", "Crosshair", "Profile", "Training" };
-+		static const int widths[MMTAB_COUNT] = { 95, 95, 90, 135, 140, 110, 115 };
++	static const char *names[MMTAB_COUNT] = { "Video", "Audio", "Game", "Controls", "Crosshair", "HUD", "Profile", "Training" };
++		static const int widths[MMTAB_COUNT] = { 95, 95, 90, 135, 140, 80, 110, 115 };
 +
 +	fw->settingsTab = tab;
 +	fw->modernChrome = true;
@@ -9565,10 +9887,10 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..64397cf 100644
+index c8713a1..4936c45 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
-@@ -19,35 +19,272 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,35 +19,232 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -9614,9 +9936,6 @@ index c8713a1..64397cf 100644
 +void CMenuVideo::DoApply()
 +{
 +	const float om = EngFuncs::GetCvarFloat( "vid_mode" ), of = EngFuncs::GetCvarFloat( "fullscreen" );
-+
-+	list.Apply();
-+	list.Load(); // a preset (weapon position) changes other rows: show their new values
  
 -/*
 -=================
@@ -9624,6 +9943,9 @@ index c8713a1..64397cf 100644
 -=================
 -*/
 -void UI_Video_Menu( void )
++	list.Apply();
++	list.Load(); // a preset (weapon position) changes other rows: show their new values
++
 +	if( confirming )
 +		return;
 +
@@ -9639,8 +9961,7 @@ index c8713a1..64397cf 100644
 +}
 +
 +void CMenuVideo::Keep()
- {
--	if( !menu_video->WasInit() )
++{
 +	confirming = false;
 +	EngFuncs::ClientCmd( false, "host_writeconfig\n" );
 +}
@@ -9657,7 +9978,8 @@ index c8713a1..64397cf 100644
 +}
 +
 +void CMenuVideo::Draw()
-+{
+ {
+-	if( !menu_video->WasInit() )
 +	if( confirming )
  	{
 -		menu_video->banner.SetPicture( ART_BANNER );
@@ -9676,12 +9998,12 @@ index c8713a1..64397cf 100644
 +	}
 +	CMenuSettingsPage::Draw();
 +}
++
  
 -		menu_video->AddItem( menu_video->banner );
 -		menu_video->AddButton( L( "Video options" ), L( "Set video options such as screen size, gamma and image quality." ), PC_VID_OPT, UI_VidOptions_Menu, QMF_NOTIFY );
 -		menu_video->AddButton( L( "Video modes" ), L( "Set video modes and configure 3D accelerators." ), PC_VID_MODES, UI_VidModes_Menu, QMF_NOTIFY );
 -		menu_video->AddButton( L( "Done" ), L( "Go back to the previous menu." ), PC_DONE, VoidCb( &CMenuFramework::Hide ), QMF_NOTIFY );
-+
 +// weapon view presets: fov, x, y, z
 +static const float s_vmPresets[3][4] = { { 0, 0, 0, 0 }, { 68, 1.5f, 0, -1.0f }, { 54, 0.5f, -1.0f, -1.0f } };
 +static float GetViewmodelPreset()
@@ -9694,7 +10016,7 @@ index c8713a1..64397cf 100644
 +		for( int k = 0; k < 4; k++ )
 +			if( fabsf( v[k] - s_vmPresets[p][k] ) > 0.01f ) same = false;
 +		if( same ) return (float)p;
- 	}
++	}
 +	return 3.0f;
 +}
 +static void SetViewmodelPreset( float v )
@@ -9707,8 +10029,7 @@ index c8713a1..64397cf 100644
 +	EngFuncs::CvarSetValue( "viewmodel_offset_y", s_vmPresets[p][2] );
 +	EngFuncs::CvarSetValue( "viewmodel_offset_z", s_vmPresets[p][3] );
 +}
- 
--	menu_video->Show();
++
 +void CMenuVideo::_Init()
 +{
 +	typedef CMenuSettingsList L;
@@ -9747,8 +10068,9 @@ index c8713a1..64397cf 100644
 +		if( !mode )
 +			break;
 +		L::AddOption( r, mode, i );
-+	}
-+
+ 	}
+ 
+-	menu_video->Show();
 +	list.AddToggle( "Vertical sync", "gl_vsync", false );
 +
 +	r = list.AddChoice( "FPS limit", "fps_max", 144 );
@@ -9794,46 +10116,6 @@ index c8713a1..64397cf 100644
 +		list.AddToggle( "Water ripples", "r_ripple", false );
 +		list.AddToggle( "Overbright lighting", "gl_overbright", false );
 +	}
-+
-+	list.AddHeader( "Interface" );
-+
-+	r = list.AddChoice( "HUD style", "hud_style", 2 );
-+	L::AddOption( r, "Classic", 0 );
-+	L::AddOption( r, "Modern", 1 );
-+	L::AddOption( r, "Custom", 2 );
-+
-+	static const struct { const char *name, *rgb; } hudCols[] = {
-+		{ "Orange", "255 160 0" }, { "Amber", "255 200 40" }, { "Green", "90 230 120" }, { "Cyan", "80 220 255" },
-+		{ "Blue", "100 150 255" }, { "White", "255 255 255" }, { "Pink", "255 120 200" }, { "Red", "255 80 80" } };
-+	r = list.AddChoice( "Custom: HUD color", "hud_color", 0 );
-+	r->str = true;
-+	r->defStr = "255 160 0";
-+	for( int i = 0; i < 8; i++ )
-+		L::AddOption( r, hudCols[i].name, (float)i, hudCols[i].rgb );
-+	list.AddText( "Custom: exact color (R G B)", "hud_color", 11 ); // any color, e.g. "255 120 200"
-+	list.AddSlider( "Custom: panel opacity (%)", "hud_panel", 0, 100, 5, 0, 45 );
-+	list.AddSlider( "Custom: color saturation (%)", "hud_saturation", 0, 100, 5, 0, 100 );
-+	list.AddSlider( "Custom menus: background (%)", "gui_bg_alpha", 0, 100, 5, 0, 50 ); // buy/team menus, scoreboard
-+
-+	list.AddSlider( "HUD opacity", "hud_alpha", 0.2f, 1.0f, 0.05f, 2, 1.0f );
-+	list.AddSlider( "HUD safe zone (%)", "hud_safezone", 0, 15, 1, 0, 0 );
-+	// CS:OPS: HUD size (hud_scale = width of the virtual HUD screen: smaller = bigger HUD)
-+	{
-+		CMenuSettingsList::Row *hs = list.AddChoice( "HUD size", "hud_scale", 1024 );
-+		CMenuSettingsList::AddOption( hs, "Native (smallest)", 0 );
-+		CMenuSettingsList::AddOption( hs, "Small", 1280 );
-+		CMenuSettingsList::AddOption( hs, "Normal", 1024 );
-+		CMenuSettingsList::AddOption( hs, "Large", 800 );
-+		CMenuSettingsList::AddOption( hs, "Extra large", 640 );
-+		hs->restart = true; // hud_scale is latched
-+	}
-+	// CS:OPS: performance overlay (client perf_panel.cpp, top right)
-+	r = list.AddChoice( "Performance display", "cl_perfpanel", 0 );
-+	L::AddOption( r, "Off", 0 );
-+	L::AddOption( r, "FPS", 1 );
-+	L::AddOption( r, "Full", 2 ); // FPS, 1% low, frame time, ping, loss, choke
-+	list.AddSlider( "Radar zoom", "hud_radar_zoom", 0.5f, 2.0f, 0.25f, 2, 1.0f );
-+	list.AddToggle( "Radar turns with the view", "hud_radar_rotate", true );
 +
 +	// weapon view: viewmodel_fov / viewmodel_offset_x,y,z (client + renderer), presets like CS:GO
 +	list.AddHeader( "Weapon view" );
