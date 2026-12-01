@@ -4160,10 +4160,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..de1730d
+index 0000000..47b6563
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,307 @@
+@@ -0,0 +1,369 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4191,6 +4191,114 @@ index 0000000..de1730d
 +static inline unsigned int ARGB( int a, int r, int g, int b )
 +{
 +	return ( (unsigned int)( a & 255 ) << 24 ) | ( ( r & 255 ) << 16 ) | ( ( g & 255 ) << 8 ) | ( b & 255 );
++}
++
++// ---- CS:OPS radar disc (shared by the HUD radar and the settings preview) ----
++// Dark disc, view cone, thin anti-aliased ring. fill() draws an alpha-blended rectangle.
++typedef void ( *RadarFillFn )( int x, int y, int w, int h, int r, int g, int b, int a );
++
++struct RadarColors { int bg[4], cone[4], ring[4], cross[4]; };
++
++// pixels covered by [a, b] on one line (continuous coordinates, pixel k covers [k, k + 1]),
++// the partly covered ones with a lower alpha
++static void RadarCovLine( RadarFillFn fill, bool vertical, int line, float a, float b, const int *c )
++{
++	if( b <= a )
++		return;
++	const int k0 = (int)floorf( a ), k1 = (int)floorf( b - 1e-4f );
++	for( int k = k0; k <= k1; k++ )
++	{
++		float cov = ( b < k + 1 ? b : k + 1 ) - ( a > k ? a : k );
++		if( cov >= 0.999f && k < k1 )
++		{
++			// a run of fully covered pixels
++			int e = k;
++			while( e + 1 < k1 ) e++;
++			if( vertical ) fill( line, k, 1, e - k + 1, c[0], c[1], c[2], c[3] );
++			else fill( k, line, e - k + 1, 1, c[0], c[1], c[2], c[3] );
++			k = e;
++			continue;
++		}
++		const int al = (int)( c[3] * cov + 0.5f );
++		if( al <= 0 )
++			continue;
++		if( vertical ) fill( line, k, 1, 1, c[0], c[1], c[2], al );
++		else fill( k, line, 1, 1, c[0], c[1], c[2], al );
++	}
++}
++
++// x0, y0: top left of the W x H square. dir: view direction (screen, y down). t: ring thickness.
++static void RadarDrawDisc( RadarFillFn fill, int x0, int y0, int W, float dirx, float diry, float t, const RadarColors &col, bool cone )
++{
++	const float R = W / 2.0f, Cx = x0 + W / 2.0f, Cy = y0 + W / 2.0f, Ri = R - t;
++	const float c = 0.70710678f;
++	const float u[2][2] = { { dirx * c - diry * c, dirx * c + diry * c }, { dirx * c + diry * c, -dirx * c + diry * c } };
++
++	// disc and view cone, up to the inner edge of the ring (the ring covers the rest)
++	for( int j = 0; j < W; j++ )
++	{
++		const float py = j + 0.5f - W / 2.0f;
++		if( fabsf( py ) >= Ri )
++			continue;
++		const float w = sqrtf( Ri * Ri - py * py );
++		const int xl = (int)floorf( Cx - w ), xr = (int)ceilf( Cx + w );
++		const int y = y0 + j;
++		float lo = -w, hi = w;
++		if( cone )
++		{
++			for( int k = 0; k < 2; k++ )
++			{
++				if( fabsf( u[k][0] ) < 1e-4f )
++				{
++					if( u[k][1] * py < 0.0f ) { lo = 1.0f; hi = 0.0f; }
++					continue;
++				}
++				const float bnd = -u[k][1] * py / u[k][0];
++				if( u[k][0] > 0.0f ) { if( bnd > lo ) lo = bnd; }
++				else if( bnd < hi ) hi = bnd;
++			}
++		}
++		if( cone && hi > lo )
++		{
++			const int c0 = (int)floorf( Cx + lo + 0.5f ), c1 = (int)floorf( Cx + hi + 0.5f );
++			if( c0 > xl ) fill( xl, y, c0 - xl, 1, col.bg[0], col.bg[1], col.bg[2], col.bg[3] );
++			if( c1 > c0 ) fill( c0, y, c1 - c0, 1, col.cone[0], col.cone[1], col.cone[2], col.cone[3] );
++			if( xr > c1 ) fill( c1, y, xr - c1, 1, col.bg[0], col.bg[1], col.bg[2], col.bg[3] );
++		}
++		else if( xr > xl )
++			fill( xl, y, xr - xl, 1, col.bg[0], col.bg[1], col.bg[2], col.bg[3] );
++	}
++
++	// thin cross through the center
++	const int len = (int)Ri;
++	const int icx = (int)Cx, icy = (int)Cy;
++	fill( icx, icy - len, 1, len * 2, col.cross[0], col.cross[1], col.cross[2], col.cross[3] );
++	fill( icx - len, icy, len * 2, 1, col.cross[0], col.cross[1], col.cross[2], col.cross[3] );
++
++	// anti-aliased ring: along the lines where it is steep, along the columns where it is flat
++	const float lim = R * c;
++	for( int pass = 0; pass < 2; pass++ )
++	{
++		const bool vertical = pass == 1;
++		for( int j = 0; j < W; j++ )
++		{
++			const float p = j + 0.5f - W / 2.0f;
++			if( fabsf( p ) > lim )
++				continue;
++			const float xo = sqrtf( R * R - p * p );
++			const float xi = fabsf( p ) < Ri ? sqrtf( Ri * Ri - p * p ) : 0.0f;
++			const float C = vertical ? Cy : Cx;
++			const int line = ( vertical ? x0 : y0 ) + j;
++			RadarCovLine( fill, vertical, line, C + xi, C + xo, col.ring );
++			RadarCovLine( fill, vertical, line, C - xo, C - xi, col.ring );
++		}
++	}
++}
++
++static void RadarFillUi( int x, int y, int w, int h, int r, int g, int b, int a )
++{
++	if( w > 0 && h > 0 && a > 0 )
++		UI_FillRect( x, y, w, h, ARGB( a, r, g, b ));
 +}
 +
 +class CMenuHudPreview : public CMenuBaseItem
@@ -4249,77 +4357,31 @@ index 0000000..de1730d
 +	const float zoom = bound( 0.5f, V( I_RZOOM ), 2.0f );
 +	const float viewYaw = 35.0f; // the player looks a bit to the right of north
 +
-+	unsigned int bg, cone, ring, cross;
++	RadarColors col;
 +	if( custom )
 +	{
-+		bg = ARGB( solid ? 255 : 150, 16, 24, 32 );
-+		cone = ARGB( solid ? 255 : 165, 36, 52, 68 );
-+		ring = ARGB( 255, 229, 163, 43 );
-+		cross = ARGB( solid ? 140 : 110, 90, 110, 130 );
++		const RadarColors c = { { 16, 24, 32, solid ? 255 : 150 }, { 36, 52, 68, solid ? 255 : 165 },
++			{ 229, 163, 43, 255 }, { 90, 110, 130, solid ? 140 : 110 } };
++		col = c;
 +	}
 +	else
 +	{
-+		bg = ARGB( solid ? 255 : 110, 0, 120, 0 );
-+		cone = ARGB( solid ? 255 : 130, 40, 165, 40 );
-+		ring = ARGB( solid ? 255 : 140, 0, 70, 0 );
-+		cross = ARGB( solid ? 255 : 140, 0, 70, 0 );
++		const RadarColors c = { { 0, 120, 0, solid ? 255 : 110 }, { 40, 165, 40, solid ? 255 : 130 },
++			{ 0, 70, 0, solid ? 255 : 140 }, { 0, 70, 0, solid ? 255 : 140 } };
++		col = c;
 +	}
 +
 +	// view cone: up when the radar turns with the view, the real direction when north stays up
++	// (the classic sprite's lighter quarter always points up)
 +	float dx = 0.0f, dy = -1.0f;
-+	if( !turns )
++	if( !turns && custom )
 +	{
 +		const float a = viewYaw * (float)M_PI / 180.0f;
 +		dx = sinf( a ); dy = -cosf( a );
 +	}
-+	const float c = 0.70710678f;
-+	const float u[2][2] = { { dx * c - dy * c, dx * c + dy * c }, { dx * c + dy * c, -dx * c + dy * c } };
-+	const int rings = Q_max( 1, R / 55 );
-+
-+	for( int j = -R; j < R; j++ )
-+	{
-+		const float py = j + 0.5f;
-+		const float w = sqrtf( (float)R * R - py * py );
-+		float lo = -w, hi = w;
-+		// the classic sprite's lighter quarter always points up
-+		const float ux0 = custom ? u[0][0] : c, uy0 = custom ? u[0][1] : -c;
-+		const float ux1 = custom ? u[1][0] : -c, uy1 = custom ? u[1][1] : -c;
-+		const float uu[2][2] = { { ux0, uy0 }, { ux1, uy1 } };
-+		for( int k = 0; k < 2; k++ )
-+		{
-+			if( fabsf( uu[k][0] ) < 1e-4f )
-+			{
-+				if( uu[k][1] * py < 0.0f ) { lo = 1.0f; hi = 0.0f; }
-+				continue;
-+			}
-+			const float bnd = -uu[k][1] * py / uu[k][0];
-+			if( uu[k][0] > 0.0f ) lo = Q_max( lo, bnd ); else hi = Q_min( hi, bnd );
-+		}
-+		const int xl = cx + (int)floorf( -w + 0.5f ), xr = cx + (int)floorf( w + 0.5f );
-+		const int y = cy + j;
-+		if( hi > lo )
-+		{
-+			const int c0 = cx + (int)floorf( lo + 0.5f ), c1 = cx + (int)floorf( hi + 0.5f );
-+			if( c0 > xl ) UI_FillRect( xl, y, c0 - xl, 1, bg );
-+			if( c1 > c0 ) UI_FillRect( c0, y, c1 - c0, 1, cone );
-+			if( xr > c1 ) UI_FillRect( c1, y, xr - c1, 1, bg );
-+		}
-+		else if( xr > xl )
-+			UI_FillRect( xl, y, xr - xl, 1, bg );
-+
-+		const float ri = (float)( R - rings );
-+		if( fabsf( py ) < ri )
-+		{
-+			const int wi = (int)floorf( sqrtf( ri * ri - py * py ) + 0.5f );
-+			if( cx - wi > xl ) UI_FillRect( xl, y, cx - wi - xl, 1, ring );
-+			if( xr > cx + wi ) UI_FillRect( cx + wi, y, xr - cx - wi, 1, ring );
-+		}
-+		else if( xr > xl )
-+			UI_FillRect( xl, y, xr - xl, 1, ring );
-+	}
-+	const int len = R - rings;
-+	UI_FillRect( cx, cy - len, 1, len * 2, cross );
-+	UI_FillRect( cx - len, cy, len * 2, 1, cross );
++	const int W = R * 2;
++	RadarDrawDisc( RadarFillUi, cx - R, cy - R, W, dx, dy, Q_max( 1.0f, W / 160.0f ), col, true );
++	const int rings = 1;
 +
 +	// teammates (white) and the bomb carrier (red), placed around the player
 +	static const struct { float x, y; bool red; } mates[] = { { 260, 420, false }, { -520, 180, false }, { 140, -300, false }, { 600, -120, true } };
