@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.9.9c
+version 0.10.0
 base files/
 launcher a98b69bfda3c6bcee28e7f647e77e801afc30165a96b1022934a99cd39950c7d 253440 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,8 +46,8 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file c1cf434d3e29f2a75ec5b9ea23bd9dd417267a38535ad8d2bda95952d62028d2 1528380 cstrike/cl_dlls/client.dll
-file d2dde6aabe5d48b03cf6a7a13b7fe2f30e8f878a84e0a522a996203f3d73bc63 1677101 cstrike/cl_dlls/menu.dll
+file 659ac605e2c92c9f195b1206cdc8fa34eb34fcc9fc109c650eebfa4d051f453f 1540326 cstrike/cl_dlls/client.dll
+file 1a86e7255f690099f054cb63c4ef29a7faab52ec065f5bd1e251e10491a7aef9 1717237 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
@@ -55,7 +55,7 @@ file 28dfb7d608808ef3fc2ce682fac579fc1b4d6b522c73363120874db7ca153cf6 25586240 c
 file 23d419f6371a42392a9ffca59ce724bf7f74b428ba20c90a8164be5c50d87e11 855 cstrike/mm_server.cfg
 file 410aece43892944f36b8afbaa217f0681e68bf0f4db58671b56826e6599dfa9e 305 cstrike/mm_warmup.cfg
 file 504371bc6984b05d7a02b6148bb47208d9876699c37fba4a4eafdd34e773a168 33 cstrike/mmami.cfg
-file eba6bcd87b4e009c21c81539b5218bb9925aff3bef31aa29ba53f04e8c021d59 17630 cstrike/resource/csops_french.txt
+file c1757db5b46ac7ad0a22d042d0e5d0987cc7bbcd32cbeab197d80c494f16fd79 18548 cstrike/resource/csops_french.txt
 file 0ae6da43d6ae51b5ac5f1a4ff8109987423530f0eb7d9fccda55c31a259c5c81 261268 filesystem_stdio.dll
 file 385f505be71c0127d12b8fbd0cdc14541becbe513102a603e313b5b37ab56da5 211951 libgcc_s_dw2-1.dll
 file 947039d528d9684a4ba08e601a9ef98a6a58b1f0e7bd568ff749adf0332ac116 4170878 libstdc++-6.dll
@@ -68,3 +68,19 @@ file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 va
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
 file ae4e17a43e19beabc765731c92a2130a211b699658422f4d1d921b0f695218bc 3998074 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
+note New HUD tab in Settings: every HUD option in one place, with a live preview.
+note Custom radar in the CS:OPS colors: sharp at any resolution, transparent or solid, adjustable size.
+note Radar color presets (CS:OPS, Green, Night, Stealth, Ember) or your own color for each part.
+note HUD color: color picker. HUD elements can be hidden (radar, round timer, team score, players alive).
+note Players alive with a person icon; hostage icons moved under the radar.
+note Planted bomb: blinking bomb icon; on servers with a C4 timer, its seconds next to it.
+note No more panels behind the HUD numbers; the Modern style is gone (Classic or Custom).
+note Custom buy menus and scoreboard: background at 50% by default. Fixed the Disconnect button width.
+notefr Nouvel onglet HUD dans les Paramètres : toutes les options du HUD au même endroit, avec un aperçu en direct.
+notefr Radar Custom aux couleurs de CS:OPS : net à toutes les résolutions, transparent ou opaque, taille réglable.
+notefr Presets de couleurs du radar (CS:OPS, Vert, Nuit, Furtif, Braise) ou votre couleur pour chaque élément.
+notefr Couleur du HUD : sélecteur de couleur. Éléments du HUD masquables (radar, chrono, score, joueurs en vie).
+notefr Joueurs en vie avec une icône de personnage ; icônes des otages déplacées sous le radar.
+notefr Bombe posée : icône de bombe clignotante ; sur les serveurs avec un timer de C4, ses secondes à côté.
+notefr Plus de panneaux derrière les chiffres du HUD ; le style Modern disparaît (Classic ou Custom).
+notefr Menus d'achat et scoreboard Custom : fond à 50 % par défaut. Correction de la largeur du bouton Déconnexion.
