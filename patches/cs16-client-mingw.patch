@@ -1636,7 +1636,7 @@ index 598f8ea..042759b 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..42939e9 100644
+index 31cdc06..9811cb3 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -1648,18 +1648,38 @@ index 31cdc06..42939e9 100644
  int CHudTimer::Init()
  {
  	HOOK_MESSAGE( gHUD.m_Timer, RoundTime );
-@@ -96,7 +98,24 @@ int CHudTimer::Draw( float fTime )
- 	int totalWidth = iWatchWidth + 2 * iDigitWidth + iColonWidth + 2 * iDigitWidth;
+@@ -88,26 +90,34 @@ int CHudTimer::Draw( float fTime )
+ 
+ 	DrawUtils::ScaleColors( r, g, b, MIN_ALPHA );
+ 
+-	int iWatchWidth = gHUD.GetSpriteRect(m_HUD_timer).Width();
+ 	int iDigitWidth = gHUD.GetSpriteRect(gHUD.m_HUD_number_0).Width();
+ 	int iColonWidth = iDigitWidth / 2;
+ 
+-	// Always reserve space for 2 digits for minutes to keep layout consistent
+-	int totalWidth = iWatchWidth + 2 * iDigitWidth + iColonWidth + 2 * iDigitWidth;
++	// CS:OPS: no stopwatch icon and no empty space for a second digit of minutes: the time is centered under the score
++	const int minDigits = minutes >= 10 ? 2 : 1;
++	int totalWidth = minDigits * iDigitWidth + iColonWidth + 2 * iDigitWidth;
  
  	int x = (ScreenWidth - totalWidth) / 2;
 -	int y = ScreenHeight - 1.5 * gHUD.m_iFontHeight;
 +	int y = ScreenHeight - 1.5 * gHUD.m_iFontHeight - gHUD.SafeMargin();
-+
+ 
+-	SPR_Set(gHUD.GetSprite(m_HUD_timer), r, g, b);
+-	SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_timer));
+-	x += iWatchWidth;
 +	{
 +		int pad = gHUD.m_iFontHeight / 4;
 +		gHUD.DrawHudPanel( x - pad, y - pad, totalWidth + pad * 2, gHUD.m_iFontHeight + pad * 2 );
 +	}
-+
+ 
+-	if (minutes < 10)
+-		// Shift x to the right by one digit width to reserve space for the leading zero, then draw 1 digit without the leading zero
+-		x = DrawUtils::DrawHudNumber2(x + iDigitWidth, y, false, 1, minutes, r, g, b);
+-	else
+-		// Draw 2 digits, including the leading zero if needed
+-		x = DrawUtils::DrawHudNumber2(x, y, true, 2, minutes, r, g, b);
 +	if( m_bBombPlanted )
 +	{
 +		// the bomb is planted: a blinking C4 replaces the round timer, the players alive stay shown
@@ -1671,10 +1691,12 @@ index 31cdc06..42939e9 100644
 +		DrawTeamScore( y );
 +		return 1;
 +	}
++
++	x = DrawUtils::DrawHudNumber2( x, y, false, minDigits, minutes, r, g, b );
  
- 	SPR_Set(gHUD.GetSprite(m_HUD_timer), r, g, b);
- 	SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_timer));
-@@ -116,21 +135,36 @@ int CHudTimer::Draw( float fTime )
+ 	// Draw colon (":")
+ 	FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
+@@ -116,21 +126,36 @@ int CHudTimer::Draw( float fTime )
  
  	m_right = DrawUtils::DrawHudNumber2(x, y, true, 2, seconds, r, g, b);
  
@@ -1711,7 +1733,7 @@ index 31cdc06..42939e9 100644
  	return 1;
  }
  
-@@ -266,3 +300,97 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+@@ -266,3 +291,97 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
