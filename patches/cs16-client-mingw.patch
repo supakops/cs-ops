@@ -851,7 +851,7 @@ index 9ae956c..60906cb 100644
  	m_iRes = 640;
  
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 0047462..08148c0 100644
+index 0047462..f23cbb4 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -38,6 +38,19 @@
@@ -903,16 +903,17 @@ index 0047462..08148c0 100644
  struct extra_player_info_t 
  {
  	short frags;
-@@ -803,6 +824,8 @@ public:
+@@ -803,6 +824,9 @@ public:
  	int Init( void );
  	int VidInit( void );
  	int Draw(float fTime);
 +	void DrawAliveSide( int count, bool leftSide, int edge, int y, int r, int g, int b );
 +	void DrawAliveCounts( int leftEdge, int rightEdge, int y );
++	void DrawTeamScore( int timerY ); // CS:OPS: rounds won, T - CT, above the round timer
  	// set up the timer.
  	// [short]
  	CHudMsgFunc(RoundTime);
-@@ -811,6 +834,7 @@ public:
+@@ -811,6 +835,7 @@ public:
  	CHudMsgFunc(ShowTimer);
  
  	int m_right;
@@ -920,7 +921,7 @@ index 0047462..08148c0 100644
  private:
  	int m_HUD_timer;
  	int m_iTime;
-@@ -1010,11 +1034,15 @@ public:
+@@ -1010,11 +1035,15 @@ public:
  
  	inline short GetCharWidth ( unsigned char ch )
  	{
@@ -936,7 +937,7 @@ index 0047462..08148c0 100644
  		return m_scrinfo.iCharHeight;
  	}
  
-@@ -1059,9 +1087,20 @@ public:
+@@ -1059,9 +1088,20 @@ public:
  	cvar_t *cl_viewbob;
  
  	cvar_t* m_pCvarColor;
@@ -1635,7 +1636,7 @@ index 598f8ea..042759b 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..cc6d047 100644
+index 31cdc06..42939e9 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -1647,7 +1648,7 @@ index 31cdc06..cc6d047 100644
  int CHudTimer::Init()
  {
  	HOOK_MESSAGE( gHUD.m_Timer, RoundTime );
-@@ -96,7 +98,23 @@ int CHudTimer::Draw( float fTime )
+@@ -96,7 +98,24 @@ int CHudTimer::Draw( float fTime )
  	int totalWidth = iWatchWidth + 2 * iDigitWidth + iColonWidth + 2 * iDigitWidth;
  
  	int x = (ScreenWidth - totalWidth) / 2;
@@ -1667,16 +1668,18 @@ index 31cdc06..cc6d047 100644
 +		float sc = gHUD.m_iFontHeight / 16.0f;
 +		DrawBombIcon( x + totalWidth / 2, y + ( gHUD.m_iFontHeight - (int)( 12 * sc ) ) / 2, sc, gHUD.m_flTime, gHUD.m_iFontHeight );
 +		DrawAliveCounts( x, x + totalWidth, y );
++		DrawTeamScore( y );
 +		return 1;
 +	}
  
  	SPR_Set(gHUD.GetSprite(m_HUD_timer), r, g, b);
  	SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_timer));
-@@ -116,21 +134,35 @@ int CHudTimer::Draw( float fTime )
+@@ -116,21 +135,36 @@ int CHudTimer::Draw( float fTime )
  
  	m_right = DrawUtils::DrawHudNumber2(x, y, true, 2, seconds, r, g, b);
  
 +	DrawAliveCounts( ( ScreenWidth - totalWidth ) / 2, m_right, y );
++	DrawTeamScore( y );
 +
  	return 1;
  }
@@ -1708,7 +1711,7 @@ index 31cdc06..cc6d047 100644
  	return 1;
  }
  
-@@ -266,3 +298,67 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+@@ -266,3 +300,97 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
@@ -1750,6 +1753,36 @@ index 31cdc06..cc6d047 100644
 +	int digits = count >= 10 ? 2 : 1;
 +	int x = leftSide ? edge - digits * dw : edge;
 +	DrawUtils::DrawHudNumber2( x, y, false, digits, count, r, g, b );
++}
++
++// CS:OPS: rounds won above the round timer, "T - CT" (T on the left like the players alive),
++// in the color of the HUD
++void CHudTimer::DrawTeamScore( int timerY )
++{
++	extern int g_iTeamScoreT, g_iTeamScoreCT; // hud/scoreboard.cpp
++	if( !gHUD.m_Teamplay )
++		return;
++
++	const int t = max( 0, g_iTeamScoreT ), ct = max( 0, g_iTeamScoreCT );
++	const int fh = gHUD.m_iFontHeight;
++	const int pad = fh / 4;
++	const int dw = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Width();
++	const int dashW = dw * 2 / 3, gap = dw / 2;
++	const int tDigits = t >= 10 ? 2 : 1, ctDigits = ct >= 10 ? 2 : 1;
++	const int cx = ScreenWidth / 2;
++	const int y = timerY - fh - pad * 3; // one panel above the timer's, a small gap between them
++
++	// the panel stays centered: both sides as wide as the widest number
++	const int side = max( tDigits, ctDigits ) * dw + gap;
++	gHUD.DrawHudPanel( cx - dashW / 2 - side - pad, y - pad, dashW + side * 2 + pad * 2, fh + pad * 2 );
++
++	int r, g, b;
++	DrawUtils::UnpackRGB( r, g, b, gHUD.m_iDefaultHUDColor );
++	DrawUtils::ScaleColors( r, g, b, MIN_ALPHA );
++
++	DrawUtils::DrawHudNumber2( cx - dashW / 2 - gap - tDigits * dw, y, false, tDigits, t, r, g, b );
++	FillRGBA( cx - dashW / 2, y + fh / 2 - 1, dashW, 2, r, g, b, 100 );
++	DrawUtils::DrawHudNumber2( cx + dashW / 2 + gap, y, false, ctDigits, ct, r, g, b );
 +}
 +
 +void CHudTimer::DrawAliveCounts( int leftEdge, int rightEdge, int y )
