@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.9.9b
+version 0.9.9c
 base files/
 launcher a98b69bfda3c6bcee28e7f647e77e801afc30165a96b1022934a99cd39950c7d 253440 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,7 +46,7 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file 9cecb87b5e919f0ebde3a247535c839cf8b567dd813179a57f3246ebff2d51d4 1526659 cstrike/cl_dlls/client.dll
+file c1cf434d3e29f2a75ec5b9ea23bd9dd417267a38535ad8d2bda95952d62028d2 1528380 cstrike/cl_dlls/client.dll
 file d2dde6aabe5d48b03cf6a7a13b7fe2f30e8f878a84e0a522a996203f3d73bc63 1677101 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
