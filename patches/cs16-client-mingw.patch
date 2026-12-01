@@ -1642,7 +1642,7 @@ index 598f8ea..4d7399e 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..987fb0e 100644
+index 31cdc06..44d5112 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -1739,7 +1739,7 @@ index 31cdc06..987fb0e 100644
  	return 1;
  }
  
-@@ -266,3 +291,97 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+@@ -266,3 +291,111 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
@@ -1781,6 +1781,20 @@ index 31cdc06..987fb0e 100644
 +	int digits = count >= 10 ? 2 : 1;
 +	int x = leftSide ? edge - digits * dw : edge;
 +	DrawUtils::DrawHudNumber2( x, y, false, digits, count, r, g, b );
++
++	// CS:OPS: a person icon (the one of the hostages icon) on the outer side of the number, in the team color
++	const int s_figure = gHUD.GetSpriteIndex( "hostage1" ); // 48 x 25: one person at the left (looked up each time: the list changes with the resolution)
++	if( s_figure < 0 )
++		return;
++	wrect_t rc = gHUD.GetSpriteRect( s_figure );
++	const int sw = rc.right - rc.left; // 48 at 640, other sizes scaled
++	rc.left += sw / 48;
++	rc.right = rc.left + sw * 10 / 48;
++	const int iw = rc.right - rc.left, ih = rc.bottom - rc.top;
++	const int gap = dw / 4;
++	const int ix = leftSide ? x - gap - iw : x + digits * dw + gap;
++	SPR_Set( gHUD.GetSprite( s_figure ), r, g, b );
++	SPR_DrawAdditive( 0, ix, y + ( gHUD.m_iFontHeight - ih ) / 2, &rc );
 +}
 +
 +// CS:OPS: rounds won above the round timer, "T - CT" (T on the left like the players alive),
