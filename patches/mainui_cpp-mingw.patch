@@ -946,6 +946,103 @@ index 152fb47..4fea22d 100644
  }
  
  ADD_MENU( menu_audio, CMenuAudio, UI_Audio_Menu );
+diff --git a/menus/ColorPickerDialog.cpp b/menus/ColorPickerDialog.cpp
+index 9924c88..e1176c8 100644
+--- a/menus/ColorPickerDialog.cpp
++++ b/menus/ColorPickerDialog.cpp
+@@ -385,7 +385,7 @@ void CMenuColorPickerDialog::Draw()
+ 
+ 	UI_DrawRectangle( m_scPos, m_scSize, uiInputFgColor );
+ 
+-	UI_DrawString( font, m_scPos.x, m_scPos.y + Layout::PAD * uiStatic.scaleY, m_scSize.w, Layout::TITLE_H * uiStatic.scaleY, L( "Logo Color" ), uiColorHelp, m_scChSize, QM_CENTER, ETF_SHADOW );
++	UI_DrawString( font, m_scPos.x, m_scPos.y + Layout::PAD * uiStatic.scaleY, m_scSize.w, Layout::TITLE_H * uiStatic.scaleY, L( m_single && m_title ? m_title : "Logo Color" ), uiColorHelp, m_scChSize, QM_CENTER, ETF_SHADOW );
+ 
+ 	EngFuncs::FillRGBA( m_scPos.x + Layout::PAD * uiStatic.scaleX, m_scPos.y + ( Layout::PAD + Layout::TITLE_H ) * uiStatic.scaleY, m_scSize.w - Layout::PAD * 2 * uiStatic.scaleX, 1, 255, 255, 255, 40 );
+ 
+@@ -393,7 +393,7 @@ void CMenuColorPickerDialog::Draw()
+ 	const char *const midLabels[3] = { L( "Stripes:" ), L( "Preset:" ), L( "Direction:" ) };
+ 	const int fontH = g_FontMgr->GetFontTall( font );
+ 	const int labelGap = fontH / 3;
+-	for( int i = 0; i < 3; i++ )
++	for( int i = 0; i < 3 && !m_single; i++ )
+ 	{
+ 		Point sp = midSpins[i]->GetRenderPosition();
+ 		Size  sz = midSpins[i]->GetRenderSize();
+@@ -415,7 +415,12 @@ void CMenuColorPickerDialog::Draw()
+ 
+ void CMenuColorPickerDialog::CLogoPreview::Draw()
+ {
+-	if( !hImage )
++	if( single && *single )
++	{
++		// one color: the color itself
++		UI_FillRect( m_scPos, m_scSize, 0xFF000000U | ( stripes[0][0] << 16 ) | ( stripes[0][1] << 8 ) | stripes[0][2] );
++	}
++	else if( !hImage )
+ 	{
+ 		UI_FillRect( m_scPos, m_scSize, uiPromptBgColor );
+ 		UI_DrawString( font, m_scPos, m_scSize, L( "No logo" ), colorBase, m_scChSize, QM_CENTER, ETF_SHADOW );
+@@ -663,6 +668,13 @@ void CMenuColorPickerDialog::Show( const byte ( *stripes )[3], int stripeCount,
+ 	m_logoPreviewItem.hImage      = logoImage;
+ 	m_logoPreviewItem.stripes     = m_stripes;
+ 	m_logoPreviewItem.stripeCount = m_stripeCount;
++	m_logoPreviewItem.single      = &m_single;
++
++	m_single = false;
++	m_stripeCountSpin.Show();
++	m_presetSpin.Show();
++	m_orientationSpin.Show();
++	m_swatchRow.Show();
+ 
+ 	m_stripeCountSpin.SetCurrentValue( m_stripeCount - 1 );
+ 	m_orientationSpin.SetCurrentValue( m_horizontal ? 1.f : 0.f );
+@@ -676,3 +688,15 @@ void CMenuColorPickerDialog::Show( const byte ( *stripes )[3], int stripeCount,
+ 
+ 	BaseClass::Show();
+ }
++
++void CMenuColorPickerDialog::ShowSingle( int r, int g, int b, const char *title )
++{
++	const byte c[1][3] = { { (byte)bound( 0, r, 255 ), (byte)bound( 0, g, 255 ), (byte)bound( 0, b, 255 ) } };
++	Show( c, 1, false, 0 );
++	m_single = true;
++	m_title = title;
++	m_stripeCountSpin.Hide();
++	m_presetSpin.Hide();
++	m_orientationSpin.Hide();
++	m_swatchRow.Hide();
++}
+diff --git a/menus/ColorPickerDialog.h b/menus/ColorPickerDialog.h
+index afff741..c84e562 100644
+--- a/menus/ColorPickerDialog.h
++++ b/menus/ColorPickerDialog.h
+@@ -33,6 +33,9 @@ public:
+ 	CMenuColorPickerDialog();
+ 
+ 	void Show( const byte ( *stripes )[3], int stripeCount, bool horizontal, HIMAGE logoImage );
++	// CS:OPS: one color, no logo (HUD and radar colors)
++	void ShowSingle( int r, int g, int b, const char *title );
++	int  m_tag = -1; // what the caller is choosing a color for
+ 
+ 	void GetStripes( byte ( *out )[3], int &count, bool &horizontal ) const
+ 	{
+@@ -78,6 +81,8 @@ private:
+ 	bool              m_updatingFields;
+ 	bool              m_detectPresetPending;
+ 	bool              m_horizontal;
++	bool              m_single = false;
++	const char       *m_title = NULL;
+ 
+ 	byte m_stripes[MAX_LOGO_STRIPES][3];
+ 	int  m_stripeCount;
+@@ -93,6 +98,7 @@ private:
+ 		const byte ( *stripes )[3] = nullptr;
+ 		int stripeCount = 1;
+ 		const bool *horizontal = nullptr;
++		const bool *single = nullptr;
+ 	} m_logoPreviewItem;
+ 
+ 	class CSwatchRow : public CMenuBaseItem
 diff --git a/menus/ConnectionProgress.cpp b/menus/ConnectionProgress.cpp
 index 3581908..79d432b 100644
 --- a/menus/ConnectionProgress.cpp
@@ -4160,10 +4257,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..d978c4e
+index 0000000..6bffae2
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,377 @@
+@@ -0,0 +1,527 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4181,6 +4278,7 @@ index 0000000..d978c4e
 +
 +#include "Framework.h"
 +#include "SettingsList.h"
++#include "ColorPickerDialog.h"
 +#include <stdio.h>
 +#include <math.h>
 +
@@ -4301,13 +4399,27 @@ index 0000000..d978c4e
 +		UI_FillRect( x, y, w, h, ARGB( a, r, g, b ));
 +}
 +
++// radar color presets: background, view cone, ring, cross, teammates, bomb
++enum { RC_BG, RC_CONE, RC_RING, RC_CROSS, RC_MATES, RC_BOMB, RC_COUNT };
++static const char *s_radarCvars[RC_COUNT] = { "hud_radar_col_bg", "hud_radar_col_cone", "hud_radar_col_ring", "hud_radar_col_cross", "hud_radar_col_mates", "hud_radar_col_bomb" };
++static const char *s_radarLabels[RC_COUNT] = { "Radar color: background", "Radar color: view cone", "Radar color: ring", "Radar color: cross", "Radar color: teammates", "Radar color: bomb" };
++static const struct { const char *name; const char *col[RC_COUNT]; } s_radarPresets[] = {
++	{ "CS:OPS",  { "16 24 32", "36 52 68", "229 163 43", "90 110 130", "255 255 255", "255 60 60" } },
++	{ "Green",   { "10 48 16", "28 96 36", "120 220 120", "50 120 60", "255 255 255", "255 60 60" } },
++	{ "Night",   { "8 14 28", "20 40 70", "80 200 255", "50 90 130", "255 255 255", "255 80 80" } },
++	{ "Stealth", { "20 20 22", "52 52 58", "230 230 230", "90 90 95", "255 255 255", "255 70 70" } },
++	{ "Ember",   { "28 14 10", "62 30 20", "255 120 40", "120 70 50", "255 255 255", "255 220 60" } } };
++#define RADAR_PRESETS ( (int)V_ARRAYSIZE( s_radarPresets ))
++#define HUD_PRESETS ( (int)V_ARRAYSIZE( s_hudCols ))
++
 +class CMenuHudPreview : public CMenuBaseItem
 +{
 +public:
 +	CMenuHudPreview() { iFlags = QMF_INACTIVE | QMF_MOUSEONLY; hImage = 0; memset( idx, 0, sizeof( idx )); }
 +	void Draw() override;
 +
-+	enum { I_STYLE, I_COLOR, I_EXACT, I_SAT, I_ALPHA, I_RSTYLE, I_RSOLID, I_RZOOM, I_RROT, I_RSIZE, I_SHOWRADAR, I_COUNT };
++	enum { I_STYLE, I_COLOR, I_EXACT, I_SAT, I_ALPHA, I_RSTYLE, I_RSOLID, I_RZOOM, I_RROT, I_RSIZE, I_RPRESET,
++		I_RCOL, I_RCOL_LAST = I_RCOL + RC_COUNT - 1, I_SHOWRADAR, I_COUNT };
 +
 +	CMenuSettingsList *list;
 +	int idx[I_COUNT];
@@ -4317,6 +4429,7 @@ index 0000000..d978c4e
 +	const CMenuSettingsList::Row &Row( int i ) const { return list->rows[idx[i]]; }
 +	float V( int i ) const { return Row( i ).cur; }
 +	float Choice( int i ) const { const CMenuSettingsList::Row &r = Row( i ); return ( r.cur >= 0 && r.cur < r.nopt ) ? r.optVal[(int)r.cur] : 0.0f; }
++	void Col( int i, int &r, int &g, int &b ) const { r = g = b = 255; CMenuSettingsList::ParseColor( Row( i ).text, r, g, b ); }
 +	void HudColor( int &r, int &g, int &b ) const;
 +	void DrawRadar( int cx, int cy, int R ) const;
 +};
@@ -4324,19 +4437,8 @@ index 0000000..d978c4e
 +// the HUD color as the game computes it (hud_redraw.cpp, CHud::UpdateDefaultHUDColor)
 +void CMenuHudPreview::HudColor( int &r, int &g, int &b ) const
 +{
-+	const int style = (int)Choice( I_STYLE );
-+
-+	const CMenuSettingsList::Row &c = Row( I_COLOR );
-+	const char *s = Row( I_EXACT ).text;
-+	if( c.cur != c.orig && c.cur >= 0 && c.cur < c.nopt )
-+		s = c.optKey[(int)c.cur];
-+	if( sscanf( s, "%d %d %d", &r, &g, &b ) != 3 )
-+	{
-+		r = 255; g = 160; b = 0;
-+	}
-+	r = bound( 0, r, 255 ); g = bound( 0, g, 255 ); b = bound( 0, b, 255 );
-+
-+	if( style == 2 )
++	Col( I_EXACT, r, g, b );
++	if( (int)Choice( I_STYLE ) == 2 )
 +	{
 +		const float sat = bound( 0.0f, V( I_SAT ) / 100.0f, 1.0f );
 +		const int gray = ( r * 30 + g * 59 + b * 11 ) / 100;
@@ -4346,7 +4448,7 @@ index 0000000..d978c4e
 +	}
 +}
 +
-+// the radar of the HUD (client radar.cpp): Classic (green) or Custom (dark blue, lighter view cone, amber ring)
++// the radar of the HUD (client radar.cpp): Classic (green) or Custom (its colors, transparent or solid)
 +void CMenuHudPreview::DrawRadar( int cx, int cy, int R ) const
 +{
 +	const bool custom = V( I_RSTYLE ) != 0.0f, solid = V( I_RSOLID ) != 0.0f, turns = V( I_RROT ) != 0.0f;
@@ -4354,11 +4456,18 @@ index 0000000..d978c4e
 +	const float viewYaw = 35.0f; // the player looks a bit to the right of north
 +
 +	RadarColors col;
++	int mates[3] = { 255, 255, 255 }, bomb[3] = { 255, 60, 60 };
 +	if( custom )
 +	{
-+		const RadarColors c = { { 16, 24, 32, solid ? 255 : 150 }, { 36, 52, 68, solid ? 255 : 165 },
-+			{ 229, 163, 43, 255 }, { 90, 110, 130, solid ? 140 : 110 } };
-+		col = c;
++		int c[RC_COUNT][3];
++		for( int i = 0; i < RC_COUNT; i++ )
++			Col( I_RCOL + i, c[i][0], c[i][1], c[i][2] );
++		const RadarColors cc = { { c[RC_BG][0], c[RC_BG][1], c[RC_BG][2], solid ? 255 : 150 },
++			{ c[RC_CONE][0], c[RC_CONE][1], c[RC_CONE][2], solid ? 255 : 165 },
++			{ c[RC_RING][0], c[RC_RING][1], c[RC_RING][2], 255 },
++			{ c[RC_CROSS][0], c[RC_CROSS][1], c[RC_CROSS][2], solid ? 140 : 110 } };
++		col = cc;
++		for( int k = 0; k < 3; k++ ) { mates[k] = c[RC_MATES][k]; bomb[k] = c[RC_BOMB][k]; }
 +	}
 +	else
 +	{
@@ -4377,31 +4486,28 @@ index 0000000..d978c4e
 +	}
 +	const int W = R * 2;
 +	RadarDrawDisc( RadarFillUi, cx - R, cy - R, W, dx, dy, Q_max( 1.0f, W / 160.0f ), col, true );
-+	const int rings = 1;
 +
-+	// teammates (white) and the bomb carrier (red), placed around the player
-+	static const struct { float x, y; bool red; } mates[] = { { 260, 420, false }, { -520, 180, false }, { 140, -300, false }, { 600, -120, true } };
++	// teammates and the bomb carrier, placed around the player
++	static const struct { float x, y; bool bomb; } pts[] = { { 260, 420, false }, { -520, 180, false }, { 140, -300, false }, { 600, -120, true } };
 +	const float scale = R / 1024.0f * zoom * 1.6f;
 +	const float yaw = turns ? viewYaw * (float)M_PI / 180.0f : 0.0f;
-+	const int ds = Q_max( 2, R / 26 );
-+	for( size_t i = 0; i < V_ARRAYSIZE( mates ); i++ )
++	const int ds = Q_max( 2, R / 26 ), lim = R - 2 - ds;
++	for( size_t i = 0; i < V_ARRAYSIZE( pts ); i++ )
 +	{
 +		// world: x = east, y = north; radar: up = the view (turns) or north
-+		float wx = mates[i].x, wy = mates[i].y;
-+		float rx = wx * cosf( yaw ) - wy * sinf( yaw );
-+		float ry = wx * sinf( yaw ) + wy * cosf( yaw );
++		const float rx = pts[i].x * cosf( yaw ) - pts[i].y * sinf( yaw );
++		const float ry = pts[i].x * sinf( yaw ) + pts[i].y * cosf( yaw );
 +		int px = cx + (int)( rx * scale ), py = cy - (int)( ry * scale );
 +		const float d = sqrtf( (float)( px - cx ) * ( px - cx ) + (float)( py - cy ) * ( py - cy ));
-+		if( d > R - rings - ds )
++		if( d > lim )
 +		{
-+			const float k = ( R - rings - ds ) / d;
-+			px = cx + (int)( ( px - cx ) * k );
-+			py = cy + (int)( ( py - cy ) * k );
++			px = cx + (int)( ( px - cx ) * lim / d );
++			py = cy + (int)( ( py - cy ) * lim / d );
 +		}
-+		UI_FillRect( px - ds / 2, py - ds / 2, ds, ds, mates[i].red ? ARGB( 255, 255, 60, 60 ) : ARGB( 255, 255, 255, 255 ));
++		const int *c = pts[i].bomb ? bomb : mates;
++		UI_FillRect( px - ds / 2, py - ds / 2, ds, ds, ARGB( 255, c[0], c[1], c[2] ));
 +	}
-+	// the player
-+	UI_FillRect( cx - ds / 2, cy - ds / 2, ds, ds, ARGB( 255, 255, 255, 255 ));
++	UI_FillRect( cx - ds / 2, cy - ds / 2, ds, ds, ARGB( 255, mates[0], mates[1], mates[2] )); // the player
 +}
 +
 +void CMenuHudPreview::Draw()
@@ -4436,9 +4542,7 @@ index 0000000..d978c4e
 +		{ m_scPos.x + (int)( 14 * sx ), (int)( 92 * sx ), "+ 100" },
 +		{ m_scPos.x + m_scSize.w - (int)( 14 * sx ) - (int)( 110 * sx ), (int)( 110 * sx ), "$ 800" } };
 +	for( int i = 0; i < 2; i++ )
-+	{
 +		UI_DrawString( uiStatic.hBoldFont, parts[i].x, py, parts[i].w, ph, parts[i].text, ARGB( (int)( 255 * k ), r, g, b ), chH, QM_CENTER, ETF_NOSIZELIMIT );
-+	}
 +
 +	UI_DrawRectangle( m_scPos, m_scSize, 0x60FFFFFFU );
 +}
@@ -4455,10 +4559,140 @@ index 0000000..d978c4e
 +	CMenuHud() : CMenuSettingsPage( "CMenuHud" ) { }
 +
 +	CMenuHudPreview preview;
++	CMenuColorPickerDialog picker;
++
++	void Draw() override;
++	void DoReset() override { list.Defaults(); Resync( false ); }
++	void DoDiscard() override { list.Discard(); Resync( false ); }
++	void DoApply() override { list.Apply(); Resync( true ); }
++
++	void OpenPicker( int row );
++	void PickerOk();
 +
 +private:
 +	void _Init() override;
++	void Resync( bool loaded );
++	int Row( int i ) const { return preview.idx[i]; }
++
++	float prevHudChoice = -1.0f, prevRadarChoice = -1.0f;
++	char prevHudText[48] = "", prevRadarText[RC_COUNT][48] = {};
 +};
++
++static void HudColorClicked( void *owner, int row )
++{
++	( (CMenuHud *)owner )->OpenPicker( row );
++}
++
++void CMenuHud::OpenPicker( int row )
++{
++	int r = 255, g = 255, b = 255;
++	CMenuSettingsList::ParseColor( list.rows[row].text, r, g, b );
++	picker.m_tag = row;
++	picker.ShowSingle( r, g, b, list.rows[row].label );
++}
++
++void CMenuHud::PickerOk()
++{
++	byte c[MAX_LOGO_STRIPES][3];
++	int n = 0;
++	bool hz = false;
++	picker.GetStripes( c, n, hz );
++	if( n > 0 )
++		list.SetColor( picker.m_tag, c[0][0], c[0][1], c[0][2] );
++}
++
++// the preset choices follow the colors and the colors follow the presets
++void CMenuHud::Resync( bool loaded )
++{
++	CMenuSettingsList::Row &hc = list.rows[Row( CMenuHudPreview::I_COLOR )];
++	CMenuSettingsList::Row &hx = list.rows[Row( CMenuHudPreview::I_EXACT )];
++	CMenuSettingsList::Row &rp = list.rows[Row( CMenuHudPreview::I_RPRESET )];
++
++	if( loaded )
++	{
++		// the choices shown match the colors saved (Custom when they are none of the presets)
++		int match = HUD_PRESETS;
++		for( int i = 0; i < HUD_PRESETS; i++ )
++			if( !strcmp( hx.text, s_hudCols[i].rgb )) { match = i; break; }
++		hc.cur = hc.orig = (float)match;
++
++		match = RADAR_PRESETS;
++		for( int p = 0; p < RADAR_PRESETS && match == RADAR_PRESETS; p++ )
++		{
++			bool same = true;
++			for( int i = 0; i < RC_COUNT; i++ )
++				if( strcmp( list.rows[Row( CMenuHudPreview::I_RCOL + i )].text, s_radarPresets[p].col[i] )) same = false;
++			if( same ) match = p;
++		}
++		rp.cur = rp.orig = (float)match;
++	}
++
++	prevHudChoice = hc.cur;
++	prevRadarChoice = rp.cur;
++	Q_strncpy( prevHudText, hx.text, sizeof( prevHudText ));
++	for( int i = 0; i < RC_COUNT; i++ )
++		Q_strncpy( prevRadarText[i], list.rows[Row( CMenuHudPreview::I_RCOL + i )].text, sizeof( prevRadarText[i] ));
++}
++
++void CMenuHud::Draw()
++{
++	CMenuSettingsList::Row &hc = list.rows[Row( CMenuHudPreview::I_COLOR )];
++	CMenuSettingsList::Row &hx = list.rows[Row( CMenuHudPreview::I_EXACT )];
++	CMenuSettingsList::Row &rp = list.rows[Row( CMenuHudPreview::I_RPRESET )];
++
++	// HUD color: a preset picked sets the color; a color picked shows its preset, or Custom
++	if( hc.cur != prevHudChoice )
++	{
++		const int i = (int)hc.cur;
++		int r, g, b;
++		if( i >= 0 && i < HUD_PRESETS && CMenuSettingsList::ParseColor( s_hudCols[i].rgb, r, g, b ))
++			list.SetColor( Row( CMenuHudPreview::I_EXACT ), r, g, b );
++		else
++			hx.cur = 1.0f; // Custom: the exact color is written after the choice
++	}
++	else if( strcmp( hx.text, prevHudText ))
++	{
++		int match = HUD_PRESETS;
++		for( int i = 0; i < HUD_PRESETS; i++ )
++			if( !strcmp( hx.text, s_hudCols[i].rgb )) { match = i; break; }
++		hc.cur = (float)match;
++		if( match == HUD_PRESETS )
++			hx.cur = 1.0f;
++	}
++
++	// radar colors: the same with the six colors
++	bool radarEdited = false;
++	for( int i = 0; i < RC_COUNT; i++ )
++		if( strcmp( list.rows[Row( CMenuHudPreview::I_RCOL + i )].text, prevRadarText[i] )) radarEdited = true;
++	if( rp.cur != prevRadarChoice )
++	{
++		const int p = (int)rp.cur;
++		if( p >= 0 && p < RADAR_PRESETS )
++		{
++			for( int i = 0; i < RC_COUNT; i++ )
++			{
++				int r, g, b;
++				if( CMenuSettingsList::ParseColor( s_radarPresets[p].col[i], r, g, b ))
++					list.SetColor( Row( CMenuHudPreview::I_RCOL + i ), r, g, b );
++			}
++		}
++	}
++	else if( radarEdited )
++	{
++		int match = RADAR_PRESETS;
++		for( int p = 0; p < RADAR_PRESETS && match == RADAR_PRESETS; p++ )
++		{
++			bool same = true;
++			for( int i = 0; i < RC_COUNT; i++ )
++				if( strcmp( list.rows[Row( CMenuHudPreview::I_RCOL + i )].text, s_radarPresets[p].col[i] )) same = false;
++			if( same ) match = p;
++		}
++		rp.cur = (float)match;
++	}
++
++	Resync( false );
++	CMenuSettingsPage::Draw();
++}
 +
 +void CMenuHud::_Init()
 +{
@@ -4469,6 +4703,8 @@ index 0000000..d978c4e
 +	BeginPage( MMTAB_HUD );
 +	list.LX = 40;
 +	list.LW = 540;
++	list.colorFn = HudColorClicked;
++	list.colorOwner = this;
 +
 +	list.AddHeader( "HUD" );
 +	id[CMenuHudPreview::I_STYLE] = list.nrows;
@@ -4478,13 +4714,12 @@ index 0000000..d978c4e
 +	r->get = GetHudStyle;
 +
 +	id[CMenuHudPreview::I_COLOR] = list.nrows;
-+	r = list.AddChoice( "Custom: HUD color", "hud_color", 0 );
-+	r->str = true;
-+	r->defStr = "255 160 0";
-+	for( size_t i = 0; i < V_ARRAYSIZE( s_hudCols ); i++ )
-+		L::AddOption( r, s_hudCols[i].name, (float)i, s_hudCols[i].rgb );
++	r = list.AddChoice( "Custom: HUD color", "hud_ui_hudpreset", 0 ); // shown only: the color row writes hud_color
++	for( int i = 0; i < HUD_PRESETS; i++ )
++		L::AddOption( r, s_hudCols[i].name, (float)i );
++	L::AddOption( r, "Custom", (float)HUD_PRESETS );
 +	id[CMenuHudPreview::I_EXACT] = list.nrows;
-+	list.AddText( "Custom: exact color (R G B)", "hud_color", 11 ); // any color, e.g. "255 120 200"
++	list.AddColor( "Custom: exact color", "hud_color", "255 160 0" );
 +	id[CMenuHudPreview::I_SAT] = list.nrows;
 +	list.AddSlider( "Custom: color saturation (%)", "hud_saturation", 0, 100, 5, 0, 100 );
 +	id[CMenuHudPreview::I_ALPHA] = list.nrows;
@@ -4519,25 +4754,37 @@ index 0000000..d978c4e
 +	list.AddToggle( "Radar turns with the view", "hud_radar_rotate", true );
 +	id[CMenuHudPreview::I_RSIZE] = list.nrows;
 +	list.AddSlider( "Custom: radar size (%)", "hud_radar_size", 50, 150, 5, 0, 100 );
++	id[CMenuHudPreview::I_RPRESET] = list.nrows;
++	r = list.AddChoice( "Custom: radar colors", "hud_radar_preset", 0 );
++	for( int i = 0; i < RADAR_PRESETS; i++ )
++		L::AddOption( r, s_radarPresets[i].name, (float)i );
++	L::AddOption( r, "Custom", (float)RADAR_PRESETS );
++	for( int i = 0; i < RC_COUNT; i++ )
++	{
++		id[CMenuHudPreview::I_RCOL + i] = list.nrows;
++		list.AddColor( s_radarLabels[i], s_radarCvars[i], s_radarPresets[0].col[i] );
++	}
 +
 +	list.AddHeader( "Elements" );
 +	id[CMenuHudPreview::I_SHOWRADAR] = list.nrows;
 +	list.AddToggle( "Radar", "hud_show_radar", true );
-+	list.AddToggle( "Location name (under the radar)", "hud_show_location", true );
 +	list.AddToggle( "Round timer", "hud_show_timer", true );
 +	list.AddToggle( "Team score", "hud_show_score", true );
 +	list.AddToggle( "Players alive", "hud_show_alive", true );
-+	list.AddToggle( "Scenario icon (hostages, VIP...)", "hud_show_scenario", true );
 +
 +	list.AddHeader( "In-game menus" );
 +	list.AddSlider( "Custom menus: background (%)", "gui_bg_alpha", 0, 100, 5, 0, 50 ); // buy/team menus, scoreboard
 +
 +	EndPage();
++	Resync( true );
 +
 +	preview.list = &list;
 +	preview.hImage = EngFuncs::PIC_Load( "gfx/vgui/crosshair.tga", 0 );
 +	preview.SetRect( 640, 160, 330, 300 );
 +	AddItem( preview );
++
++	picker.Link( this );
++	picker.onOk = VoidCb( &CMenuHud::PickerOk );
 +}
 +
 +ADD_MENU( menu_hud, CMenuHud, UI_Hud_Menu );
@@ -7812,10 +8059,10 @@ index 4115084..1577d8f 100644
  
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..c7d4f49
+index 0000000..8324b8f
 --- /dev/null
 +++ b/menus/SettingsList.h
-@@ -0,0 +1,759 @@
+@@ -0,0 +1,819 @@
 +#ifndef SETTINGSLIST_H
 +#define SETTINGSLIST_H
 +
@@ -7836,7 +8083,7 @@ index 0000000..c7d4f49
 +class CMenuSettingsList : public CMenuBaseItem
 +{
 +public:
-+	enum { T_HEADER, T_BIND, T_TOGGLE, T_SLIDER, T_CHOICE, T_TEXT };
++	enum { T_HEADER, T_BIND, T_TOGGLE, T_SLIDER, T_CHOICE, T_TEXT, T_COLOR }; // T_COLOR: "r g b", a swatch that opens a color picker
 +
 +	struct Row
 +	{
@@ -7855,7 +8102,8 @@ index 0000000..c7d4f49
 +		char ( *opt )[32];      // allocated by AddOption
 +		char ( *optKey )[16];
 +		float *optVal;
-+		char text[48];          // T_TEXT: the edited string
++		char text[48];          // T_TEXT, T_COLOR: the edited string
++		char origText[48];      // T_TEXT, T_COLOR: the string loaded from the cvar
 +		bool hide;              // T_TEXT: shown as stars (password)
 +		int  maxlen;
 +		char keyText[2][24];    // T_BIND: the two keys bound to the action (cvar = the command)
@@ -7897,6 +8145,24 @@ index 0000000..c7d4f49
 +	int capRow;                              // action waiting for a key
 +	bool escUp;
 +	void ( *bindFn )( const char *command, int key ); // key == -2: unbind
++	void ( *colorFn )( void *owner, int row ) = NULL;  // T_COLOR clicked: open the color picker
++	void *colorOwner = NULL;
++
++	// T_COLOR: set the color of a row (marks it changed when it differs from the cvar)
++	void SetColor( int row, int r, int g, int b )
++	{
++		if( row < 0 || row >= nrows || rows[row].type != T_COLOR )
++			return;
++		snprintf( rows[row].text, sizeof( rows[row].text ), "%d %d %d", r, g, b );
++		rows[row].cur = strcmp( rows[row].text, rows[row].origText ) ? 1.0f : 0.0f;
++	}
++	static bool ParseColor( const char *s, int &r, int &g, int &b )
++	{
++		if( !s || sscanf( s, "%d %d %d", &r, &g, &b ) != 3 )
++			return false;
++		r = bound( 0, r, 255 ); g = bound( 0, g, 255 ); b = bound( 0, b, 255 );
++		return true;
++	}
 +	static const int RH = 46, HH = 62;       // row / header heights
 +
 +	// ---- building ----
@@ -7959,6 +8225,14 @@ index 0000000..c7d4f49
 +		return r;
 +	}
 +
++	Row *AddColor( const char *label, const char *cvar, const char *defRGB )
++	{
++		Row *r = NewRow( T_COLOR, label );
++		strncpy( r->cvar, cvar, sizeof( r->cvar ) - 1 );
++		r->defStr = defRGB;
++		return r;
++	}
++
 +	static void AddOption( Row *r, const char *text, float val, const char *key = NULL )
 +	{
 +		if( r->nopt >= SL_MAXOPT )
@@ -7984,9 +8258,12 @@ index 0000000..c7d4f49
 +		if( !IsValueRow( r ))
 +			return;
 +
-+		if( r.type == T_TEXT )
++		if( r.type == T_TEXT || r.type == T_COLOR )
 +		{
 +			strncpy( r.text, EngFuncs::GetCvarString( r.cvar ), sizeof( r.text ) - 1 );
++			if( r.type == T_COLOR && !r.text[0] && r.defStr )
++				strncpy( r.text, r.defStr, sizeof( r.text ) - 1 );
++			strncpy( r.origText, r.text, sizeof( r.origText ) - 1 );
 +			r.cur = r.orig = 0;
 +			return;
 +		}
@@ -8021,7 +8298,7 @@ index 0000000..c7d4f49
 +
 +	void WriteRow( Row &r )
 +	{
-+		if( r.type == T_TEXT )
++		if( r.type == T_TEXT || r.type == T_COLOR )
 +		{
 +			EngFuncs::CvarSetString( r.cvar, r.text );
 +			return;
@@ -8046,7 +8323,13 @@ index 0000000..c7d4f49
 +
 +	void SetToDefault( Row &r )
 +	{
-+		if( !IsValueRow( r ) || r.type == T_TEXT )
++		if( r.type == T_COLOR && r.defStr )
++		{
++			strncpy( r.text, r.defStr, sizeof( r.text ) - 1 );
++			r.cur = strcmp( r.text, r.origText ) ? 1.0f : 0.0f;
++			return;
++		}
++		if( !IsValueRow( r ) || r.type == T_TEXT || r.type == T_COLOR )
 +			return;
 +		if( r.type == T_CHOICE && r.str )
 +		{
@@ -8095,7 +8378,15 @@ index 0000000..c7d4f49
 +			UI_ShowMessageBox( L( "Restart the game to apply some of these changes" ));
 +	}
 +
-+	void Discard() { for( int i = 0; i < nrows; i++ ) rows[i].cur = rows[i].orig; }
++	void Discard()
++	{
++		for( int i = 0; i < nrows; i++ )
++		{
++			rows[i].cur = rows[i].orig;
++			if( rows[i].type == T_COLOR )
++				strncpy( rows[i].text, rows[i].origText, sizeof( rows[i].text ) - 1 );
++		}
++	}
 +	void Defaults() { for( int i = 0; i < nrows; i++ ) SetToDefault( rows[i] ); }
 +
 +	// ---- geometry ----
@@ -8275,6 +8566,9 @@ index 0000000..c7d4f49
 +		case T_TEXT:
 +			SetEdit( i );
 +			break;
++		case T_COLOR:
++			if( colorFn ) colorFn( colorOwner, i );
++			break;
 +		case T_TOGGLE:
 +			r.cur = r.cur != 0.0f ? 0.0f : 1.0f;
 +			break;
@@ -8426,6 +8720,19 @@ index 0000000..c7d4f49
 +				if( editing && (( uiStatic.realTime / 500 ) & 1 ))
 +					strncat( shown, "|", sizeof( shown ) - strlen( shown ) - 1 );
 +				UI_DrawString( uiStatic.hDefaultFont, bx + (int)( 10 * sx ), by, bw - (int)( 20 * sx ), bh, shown, editing ? MM_TEXT : MM_TEXT, (int)( 18 * sy ), QM_LEFT, ETF_NOSIZELIMIT );
++				break;
++			}
++			case T_COLOR:
++			{
++				const int bw = (int)( 70 * sx ), bh = (int)( 30 * sy );
++				const int bx = cr - bw, by = y + ( h - bh ) / 2;
++				int cr_ = 255, cg = 255, cb = 255;
++				ParseColor( r.text, cr_, cg, cb );
++				UI_FillRect( bx, by, bw, bh, 0xFF000000U | ( cr_ << 16 ) | ( cg << 8 ) | cb );
++				UI_DrawRectangleExt( bx, by, bw, bh, i == hovered ? MM_ACCENT : MM_BORDER, 1 );
++				char shown[24];
++				snprintf( shown, sizeof( shown ), "%d %d %d", cr_, cg, cb );
++				UI_DrawString( uiStatic.hDefaultFont, bx - (int)( 140 * sx ), by, (int)( 130 * sx ), bh, shown, MM_MUTED, (int)( 16 * sy ), QM_RIGHT, ETF_NOSIZELIMIT );
 +				break;
 +			}
 +			case T_TOGGLE:

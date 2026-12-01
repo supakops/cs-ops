@@ -806,7 +806,7 @@ index 117e099..fb87913 100644
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..dd4c6b8 100644
+index 9ae956c..55cd85a 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
@@ -829,7 +829,7 @@ index 9ae956c..dd4c6b8 100644
  	CVAR_CREATE( "_cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
  	CVAR_CREATE( "_ah", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
  
-@@ -354,6 +360,17 @@ void CHud :: Init( void )
+@@ -354,6 +360,18 @@ void CHud :: Init( void )
  
  	// The cvar was taken from the OpenAG client
  	m_pCvarColor = CVAR_CREATE( "hud_color", "255 160 0", FCVAR_ARCHIVE );
@@ -841,13 +841,14 @@ index 9ae956c..dd4c6b8 100644
 +	CVAR_CREATE( "hud_show_timer", "1", FCVAR_ARCHIVE );
 +	CVAR_CREATE( "hud_show_score", "1", FCVAR_ARCHIVE );
 +	CVAR_CREATE( "hud_show_alive", "1", FCVAR_ARCHIVE );
-+	CVAR_CREATE( "hud_show_scenario", "1", FCVAR_ARCHIVE ); // CS:OPS: background opacity of the Custom menus and scoreboard (percent)
++	CVAR_CREATE( "hud_show_scenario", "1", FCVAR_ARCHIVE );
++	CVAR_CREATE( "hud_ui_hudpreset", "0", FCVAR_ARCHIVE ); // Settings > HUD: preset shown for hud_color // CS:OPS: background opacity of the Custom menus and scoreboard (percent)
 +	m_pCvarSaturation = CVAR_CREATE( "hud_saturation", "100", FCVAR_ARCHIVE );
 +	m_pCvarAlpha = CVAR_CREATE( "hud_alpha", "1", FCVAR_ARCHIVE ); // global HUD opacity, applied in DrawUtils::ScaleColors
  
  	if ( gEngfuncs.pfnGetCvarFloat( "developer" ) > 0.0f )
  	{
-@@ -470,6 +487,7 @@ void CHud :: VidInit( void )
+@@ -470,6 +488,7 @@ void CHud :: VidInit( void )
  	m_hsprLogo = 0;
  
  	m_flScale = (float)TrueWidth / (float)ScreenWidth;
@@ -1046,10 +1047,10 @@ index c4acdf3..70bc320 100644
  	SPR_DrawAdditive(0, x, y, &m_hDollar.rect);
  
 diff --git a/cl_dll/hud/radar.cpp b/cl_dll/hud/radar.cpp
-index cb15a19..1c39a50 100644
+index cb15a19..609e8ee 100644
 --- a/cl_dll/hud/radar.cpp
 +++ b/cl_dll/hud/radar.cpp
-@@ -91,6 +91,15 @@ int CHudRadar::Init()
+@@ -91,6 +91,23 @@ int CHudRadar::Init()
  	m_iFlags = HUD_DRAW;
  
  	cl_radartype = CVAR_CREATE( "cl_radartype", "0", FCVAR_ARCHIVE );
@@ -1059,13 +1060,21 @@ index cb15a19..1c39a50 100644
 +	hud_radar_size = CVAR_CREATE( "hud_radar_size", "100", FCVAR_ARCHIVE );
 +	hud_show_radar = CVAR_CREATE( "hud_show_radar", "1", FCVAR_ARCHIVE );
 +	hud_show_location = CVAR_CREATE( "hud_show_location", "1", FCVAR_ARCHIVE );
++	// Custom radar colors, "r g b" (Settings > HUD has presets)
++	CVAR_CREATE( "hud_radar_preset", "0", FCVAR_ARCHIVE );
++	hud_radar_col[0] = CVAR_CREATE( "hud_radar_col_bg", "16 24 32", FCVAR_ARCHIVE );
++	hud_radar_col[1] = CVAR_CREATE( "hud_radar_col_cone", "36 52 68", FCVAR_ARCHIVE );
++	hud_radar_col[2] = CVAR_CREATE( "hud_radar_col_ring", "229 163 43", FCVAR_ARCHIVE );
++	hud_radar_col[3] = CVAR_CREATE( "hud_radar_col_cross", "90 110 130", FCVAR_ARCHIVE );
++	hud_radar_col[4] = CVAR_CREATE( "hud_radar_col_mates", "255 255 255", FCVAR_ARCHIVE );
++	hud_radar_col[5] = CVAR_CREATE( "hud_radar_col_bomb", "255 60 60", FCVAR_ARCHIVE );
 +	bMasks = false;
 +	hMask[0] = hMask[1] = hMask[2] = hMask[3] = 0;
 +	flSizeScale = 1.0f;
  
  	bTexturesInitialized = bUseRenderAPI = false;
  
-@@ -163,6 +172,44 @@ int CHudRadar::InitBuiltinTextures( void )
+@@ -163,6 +180,44 @@ int CHudRadar::InitBuiltinTextures( void )
  
  	bTexturesInitialized = true;
  
@@ -1110,7 +1119,7 @@ index cb15a19..1c39a50 100644
  	return 1;
  }
  
-@@ -174,6 +221,9 @@ void CHudRadar::Shutdown( void )
+@@ -174,6 +229,9 @@ void CHudRadar::Shutdown( void )
  		gRenderAPI.GL_FreeTexture( hT );
  		gRenderAPI.GL_FreeTexture( hFlippedT );
  		gRenderAPI.GL_FreeTexture( hCross );
@@ -1120,7 +1129,7 @@ index cb15a19..1c39a50 100644
  	}
  }
  
-@@ -286,10 +336,22 @@ int CHudRadar::Draw(float flTime)
+@@ -286,10 +344,23 @@ int CHudRadar::Draw(float flTime)
  		 gHUD.m_fPlayerDead )
  		return 1;
  
@@ -1136,7 +1145,8 @@ index cb15a19..1c39a50 100644
 +	flSizeScale = (float)W / (float)( m_hRadarOpaque.rect.right - m_hRadarOpaque.rect.left );
 +	iMaxRadius = W / 2;
 +
-+	if( hud_radar_style->value != 0.0f )
++	const bool custom = hud_radar_style->value != 0.0f;
++	if( custom )
 +	{
 +		DrawCustomBase( W );
 +	}
@@ -1144,7 +1154,39 @@ index cb15a19..1c39a50 100644
  	{
  		SPR_Set(m_hRadarOpaque.spr, 200, 200, 200);
  		SPR_DrawHoles(0, 0, 0, &m_hRadarOpaque.rect);
-@@ -380,11 +442,208 @@ int CHudRadar::Draw(float flTime)
+@@ -326,11 +397,13 @@ int CHudRadar::Draw(float flTime)
+ 		if( g_PlayerExtraInfo[i].has_c4 || g_PlayerExtraInfo[i].vip )
+ 		{
+ 			DrawUtils::UnpackRGB( r, g, b, RGB_REDISH );
++			if( custom ) RadarColor( 5, r, g, b, r, g, b ); // CS:OPS: colors of the Custom radar
+ 		}
+ 		else
+ 		{
+ 			// white
+ 			DrawUtils::UnpackRGB( r, g, b, RGB_WHITE );
++			if( custom ) RadarColor( 4, r, g, b, r, g, b );
+ 		}
+ 
+ 		// calc radar position
+@@ -347,13 +420,15 @@ int CHudRadar::Draw(float flTime)
+ 			 FlashTime( flTime, &g_PlayerExtraInfo[33] ))
+ 		{
+ 			Vector pos = WorldToRadar(gHUD.m_vecOrigin, g_PlayerExtraInfo[33].origin, gHUD.m_vecAngles);
++			int br = 255, bg = 0, bb = 0;
++			if( custom ) RadarColor( 5, br, bg, bb, 255, 0, 0 );
+ 			if( g_PlayerExtraInfo[33].playerclass ) // bomb planted
+ 			{
+-				DrawCross( pos.x, pos.y, 255, 0, 0, 255 );
++				DrawCross( pos.x, pos.y, br, bg, bb, 255 );
+ 			}
+ 			else
+ 			{
+-				DrawZAxis( pos, 255, 0, 0, 255 );
++				DrawZAxis( pos, br, bg, bb, 255 );
+ 			}
+ 		}
+ 	}
+@@ -380,11 +455,223 @@ int CHudRadar::Draw(float flTime)
  		}
  	}
  
@@ -1282,14 +1324,29 @@ index cb15a19..1c39a50 100644
 +	return (int)( w * bound( 50.0f, hud_radar_size->value, 150.0f ) / 100.0f + 0.5f );
 +}
 +
-+static void RadarColorsNow( bool solid, RadarColors &col )
++void CHudRadar::RadarColor( int i, int &r, int &g, int &b, int dr, int dg, int db ) const
 +{
-+	const RadarColors c = {
-+		{ 16, 24, 32, solid ? 255 : 150 },   // #101820
-+		{ 36, 52, 68, solid ? 255 : 165 },   // #243444
-+		{ 229, 163, 43, 255 },               // #E5A32B
-+		{ 90, 110, 130, solid ? 140 : 110 } };
-+	col = c;
++	r = dr; g = dg; b = db;
++	if( hud_radar_col[i] && sscanf( hud_radar_col[i]->string, "%d %d %d", &r, &g, &b ) == 3 )
++	{
++		r = bound( 0, r, 255 ); g = bound( 0, g, 255 ); b = bound( 0, b, 255 );
++	}
++	else
++	{
++		r = dr; g = dg; b = db;
++	}
++}
++
++static void RadarColorsNow( const CHudRadar *radar, bool solid, RadarColors &col )
++{
++	static const int def[4][3] = { { 16, 24, 32 }, { 36, 52, 68 }, { 229, 163, 43 }, { 90, 110, 130 } };
++	static const int alpha[4][2] = { { 150, 255 }, { 165, 255 }, { 255, 255 }, { 110, 140 } };
++	int *dst[4] = { col.bg, col.cone, col.ring, col.cross };
++	for( int i = 0; i < 4; i++ )
++	{
++		radar->RadarColor( i, dst[i][0], dst[i][1], dst[i][2], def[i][0], def[i][1], def[i][2] );
++		dst[i][3] = alpha[i][solid ? 1 : 0];
++	}
 +}
 +
 +// one mask, tinted, centered on (cx, cy), turned by angle (screen pixels)
@@ -1314,7 +1371,7 @@ index cb15a19..1c39a50 100644
 +{
 +	const bool solid = cl_radartype->value != 0.0f;
 +	RadarColors col;
-+	RadarColorsNow( solid, col );
++	RadarColorsNow( this, solid, col );
 +
 +	// view direction: up when the radar turns with the view, the real one when north stays up
 +	float angle = 0.0f;
@@ -1341,7 +1398,7 @@ index cb15a19..1c39a50 100644
 +void CHudRadar::DrawCustomSpans( int W )
 +{
 +	RadarColors col;
-+	RadarColorsNow( cl_radartype->value != 0.0f, col );
++	RadarColorsNow( this, cl_radartype->value != 0.0f, col );
 +	float dx = 0.0f, dy = -1.0f;
 +	if( hud_radar_rotate->value == 0.0f )
 +	{
@@ -1354,7 +1411,7 @@ index cb15a19..1c39a50 100644
  void CHudRadar::DrawPlayerLocation( int y )
  {
  	const char *szLocation = g_PlayerExtraInfo[gHUD.m_Scoreboard.m_iPlayerNum].location;
-@@ -397,7 +656,7 @@ void CHudRadar::DrawPlayerLocation( int y )
+@@ -397,7 +684,7 @@ void CHudRadar::DrawPlayerLocation( int y )
  		if( szLocalizedLocation[0] == '#' )
  			return;
  
@@ -1363,7 +1420,7 @@ index cb15a19..1c39a50 100644
  		int len = DrawUtils::ConsoleStringLen( szLocalizedLocation );
  
  		x = x - len / 2;
-@@ -488,7 +747,11 @@ void CHudRadar::DrawFlippedT( int x, int y, int r, int g, int b, int a )
+@@ -488,7 +775,11 @@ void CHudRadar::DrawFlippedT( int x, int y, int r, int g, int b, int a )
  Vector CHudRadar::WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectOrigin, const Vector vAngles  )
  {
  	Vector2D diff = vObjectOrigin.Make2D() - vPlayerOrigin.Make2D();
@@ -1376,7 +1433,7 @@ index cb15a19..1c39a50 100644
  
  	// Supply epsilon values to avoid divide-by-zero
  	if( diff.x == 0 )
-@@ -496,7 +759,7 @@ Vector CHudRadar::WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectO
+@@ -496,7 +787,7 @@ Vector CHudRadar::WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectO
  	if( diff.y == 0 )
  		diff.y = 0.00001f;
  
@@ -1385,7 +1442,7 @@ index cb15a19..1c39a50 100644
  
  	// this magic 32.0f just scales position on radar
  	float iRadius = min( diff.Length() / RADAR_SCALE, iMaxRadius );
-@@ -530,7 +793,7 @@ int CHudRadar::MsgFunc_BombDrop(const char *pszName, int iSize, void *pbuf)
+@@ -530,7 +821,7 @@ int CHudRadar::MsgFunc_BombDrop(const char *pszName, int iSize, void *pbuf)
  	if( Flag ) // bomb planted
  	{
  		gHUD.m_SpectatorGui.m_bBombPlanted = 0;
@@ -2761,10 +2818,10 @@ index 1fa2af1..c1023b7 100644
  
  	static inline void DrawRectangle( int x, int y, int wide, int tall,
 diff --git a/cl_dll/include/hud/radar.h b/cl_dll/include/hud/radar.h
-index c84f91a..3e81344 100644
+index c84f91a..330ea3c 100644
 --- a/cl_dll/include/hud/radar.h
 +++ b/cl_dll/include/hud/radar.h
-@@ -33,6 +33,21 @@ public:
+@@ -33,6 +33,24 @@ public:
  private:
  
  	cvar_t *cl_radartype;
@@ -2773,6 +2830,8 @@ index c84f91a..3e81344 100644
 +	cvar_t *hud_radar_style;  // CS:OPS: 0 = Classic (green sprite), 1 = Custom (colors of the game's menus)
 +	cvar_t *hud_radar_size;   // CS:OPS: size of the Custom radar, percent (50 - 150)
 +	cvar_t *hud_show_radar, *hud_show_location;
++	cvar_t *hud_radar_col[6]; // background, view cone, ring, cross, teammates, bomb
++
 +
 +	void DrawCustomBase( int W );
 +	void DrawCustomSpans( int W );
@@ -2782,6 +2841,7 @@ index c84f91a..3e81344 100644
 +	float flSizeScale;  // Custom radar size / classic size (1 for the Classic radar)
 +public:
 +	int RadarSize() const; // width of the radar on the HUD (virtual pixels)
++	void RadarColor( int i, int &r, int &g, int &b, int dr, int dg, int db ) const; // Custom radar colors
 +private:
  
  	int InitBuiltinTextures();
