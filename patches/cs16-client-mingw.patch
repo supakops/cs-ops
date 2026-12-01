@@ -1087,15 +1087,21 @@ index cb15a19..b7a1465 100644
  	return 1;
  }
 diff --git a/cl_dll/hud/scenario.cpp b/cl_dll/hud/scenario.cpp
-index f088a47..1ce8f1b 100644
+index f088a47..d36f1b7 100644
 --- a/cl_dll/hud/scenario.cpp
 +++ b/cl_dll/hud/scenario.cpp
-@@ -80,7 +80,7 @@ int CHudScenario::Draw(float flTime)
+@@ -79,8 +79,12 @@ int CHudScenario::Draw(float flTime)
+ 
  	DrawUtils::ScaleColors( r, g, b, m_iAlpha );
  
- 	x = gHUD.m_Timer.m_right + gHUD.m_iFontWidth * 1.5;
+-	x = gHUD.m_Timer.m_right + gHUD.m_iFontWidth * 1.5;
 -	y = ScreenHeight - 1.5 * gHUD.m_iFontHeight - ( m_sprite.rect.Height() - gHUD.m_iFontHeight ) / 2 ;
-+	y = ScreenHeight - 1.5 * gHUD.m_iFontHeight - ( m_sprite.rect.Height() - gHUD.m_iFontHeight ) / 2 - gHUD.SafeMargin();
++	// CS:OPS: under the radar and the location name (next to the timer it covered the players alive)
++	{
++		const wrect_t &radar = gHUD.m_Radar.m_hRadarOpaque.rect;
++		x = ( radar.Width() - m_sprite.rect.Width() ) / 2;
++		y = radar.Height() + 10 + gHUD.m_scrinfo.iCharHeight + 8;
++	}
  
  	SPR_Set( m_sprite.spr, r, g, b );
  	SPR_DrawAdditive( 0, x, y, &m_sprite.rect );
