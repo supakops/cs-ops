@@ -1058,7 +1058,7 @@ index 3581908..79d432b 100644
  		commonProgress.SetValue( (float)iCurrent/iTotal +  0.01f / iTotal * EngFuncs::GetCvarFloat("scr_download") );
  	}
 diff --git a/menus/Controls.cpp b/menus/Controls.cpp
-index afd48c9..a9f54fc 100644
+index afd48c9..c3c8a64 100644
 --- a/menus/Controls.cpp
 +++ b/menus/Controls.cpp
 @@ -8,7 +8,7 @@ of the License, or (at your option) any later version.
@@ -1414,12 +1414,12 @@ index afd48c9..a9f54fc 100644
 -
 -	keysListModel.Update();
 +	// key bindings on the left, mouse settings in a panel on the right
-+	list.LX = 30;
-+	list.LW = 600;
++	list.LX = 20;
++	list.LW = 540;
 +
-+	mouse.LX = 660;
-+	mouse.LW = 340;
-+	mouse.sliderW = 110;
++	mouse.LX = 590;
++	mouse.LW = 420;
++	mouse.sliderW = 180;
 +	mouse.drawBar = false;
 +	mouse.AddHeader( "Mouse" );
 +	mouse.AddSlider( "Sensitivity", "sensitivity", 0.1f, 20.0f, 0.1f, 1, 3.0f );
@@ -1431,9 +1431,9 @@ index afd48c9..a9f54fc 100644
 +
 +	EndPage();
 +
-+	list.SetRect( 0, 106, 645, 590 );
++	list.SetRect( 0, 106, 575, 590 );
 +	mouse.Load();
-+	mouse.SetRect( 645, 106, 379, 590 );
++	mouse.SetRect( 575, 106, 449, 590 );
 +	AddItem( mouse );
  }
  
@@ -8098,10 +8098,10 @@ index 4115084..1577d8f 100644
  
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..1a4e153
+index 0000000..f868a59
 --- /dev/null
 +++ b/menus/SettingsList.h
-@@ -0,0 +1,829 @@
+@@ -0,0 +1,895 @@
 +#ifndef SETTINGSLIST_H
 +#define SETTINGSLIST_H
 +
@@ -8543,6 +8543,29 @@ index 0000000..1a4e153
 +			return true;
 +		}
 +
++		if( editRow >= 0 && rows[editRow].type == T_SLIDER )
++		{
++			Row &e = rows[editRow];
++			if( key == K_ESCAPE ) { SetEdit( -1 ); escUp = true; return true; }
++			if( key == K_ENTER || key == K_KP_ENTER )
++			{
++				if( e.text[0] )
++					e.cur = bound( e.vmin, (float)atof( e.text ), e.vmax );
++				SetEdit( -1 );
++				return true;
++			}
++			if( key == K_BACKSPACE )
++			{
++				size_t n = strlen( e.text );
++				if( n ) e.text[n - 1] = 0;
++				return true;
++			}
++			if( key == K_MOUSE1 )
++				SetEdit( -1 ); // clicking elsewhere cancels the typed value
++			else
++				return true;
++		}
++
 +		if( editRow >= 0 )
 +		{
 +			Row &e = rows[editRow];
@@ -8619,9 +8642,20 @@ index 0000000..1a4e153
 +			r.cur = r.cur != 0.0f ? 0.0f : 1.0f;
 +			break;
 +		case T_SLIDER:
++		{
++			int x0, x1;
++			SliderTrack( i, x0, x1 );
++			if( uiStatic.cursorX > x1 + (int)( 6 * uiStatic.scaleX ))
++			{
++				// click on the number: type an exact value, Enter to validate
++				SetEdit( i );
++				r.text[0] = 0;
++				break;
++			}
 +			dragRow = i;
 +			UpdateDrag();
 +			break;
++		}
 +		case T_CHOICE:
 +			openRow = i;
 +			popScroll = bound( 0, (int)r.cur - 3, r.nopt > 9 ? r.nopt - 9 : 0 );
@@ -8636,6 +8670,15 @@ index 0000000..1a4e153
 +			return;
 +		Row &e = rows[editRow];
 +		size_t n = strlen( e.text );
++		if( e.type == T_SLIDER )
++		{
++			if( ch == ',' ) ch = '.';
++			if( !(( ch >= '0' && ch <= '9' ) || ch == '.' || ( ch == '-' && n == 0 && e.vmin < 0 )) || n >= 10 )
++				return;
++			e.text[n] = (char)ch;
++			e.text[n + 1] = 0;
++			return;
++		}
 +		if( (int)n >= e.maxlen )
 +			return;
 +		e.text[n] = (char)ch;
@@ -8659,7 +8702,17 @@ index 0000000..1a4e153
 +	void FormatValue( const Row &r, char *out, size_t len ) const
 +	{
 +		if( r.type == T_SLIDER )
-+			snprintf( out, len, "%.*f", r.prec, r.cur );
++		{
++			snprintf( out, len, "%.3f", r.cur );
++			// drop trailing zeros, keeping at least the row's precision
++			char *dot = strchr( out, '.' );
++			if( dot )
++			{
++				char *end = out + strlen( out ) - 1;
++				while( end > dot + r.prec && *end == '0' ) *end-- = 0;
++				if( r.prec == 0 && end == dot ) *end = 0;
++			}
++		}
 +		else
 +			out[0] = 0;
 +	}
@@ -8801,8 +8854,21 @@ index 0000000..1a4e153
 +				UI_FillRect( x0, ty, x1 - x0, th, MM_OFF );
 +				UI_FillRect( x0, ty, kx - x0, th, MM_ACCENT );
 +				UI_FillRect( kx - (int)( 6 * sx ), y + h / 2 - (int)( 6 * sy ), (int)( 12 * sx ), (int)( 12 * sy ), ( i == hovered || dragRow == i ) ? MM_ACCENT_HOT : 0xFFE7EBEFU );
-+				FormatValue( r, text, sizeof( text ));
-+				UI_DrawString( uiStatic.hDefaultFont, x1 + (int)( 12 * sx ), y, cr - x1 - (int)( 12 * sx ), h, text, MM_TEXT, (int)( 19 * sy ), QM_RIGHT, ETF_NOSIZELIMIT );
++				const int vx = x1 + (int)( 12 * sx ), vw = cr - vx;
++				if( editRow == i )
++				{
++					const int bh = (int)( 30 * sy ), by = y + ( h - bh ) / 2;
++					UI_FillRect( vx - (int)( 4 * sx ), by, vw + (int)( 8 * sx ), bh, MM_SURFACE );
++					UI_DrawRectangleExt( vx - (int)( 4 * sx ), by, vw + (int)( 8 * sx ), bh, MM_ACCENT, 1 );
++					snprintf( text, sizeof( text ), "%s%s", r.text, (( uiStatic.realTime / 500 ) & 1 ) ? "|" : "" );
++					UI_DrawString( uiStatic.hDefaultFont, vx, y, vw, h, text, MM_TEXT, (int)( 19 * sy ), QM_RIGHT, ETF_NOSIZELIMIT );
++				}
++				else
++				{
++					FormatValue( r, text, sizeof( text ));
++					const bool overVal = i == hovered && uiStatic.cursorX > x1 + (int)( 6 * sx );
++					UI_DrawString( uiStatic.hDefaultFont, vx, y, vw, h, text, overVal ? MM_ACCENT_HOT : MM_TEXT, (int)( 19 * sy ), QM_RIGHT, ETF_NOSIZELIMIT );
++				}
 +				break;
 +			}
 +			case T_CHOICE:
