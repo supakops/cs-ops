@@ -300,10 +300,20 @@ index 39ae6c6..e993ca2 100644
  {
  	r = 255;
 diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
-index 4a47e75..3c1f6fc 100644
+index 4a47e75..fcf7516 100644
 --- a/cl_dll/death.cpp
 +++ b/cl_dll/death.cpp
-@@ -162,6 +162,8 @@ int CHudDeathNotice :: Draw( float flTime )
+@@ -112,7 +112,8 @@ int CHudDeathNotice :: Draw( float flTime )
+ 			}
+ 
+ 			int id = (rgDeathNoticeList[i].iId == -1) ? m_HUD_d_skull : rgDeathNoticeList[i].iId;
+-			x = ScreenWidth - DrawUtils::ConsoleStringLen(rgDeathNoticeList[i].szVictim) - (gHUD.GetSpriteRect(id).Width());
++			// CS:OPS: a small margin from the right edge (the victim's name touched it), plus the HUD safe zone
++			x = ScreenWidth - 10 - gHUD.SafeMargin() - DrawUtils::ConsoleStringLen(rgDeathNoticeList[i].szVictim) - (gHUD.GetSpriteRect(id).Width());
+ 			if( rgDeathNoticeList[i].iHeadShotId )
+ 				x -= gHUD.GetSpriteRect(m_HUD_d_headshot).Width();
+ 
+@@ -162,6 +163,8 @@ int CHudDeathNotice :: Draw( float flTime )
  }
  
  // This message handler may be better off elsewhere
@@ -312,7 +322,7 @@ index 4a47e75..3c1f6fc 100644
  int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbuf )
  {
  	m_iFlags |= HUD_DRAW;
-@@ -179,6 +181,7 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
+@@ -179,6 +182,7 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
  	//if (gViewPort)
  	//	gViewPort->DeathMsg( killer, victim );
  	gHUD.m_Scoreboard.DeathMsg( killer, victim );
@@ -1022,10 +1032,26 @@ index 83208f5..8b4667c 100644
  
  	if ( is_finished )
 diff --git a/cl_dll/hud/money.cpp b/cl_dll/hud/money.cpp
-index c4acdf3..70bc320 100644
+index c4acdf3..477ee13 100644
 --- a/cl_dll/hud/money.cpp
 +++ b/cl_dll/hud/money.cpp
-@@ -84,8 +84,8 @@ int CHudMoney::Draw(float flTime)
+@@ -62,6 +62,15 @@ int CHudMoney::VidInit()
+ 	return 1;
+ }
+ 
++// CS:OPS: color between a flash color and the HUD color (k = 0: flash, 1: HUD)
++static void MoneyFade( int from, float k, int &r, int &g, int &b )
++{
++	const int to = gHUD.m_iDefaultHUDColor;
++	r = (int)((( from >> 16 ) & 0xFF ) + k * ((( to >> 16 ) & 0xFF ) - (( from >> 16 ) & 0xFF )));
++	g = (int)((( from >> 8 ) & 0xFF ) + k * ((( to >> 8 ) & 0xFF ) - (( from >> 8 ) & 0xFF )));
++	b = (int)(( from & 0xFF ) + k * (( to & 0xFF ) - ( from & 0xFF )));
++}
++
+ int CHudMoney::Draw(float flTime)
+ {
+ 	if( gHUD.m_iHideHUDDisplay & ( HIDEHUD_MONEY | HIDEHUD_ALL ) )
+@@ -84,8 +93,8 @@ int CHudMoney::Draw(float flTime)
  
  	int iDollarWidth = m_hDollar.rect.Width();
  
@@ -1036,7 +1062,31 @@ index c4acdf3..70bc320 100644
  
  	if( m_iBlinkAmt )
  	{
-@@ -155,6 +155,11 @@ int CHudMoney::Draw(float flTime)
+@@ -119,9 +128,9 @@ int CHudMoney::Draw(float flTime)
+ 
+ 			if( m_iDelta > 0 )
+ 			{
+-				r = interpolate * ((gHUD.m_iDefaultHUDColor & 0xFF0000) >> 16);
+-				g = (RGB_GREENISH & 0xFF00) >> 8;
+-				b = (RGB_GREENISH & 0xFF);
++				// CS:OPS: fade from green to the HUD color on every channel (the original only
++				// worked towards the orange of CS)
++				MoneyFade( RGB_GREENISH, interpolate, r, g, b );
+ 
+ 				// draw delta
+ 				SPR_Set(m_hPlus.spr, iDeltaR, iDeltaG, iDeltaB );
+@@ -129,9 +138,7 @@ int CHudMoney::Draw(float flTime)
+ 			}
+ 			else if( m_iDelta < 0)
+ 			{
+-				r = (RGB_REDISH & 0xFF0000) >> 16;
+-				g = ((RGB_REDISH & 0xFF00) >> 8) + interpolate * (((gHUD.m_iDefaultHUDColor & 0xFF00) >> 8) - ((RGB_REDISH & 0xFF00) >> 8));
+-				b = (RGB_REDISH & 0xFF) - interpolate * (RGB_REDISH & 0xFF);
++				MoneyFade( RGB_REDISH, interpolate, r, g, b );
+ 
+ 				SPR_Set(m_hMinus.spr, iDeltaR, iDeltaG, iDeltaB );
+ 				SPR_DrawAdditive(0, xDelta, y - iDollarHeight * 1.5, &m_hMinus.rect );
+@@ -155,6 +162,11 @@ int CHudMoney::Draw(float flTime)
  		iDigits++;
  	x -= ( iDigits - 5 ) * gHUD.m_iFontWidth;
  
@@ -2945,10 +2995,21 @@ index c86bb0a..4e33867 100644
  
  void  DLLEXPORT IN_ActivateMouse ( void )
 diff --git a/cl_dll/menu.cpp b/cl_dll/menu.cpp
-index 6775e27..240bdfe 100644
+index 6775e27..0e4aacd 100644
 --- a/cl_dll/menu.cpp
 +++ b/cl_dll/menu.cpp
-@@ -232,6 +232,11 @@ int CHudMenu::MsgFunc_VGUIMenu( const char *pszName, int iSize, void *pbuf )
+@@ -175,7 +175,9 @@ int CHudMenu :: MsgFunc_ShowMenu( const char *pszName, int iSize, void *pbuf )
+ 
+ 	// menu will be replaced by scripted touch config
+ 	// so execute it and exit
+-	if( _extended_menus->value != 0.0f )
++	// CS:OPS: the touch menus replace the text ones only when the touch controls are on
++	// (with touch_enable 0 the radio menus were not shown at all)
++	if( _extended_menus->value != 0.0f && CVAR_GET_FLOAT( "touch_enable" ) != 0.0f )
+ 	{
+ 		if( !strncmp(menustring, "#Radio", 6 ) )
+ 		{
+@@ -232,6 +234,11 @@ int CHudMenu::MsgFunc_VGUIMenu( const char *pszName, int iSize, void *pbuf )
  	int menuType = reader.ReadByte();
  	m_bitsValidSlots = reader.ReadShort(); // is ignored
  
@@ -2960,7 +3021,7 @@ index 6775e27..240bdfe 100644
  	ShowVGUIMenu(menuType);
  	return 1;
  }
-@@ -314,9 +319,15 @@ void CHudMenu::ShowVGUIMenu( int menuType )
+@@ -314,9 +321,15 @@ void CHudMenu::ShowVGUIMenu( int menuType )
  		case MENU_BUY_SUBMACHINEGUN:
  		case MENU_BUY_MACHINEGUN:
  		case MENU_BUY_ITEM:
