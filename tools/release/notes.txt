@@ -1,1 +1,8 @@
-Various bugfixes.
+Fixed: slow mouse moves to the left were lost when zoomed in with a sniper rifle.
+Fixed: radio menus (Z, X, C) did not show. Mouse wheel now scrolls the map list in Create server.
+Chat: the last 15 messages are shown while you type (Y / U), long lines wrap.
+Team score: above the timer or at the top of the screen, optionally in team colors (HUD tab).
+Custom HUD: buy zone, defuse kit and C4 icons and the money flash now use your HUD color. Kill feed moved off the screen edge.
+Mouse settings moved to a panel next to the key bindings (Controls). Click any slider value to type an exact number.
+Settings cleanup: buy menu style and player names moved to HUD, spectator crosshair to Crosshair, weapon hand to Video.
+Long patch notes can now be scrolled, in the game and in the launcher (1.6.2).

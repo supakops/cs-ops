@@ -1,1 +1,8 @@
-Corrections de bugs diverses.
+Correction : les mouvements lents de la souris vers la gauche étaient perdus en zoom au fusil de sniper.
+Correction : les menus radio (Z, X, C) ne s'affichaient pas. La molette fait défiler la liste des cartes dans Créer un serveur.
+Chat : les 15 derniers messages s'affichent pendant la saisie (Y / U), les lignes longues passent à la ligne.
+Score des équipes : au-dessus du chrono ou en haut de l'écran, au choix aux couleurs des équipes (onglet HUD).
+HUD Custom : les icônes de zone d'achat, kit de désamorçage et C4 et le flash d'argent prennent la couleur du HUD. Killfeed décalé du bord de l'écran.
+Réglages de la souris déplacés dans un panneau à côté des touches (Contrôles). Cliquez sur la valeur d'un curseur pour taper un nombre exact.
+Nettoyage des Paramètres : style du menu d'achat et noms des joueurs dans HUD, viseur en spectateur dans Crosshair, main de l'arme dans Vidéo.
+Les longues notes de version défilent maintenant, dans le jeu et dans le launcher (1.6.2).
