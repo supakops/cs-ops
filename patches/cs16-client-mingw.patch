@@ -3987,10 +3987,10 @@ index 0000000..aa469e6
 +	gEngfuncs.pfnAddCommand( "mm_dmg", RS_Damage_f );
 +}
 diff --git a/cl_dll/saytext.cpp b/cl_dll/saytext.cpp
-index f903c70..7f05a99 100644
+index f903c70..3154b8e 100644
 --- a/cl_dll/saytext.cpp
 +++ b/cl_dll/saytext.cpp
-@@ -63,6 +63,68 @@ static float *g_pflNameColors[ MAX_LINES + 1 ];
+@@ -63,6 +63,124 @@ static float *g_pflNameColors[ MAX_LINES + 1 ];
  static int g_iNameLengths[ MAX_LINES + 1 ];
  static float flScrollTime = 0;  // the time at which the lines next scroll up
  
@@ -4016,6 +4016,62 @@ index f903c70..7f05a99 100644
 +		if( *c == '\n' || *c == '\r' ) *c = ' ';
 +	g_pflHistoryColors[g_iHistoryCount] = nameColor;
 +	g_iHistoryCount++;
++}
++
++// CS:OPS: a message cut in lines of at most 60 characters (at a space when there is one),
++// the color in use at the cut carried over to the next line
++#define HISTORY_WRAP 60
++static void SayText_AddHistoryWrapped( const char *text, float *nameColor )
++{
++	char line[MAX_CHARS_PER_LINE];
++	char color = 0;      // color code in use (0: none yet)
++	const char *p = text;
++	while( *p == ' ' ) p++;
++	while( *p )
++	{
++		size_t len = 0, shown = 0, cut = 0;
++		char cutColor = color, curColor = color;
++		if( color ) line[len++] = color; // the line goes on in the same color
++		const size_t start = len;
++		const char *q = p, *cutAt = NULL;
++		while( *q && len < sizeof( line ) - 1 )
++		{
++			if( *q == '\x01' || *q == '\x03' || *q == '\x04' )
++			{
++				curColor = *q;
++				line[len++] = *q++;
++				continue;
++			}
++			if( shown >= HISTORY_WRAP )
++				break;
++			if( *q == ' ' && shown > 0 )
++			{
++				cut = len;
++				cutAt = q;
++				cutColor = curColor;
++			}
++			// one shown character (a UTF-8 sequence counts once)
++			line[len++] = *q++;
++			while(( *q & 0xC0 ) == 0x80 && len < sizeof( line ) - 1 )
++				line[len++] = *q++;
++			shown++;
++		}
++		if( *q && shown >= HISTORY_WRAP && cutAt && cut > start )
++		{
++			// cut at the last space
++			line[cut] = 0;
++			color = cutColor;
++			p = cutAt + 1;
++		}
++		else
++		{
++			line[len] = 0;
++			color = curColor;
++			p = q;
++		}
++		while( *p == ' ' ) p++;
++		SayText_AddHistory( line, nameColor );
++	}
 +}
 +
 +static bool SayText_ChatOpen( void )
@@ -4059,7 +4115,7 @@ index f903c70..7f05a99 100644
  static int Y_START = 0;
  static int line_height = 0;
  
-@@ -143,6 +205,10 @@ int CHudSayText :: Draw( float flTime )
+@@ -143,6 +261,10 @@ int CHudSayText :: Draw( float flTime )
  		}
  	}
  	
@@ -4070,15 +4126,15 @@ index f903c70..7f05a99 100644
  	for (int i = 0; i < MAX_LINES; i++)
  	{
  		if (!g_szLineBuffer[i][0]) // skip empty string
-@@ -410,6 +476,7 @@ void CHudSayText :: SayTextPrint( const char *pszBuf, int iBufSize, int clientIn
+@@ -410,6 +532,7 @@ void CHudSayText :: SayTextPrint( const char *pszBuf, int iBufSize, int clientIn
  
  
  	strlcpy( g_szLineBuffer[i], pszBuf, sizeof( g_szLineBuffer[i] ) );
-+	SayText_AddHistory( pszBuf, g_pflNameColors[i] );
++	SayText_AddHistoryWrapped( pszBuf, g_pflNameColors[i] );
  
  	// the line end of the message is not a line of the chat
      size_t n = strlen( g_szLineBuffer[i] );
-@@ -524,3 +591,100 @@ void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
+@@ -524,3 +647,100 @@ void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
  		}
  	}
  }
@@ -4136,7 +4192,7 @@ index f903c70..7f05a99 100644
 +		if( shownLines > 0 )
 +		{
 +			const int hy = y - shownLines * lh;
-+			FillRGBABlend( LINE_START - 6, hy - 4, ScreenWidth * 6 / 10 + 12, shownLines * lh + lh + 8, 11, 17, 25, 150 );
++			FillRGBABlend( LINE_START - 6, hy - 4, ScreenWidth * 6 / 10 + 12, shownLines * lh + lh + 8, 11, 17, 25, 60 ); // a light shade
 +			for( int k = 0; k < shownLines; k++ )
 +			{
 +				const int idx = g_iHistoryCount - shownLines + k;
@@ -4179,6 +4235,33 @@ index f903c70..7f05a99 100644
 +	DrawUtils::SetConsoleTextColor( 1.0f, 1.0f, 1.0f );
 +	DrawUtils::DrawConsoleString( cx, y, "_" );
 +}
+diff --git a/cl_dll/status_icons.cpp b/cl_dll/status_icons.cpp
+index 1be76c1..13bb7ba 100644
+--- a/cl_dll/status_icons.cpp
++++ b/cl_dll/status_icons.cpp
+@@ -23,6 +23,7 @@
+ #include <string.h>
+ #include <stdio.h>
+ #include "parsemsg.h"
++#include "draw_util.h"
+ #include "event_api.h"
+ #include "com_weapons.h"
+ 
+@@ -66,6 +67,14 @@ int CHudStatusIcons::Draw( float flTime )
+ 			
+ 			if( g_bInBombZone && !strcmp(m_IconList[i].szSpriteName, "c4") && ((int)(flTime * 10) % 2))
+ 				SPR_Set( m_IconList[i].spr, 255, 16, 16 );
++			else if( gHUD.HudStyle() == 2 )
++			{
++				// CS:OPS: Custom HUD: the icons (buy zone, defuse kit, bomb...) in the HUD color
++				int r, g, b;
++				DrawUtils::UnpackRGB( r, g, b, gHUD.m_iDefaultHUDColor );
++				DrawUtils::ScaleColors( r, g, b, MIN_ALPHA );
++				SPR_Set( m_IconList[i].spr, r, g, b );
++			}
+ 			else SPR_Set( m_IconList[i].spr, m_IconList[i].r, m_IconList[i].g, m_IconList[i].b );
+ 			SPR_DrawAdditive( 0, x, y, &m_IconList[i].rc );
+ 		}
 diff --git a/cl_dll/text_message.cpp b/cl_dll/text_message.cpp
 index c298877..20b882f 100644
 --- a/cl_dll/text_message.cpp
