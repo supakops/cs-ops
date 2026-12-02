@@ -48,7 +48,7 @@ FR = {
 "Low": "Basse", "High": "Haute",
 # game options
 "Mouse": "Souris", "Mouse sensitivity": "Sensibilité de la souris", "Invert mouse": "Inverser la souris",
-"Raw input (no Windows acceleration)": "Entrée brute (sans accélération Windows)", "Mouse filter": "Filtrage de la souris", "Gameplay": "Jeu",
+"Raw input (no Windows acceleration)": "Entrée brute (sans accélération Windows)", "Mouse filter": "Filtrage de la souris", "Sensitivity": "Sensibilité", "Raw input": "Entrée brute", "Gameplay": "Jeu",
 "Allow file downloads from servers": "Autoriser les téléchargements depuis les serveurs", "Hide fake servers in the server browser": "Masquer les faux serveurs dans le navigateur",
 "Auto-buy ammo with weapons": "Acheter les munitions avec les armes", "Accessibility": "Accessibilité",
 "Colorblind team colors (orange / blue)": "Couleurs d'équipe daltoniens (orange / bleu)", "Network": "Réseau", "Network preset": "Préréglage réseau",

@@ -1058,7 +1058,7 @@ index 3581908..79d432b 100644
  		commonProgress.SetValue( (float)iCurrent/iTotal +  0.01f / iTotal * EngFuncs::GetCvarFloat("scr_download") );
  	}
 diff --git a/menus/Controls.cpp b/menus/Controls.cpp
-index afd48c9..95563d6 100644
+index afd48c9..a9f54fc 100644
 --- a/menus/Controls.cpp
 +++ b/menus/Controls.cpp
 @@ -8,7 +8,7 @@ of the License, or (at your option) any later version.
@@ -1263,7 +1263,7 @@ index afd48c9..95563d6 100644
  
  		if( key[0] == '\\' && key[1] == '\\' )
  		{
-@@ -140,126 +149,67 @@ void CMenuControls::ResetKeysList( void )
+@@ -140,126 +149,68 @@ void CMenuControls::ResetKeysList( void )
  			key[1] = '\0';
  		}
  
@@ -1414,25 +1414,26 @@ index afd48c9..95563d6 100644
 -
 -	keysListModel.Update();
 +	// key bindings on the left, mouse settings in a panel on the right
-+	list.LX = 40;
-+	list.LW = 490;
++	list.LX = 30;
++	list.LW = 600;
 +
-+	mouse.LX = 570;
-+	mouse.LW = 420;
++	mouse.LX = 660;
++	mouse.LW = 340;
++	mouse.sliderW = 110;
 +	mouse.drawBar = false;
 +	mouse.AddHeader( "Mouse" );
-+	mouse.AddSlider( "Mouse sensitivity", "sensitivity", 0.1f, 20.0f, 0.1f, 1, 3.0f );
++	mouse.AddSlider( "Sensitivity", "sensitivity", 0.1f, 20.0f, 0.1f, 1, 3.0f );
 +	mouse.AddToggle( "Invert mouse", "m_pitch", false );
 +	mouse.Last()->get = GetInvertMouse;
 +	mouse.Last()->set = SetInvertMouse;
-+	mouse.AddToggle( "Raw input (no Windows acceleration)", "m_rawinput", true );
++	mouse.AddToggle( "Raw input", "m_rawinput", true );
 +	mouse.AddToggle( "Mouse filter", "m_filter", false );
 +
 +	EndPage();
 +
-+	list.SetRect( 0, 106, 550, 590 );
++	list.SetRect( 0, 106, 645, 590 );
 +	mouse.Load();
-+	mouse.SetRect( 550, 106, 474, 590 );
++	mouse.SetRect( 645, 106, 379, 590 );
 +	AddItem( mouse );
  }
  
@@ -8097,10 +8098,10 @@ index 4115084..1577d8f 100644
  
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..3e80c93
+index 0000000..1a4e153
 --- /dev/null
 +++ b/menus/SettingsList.h
-@@ -0,0 +1,827 @@
+@@ -0,0 +1,829 @@
 +#ifndef SETTINGSLIST_H
 +#define SETTINGSLIST_H
 +
@@ -8155,6 +8156,7 @@ index 0000000..3e80c93
 +		nrows = 0;
 +		LX = 232; LW = 560;
 +		drawBar = true;
++		sliderW = 170;
 +		capRow = -1;
 +		escUp = false;
 +		bindFn = NULL;
@@ -8181,6 +8183,7 @@ index 0000000..3e80c93
 +	bool restartNeeded;
 +
 +	int LX, LW;                              // list column, virtual units
++	int sliderW;                             // slider track width, virtual units
 +	bool drawBar;                            // draw the bottom bar behind the action buttons (one list per page)
 +	int capRow;                              // action waiting for a key
 +	bool escUp;
@@ -8491,7 +8494,7 @@ index 0000000..3e80c93
 +	void SliderTrack( int idx, int &x0, int &x1 ) const
 +	{
 +		x1 = CtrlRight() - (int)( 70 * uiStatic.scaleX );
-+		x0 = x1 - (int)( 170 * uiStatic.scaleX );
++		x0 = x1 - (int)( sliderW * uiStatic.scaleX );
 +	}
 +
 +	void UpdateDrag()
@@ -8710,7 +8713,7 @@ index 0000000..3e80c93
 +			{
 +			case T_BIND:
 +			{
-+				const int chipW = (int)( 138 * sx ), chipH = (int)( 30 * sy ), gap = (int)( 8 * sx );
++				const int chipW = (int)( 128 * sx ), chipH = (int)( 30 * sy ), gap = (int)( 8 * sx );
 +				const int cy = y + ( h - chipH ) / 2;
 +				if( capRow == i )
 +				{
