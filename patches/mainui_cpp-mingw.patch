@@ -1403,7 +1403,7 @@ index afd48c9..bf255b9 100644
  
  ADD_MENU( menu_controls, CMenuControls, UI_Controls_Menu );
 diff --git a/menus/CreateGame.cpp b/menus/CreateGame.cpp
-index 237a633..80b51e1 100644
+index 237a633..7a4bf02 100644
 --- a/menus/CreateGame.cpp
 +++ b/menus/CreateGame.cpp
 @@ -20,23 +20,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -1434,7 +1434,7 @@ index 237a633..80b51e1 100644
  
  struct map_t
  {
-@@ -44,85 +33,234 @@ struct map_t
+@@ -44,85 +33,237 @@ struct map_t
  	char desc[CS_SIZE];
  };
  
@@ -1625,6 +1625,9 @@ index 237a633..80b51e1 100644
 +	{
 +		if( list.editRow >= 0 && ( key == K_BACKSPACE || key == K_ENTER || key == K_ESCAPE ))
 +			return list.KeyDown( key );
++		// CS:OPS: the wheel over the map list scrolls the maps (the settings panel took it before)
++		if(( key == K_MWHEELUP || key == K_MWHEELDOWN ) && list.openRow < 0 && maps.KeyDown( key ))
++			return true;
 +		return CMenuFramework::KeyDown( key );
 +	}
 +	bool KeyUp( int key ) override
@@ -1715,7 +1718,7 @@ index 237a633..80b51e1 100644
  	if( EngFuncs::GetCvarFloat( "host_serverstate" ))
  	{
  		if( EngFuncs::GetCvarFloat( "maxplayers" ) == 1.0f )
-@@ -132,7 +270,48 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
+@@ -132,7 +273,48 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
  	}
  
  	EngFuncs::CvarSetValue( "deathmatch", 1.0f );	// start deathmatch as default
@@ -1765,7 +1768,7 @@ index 237a633..80b51e1 100644
  	UI_SaveScriptConfig();
  	UI_ApplyServerSettings();
  
-@@ -146,205 +325,177 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
+@@ -146,205 +328,177 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
  	EngFuncs::ClientCmd( true, cmd );
  
  	// dirty listenserver config form old xash may rewrite maxplayers
@@ -4257,10 +4260,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..6bffae2
+index 0000000..0b37800
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,527 @@
+@@ -0,0 +1,531 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4770,6 +4773,10 @@ index 0000000..6bffae2
 +	list.AddToggle( "Radar", "hud_show_radar", true );
 +	list.AddToggle( "Round timer", "hud_show_timer", true );
 +	list.AddToggle( "Team score", "hud_show_score", true );
++	r = list.AddChoice( "Team score position", "hud_score_pos", 0 );
++	L::AddOption( r, "Above the timer", 0 );
++	L::AddOption( r, "Top of the screen", 1 );
++	list.AddToggle( "Team score in team colors", "hud_score_teamcolor", false );
 +	list.AddToggle( "Players alive", "hud_show_alive", true );
 +
 +	list.AddHeader( "In-game menus" );

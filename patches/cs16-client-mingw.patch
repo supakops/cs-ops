@@ -806,7 +806,7 @@ index 117e099..fb87913 100644
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..55cd85a 100644
+index 9ae956c..5320bda 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
@@ -829,7 +829,7 @@ index 9ae956c..55cd85a 100644
  	CVAR_CREATE( "_cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
  	CVAR_CREATE( "_ah", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
  
-@@ -354,6 +360,18 @@ void CHud :: Init( void )
+@@ -354,6 +360,20 @@ void CHud :: Init( void )
  
  	// The cvar was taken from the OpenAG client
  	m_pCvarColor = CVAR_CREATE( "hud_color", "255 160 0", FCVAR_ARCHIVE );
@@ -840,6 +840,8 @@ index 9ae956c..55cd85a 100644
 +	// CS:OPS: HUD elements that can be hidden (Settings > HUD)
 +	CVAR_CREATE( "hud_show_timer", "1", FCVAR_ARCHIVE );
 +	CVAR_CREATE( "hud_show_score", "1", FCVAR_ARCHIVE );
++	CVAR_CREATE( "hud_score_pos", "0", FCVAR_ARCHIVE );       // 0 = above the round timer, 1 = top of the screen
++	CVAR_CREATE( "hud_score_teamcolor", "0", FCVAR_ARCHIVE ); // 1 = scores in the team colors
 +	CVAR_CREATE( "hud_show_alive", "1", FCVAR_ARCHIVE );
 +	CVAR_CREATE( "hud_show_scenario", "1", FCVAR_ARCHIVE );
 +	CVAR_CREATE( "hud_ui_hudpreset", "0", FCVAR_ARCHIVE ); // Settings > HUD: preset shown for hud_color // CS:OPS: background opacity of the Custom menus and scoreboard (percent)
@@ -848,7 +850,7 @@ index 9ae956c..55cd85a 100644
  
  	if ( gEngfuncs.pfnGetCvarFloat( "developer" ) > 0.0f )
  	{
-@@ -470,6 +488,7 @@ void CHud :: VidInit( void )
+@@ -470,6 +490,7 @@ void CHud :: VidInit( void )
  	m_hsprLogo = 0;
  
  	m_flScale = (float)TrueWidth / (float)ScreenWidth;
@@ -2029,7 +2031,7 @@ index 598f8ea..4d7399e 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..b47b222 100644
+index 31cdc06..abf570e 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -2114,7 +2116,11 @@ index 31cdc06..b47b222 100644
 +		DrawTeamScore( y );
 +		return 1;
 +	}
-+
+ 
+-	// Draw colon (":")
+-	FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
+-	FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight - gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
+-	x += iColonWidth;
 +	if( CVAR_GET_FLOAT( "hud_show_timer" ) != 0.0f ) // CS:OPS: the time can be hidden, the rest keeps its place
 +	{
 +		x = DrawUtils::DrawHudNumber2( x, y, false, minDigits, minutes, r, g, b );
@@ -2123,11 +2129,7 @@ index 31cdc06..b47b222 100644
 +		FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
 +		FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight - gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
 +		x += iColonWidth;
- 
--	// Draw colon (":")
--	FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
--	FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight - gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
--	x += iColonWidth;
++
 +		DrawUtils::DrawHudNumber2(x, y, true, 2, seconds, r, g, b);
 +	}
 +	m_right = ( ScreenWidth + totalWidth ) / 2;
@@ -2186,7 +2188,7 @@ index 31cdc06..b47b222 100644
  #define UPDATE_BOTPROGRESS 0
  #define CREATE_BOTPROGRESS 1
  #define REMOVE_BOTPROGRESS 2
-@@ -266,3 +342,113 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+@@ -266,3 +342,128 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
@@ -2259,7 +2261,8 @@ index 31cdc06..b47b222 100644
 +	const int dashW = dw * 2 / 3, gap = dw / 2;
 +	const int tDigits = t >= 10 ? 2 : 1, ctDigits = ct >= 10 ? 2 : 1;
 +	const int cx = ScreenWidth / 2;
-+	const int y = timerY - fh - pad * 3; // one panel above the timer's, a small gap between them
++	// CS:OPS: above the round timer (hud_score_pos 0) or at the top of the screen (1)
++	const int y = CVAR_GET_FLOAT( "hud_score_pos" ) != 0.0f ? gHUD.SafeMargin() + fh / 2 : timerY - fh - pad * 3;
 +
 +	// the panel stays centered: both sides as wide as the widest number
 +	const int side = max( tDigits, ctDigits ) * dw + gap;
@@ -2269,9 +2272,23 @@ index 31cdc06..b47b222 100644
 +	DrawUtils::UnpackRGB( r, g, b, gHUD.m_iDefaultHUDColor );
 +	DrawUtils::ScaleColors( r, g, b, MIN_ALPHA );
 +
-+	DrawUtils::DrawHudNumber2( cx - dashW / 2 - gap - tDigits * dw, y, false, tDigits, t, r, g, b );
++	// CS:OPS: hud_score_teamcolor 1: each score in its team color (like the players alive)
++	int tr = r, tg = g, tb = b, cr = r, cg = g, cb = b;
++	if( CVAR_GET_FLOAT( "hud_score_teamcolor" ) != 0.0f )
++	{
++		if( CL_ColorBlind( ))
++		{
++			tr = 230; tg = 159; tb = 0; cr = 86; cg = 180; cb = 233;
++		}
++		else
++		{
++			tr = 235; tg = 70; tb = 70; cr = 90; cg = 150; cb = 255;
++		}
++	}
++
++	DrawUtils::DrawHudNumber2( cx - dashW / 2 - gap - tDigits * dw, y, false, tDigits, t, tr, tg, tb );
 +	FillRGBA( cx - dashW / 2, y + fh / 2 - 1, dashW, 2, r, g, b, 100 );
-+	DrawUtils::DrawHudNumber2( cx + dashW / 2 + gap, y, false, ctDigits, ct, r, g, b );
++	DrawUtils::DrawHudNumber2( cx + dashW / 2 + gap, y, false, ctDigits, ct, cr, cg, cb );
 +}
 +
 +void CHudTimer::DrawAliveCounts( int leftEdge, int rightEdge, int y )
@@ -2847,7 +2864,7 @@ index c84f91a..330ea3c 100644
  	int InitBuiltinTextures();
  	void DrawPlayerLocation(int y);
 diff --git a/cl_dll/input.cpp b/cl_dll/input.cpp
-index c6579ca..7ddf008 100644
+index c6579ca..ebccbe3 100644
 --- a/cl_dll/input.cpp
 +++ b/cl_dll/input.cpp
 @@ -112,6 +112,33 @@ kbutton_t	in_score;
@@ -2897,6 +2914,19 @@ index c6579ca..7ddf008 100644
  	if( g_pMenu )
  		g_pMenu->Key( keynum, down );
  
+@@ -608,7 +639,11 @@ void CL_AdjustAngles ( float frametime, float *viewangles )
+ 	{
+ 		viewangles[YAW] -= speed*cl_yawspeed->value*CL_KeyState (&in_right);
+ 		viewangles[YAW] += speed*cl_yawspeed->value*CL_KeyState (&in_left);
+-		viewangles[YAW] = anglemod(viewangles[YAW]);
++		// CS:OPS: keep the yaw in [0, 360) without anglemod: it rounds down to 1/65536 of a turn every
++		// frame, which ate slow mouse moves to the left (the yaw going up) when zoomed in at high fps
++		viewangles[YAW] = fmod( viewangles[YAW], 360.0f );
++		if( viewangles[YAW] < 0.0f )
++			viewangles[YAW] += 360.0f;
+ 	}
+ 	if (in_klook.state & 1)
+ 	{
 diff --git a/cl_dll/input/input_xash3d.cpp b/cl_dll/input/input_xash3d.cpp
 index c86bb0a..4e33867 100644
 --- a/cl_dll/input/input_xash3d.cpp
