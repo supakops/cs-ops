@@ -1058,7 +1058,7 @@ index 3581908..79d432b 100644
  		commonProgress.SetValue( (float)iCurrent/iTotal +  0.01f / iTotal * EngFuncs::GetCvarFloat("scr_download") );
  	}
 diff --git a/menus/Controls.cpp b/menus/Controls.cpp
-index afd48c9..bf255b9 100644
+index afd48c9..95563d6 100644
 --- a/menus/Controls.cpp
 +++ b/menus/Controls.cpp
 @@ -8,7 +8,7 @@ of the License, or (at your option) any later version.
@@ -1070,7 +1070,7 @@ index afd48c9..bf255b9 100644
  
  See the GNU General Public License for more details.
  
-@@ -19,69 +19,34 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,69 +19,49 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -1096,20 +1096,30 @@ index afd48c9..bf255b9 100644
  public:
 -	CMenuKeysModel( CMenuControls *parent ) : CMenuKbActListModel( VIEW_BINDINGS ), parent( parent ) { }
 +	CMenuControls() : CMenuSettingsPage( "CMenuControls" ), model( CMenuKbActListModel::VIEW_BINDINGS ) { }
++
++	void RefreshKeys();
++	void ResetKeys();
++	void DoReset() override { ResetKeys(); mouse.Defaults(); }
++	void DoDiscard() override { EngFuncs::ClientCmd( true, "exec keyboard\n" ); RefreshKeys(); mouse.Discard(); }
++	void DoApply() override { mouse.Apply(); EngFuncs::ClientCmd( false, "host_writeconfig\n" ); }
++	void Reload() override { RefreshKeys(); mouse.Load(); CMenuSettingsPage::Reload(); }
++	void Draw() override
++	{
++		btnApply.active = btnDiscard.active = list.Dirty() || mouse.Dirty();
++		CMenuFramework::Draw();
++	}
++	void SaveAndPopMenu() override { mouse.Apply(); CMenuSettingsPage::SaveAndPopMenu(); }
  
 -	void OnActivateEntry( int line ) override;
 -	void OnDeleteEntry( int line ) override;
-+	void RefreshKeys();
-+	void ResetKeys();
-+	void DoReset() override { ResetKeys(); }
-+	void DoDiscard() override { EngFuncs::ClientCmd( true, "exec keyboard\n" ); RefreshKeys(); }
-+	void DoApply() override { EngFuncs::ClientCmd( false, "host_writeconfig\n" ); }
-+	void Reload() override { RefreshKeys(); CMenuSettingsPage::Reload(); }
++	CMenuKbActListModel model;
++	CMenuSettingsList mouse; // right-hand panel (was in Settings > Game)
  
--private:
+ private:
 -	CMenuControls *parent;
--};
--
++	void _Init() override;
+ };
+ 
 -class CMenuControls : public CMenuFramework
 -{
 -public:
@@ -1123,9 +1133,8 @@ index afd48c9..bf255b9 100644
 -	// state toggle by
 -	CMenuTable keysList;
 -	CMenuKeysModel keysListModel;
-+	CMenuKbActListModel model;
- 
- private:
+-
+-private:
 -	void UnbindCommand( const char *command );
 -	void ResetKeysList( void );
 -	void Cancel( void )
@@ -1141,14 +1150,19 @@ index afd48c9..bf255b9 100644
 -		bool KeyUp( int key ) override;
 -		bool KeyDown( int key ) override;
 -	} msgBox1; // small msgbox
--
++static CMenuControls *g_pControls;
+ 
 -	CMenuYesNoMessageBox msgBox2; // large msgbox
-+	void _Init() override;
- };
+-};
++static float GetInvertMouse() { return EngFuncs::GetCvarFloat( "m_pitch" ) < 0.0f ? 1.0f : 0.0f; }
++static void SetInvertMouse( float v )
++{
++	float pitch = fabsf( EngFuncs::GetCvarFloat( "m_pitch" ));
++	if( pitch == 0.0f ) pitch = 0.022f;
++	EngFuncs::CvarSetValue( "m_pitch", v != 0.0f ? -pitch : pitch );
++}
  
 -void CMenuControls::UnbindCommand( const char *command )
-+static CMenuControls *g_pControls;
-+
 +static void UnbindCommand( const char *command )
  {
 -	const size_t command_len = strlen( command );
@@ -1156,7 +1170,7 @@ index afd48c9..bf255b9 100644
  
  	for( int i = 0; ; i++ )
  	{
-@@ -91,25 +56,56 @@ void CMenuControls::UnbindCommand( const char *command )
+@@ -91,25 +71,56 @@ void CMenuControls::UnbindCommand( const char *command )
  			break;
  
  		const char *b = EngFuncs::KEY_GetBinding( i );
@@ -1222,7 +1236,7 @@ index afd48c9..bf255b9 100644
  {
  	char *afile = (char *)EngFuncs::COM_LoadFile( "gfx/shell/kb_def.lst", NULL );
  	char *pfile = afile;
-@@ -117,22 +113,20 @@ void CMenuControls::ResetKeysList( void )
+@@ -117,22 +128,20 @@ void CMenuControls::ResetKeysList( void )
  
  	if( !afile )
  	{
@@ -1249,7 +1263,7 @@ index afd48c9..bf255b9 100644
  
  		if( key[0] == '\\' && key[1] == '\\' )
  		{
-@@ -140,126 +134,47 @@ void CMenuControls::ResetKeysList( void )
+@@ -140,126 +149,67 @@ void CMenuControls::ResetKeysList( void )
  			key[1] = '\0';
  		}
  
@@ -1399,7 +1413,27 @@ index afd48c9..bf255b9 100644
 -	msgBox1.pos.y += uiStatic.yOffset;
 -
 -	keysListModel.Update();
++	// key bindings on the left, mouse settings in a panel on the right
++	list.LX = 40;
++	list.LW = 490;
++
++	mouse.LX = 570;
++	mouse.LW = 420;
++	mouse.drawBar = false;
++	mouse.AddHeader( "Mouse" );
++	mouse.AddSlider( "Mouse sensitivity", "sensitivity", 0.1f, 20.0f, 0.1f, 1, 3.0f );
++	mouse.AddToggle( "Invert mouse", "m_pitch", false );
++	mouse.Last()->get = GetInvertMouse;
++	mouse.Last()->set = SetInvertMouse;
++	mouse.AddToggle( "Raw input (no Windows acceleration)", "m_rawinput", true );
++	mouse.AddToggle( "Mouse filter", "m_filter", false );
++
 +	EndPage();
++
++	list.SetRect( 0, 106, 550, 590 );
++	mouse.Load();
++	mouse.SetRect( 550, 106, 474, 590 );
++	AddItem( mouse );
  }
  
  ADD_MENU( menu_controls, CMenuControls, UI_Controls_Menu );
@@ -3260,10 +3294,10 @@ index 0000000..8aaeb11
 +
 +#endif
 diff --git a/menus/GameOptions.cpp b/menus/GameOptions.cpp
-index 202e98b..438b918 100644
+index 202e98b..32376e3 100644
 --- a/menus/GameOptions.cpp
 +++ b/menus/GameOptions.cpp
-@@ -19,187 +19,152 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,187 +19,136 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -3339,8 +3373,7 @@ index 202e98b..438b918 100644
  }
  
 -void CMenuGameOptions::SaveCb()
-+static float GetInvertMouse() { return EngFuncs::GetCvarFloat( "m_pitch" ) < 0.0f ? 1.0f : 0.0f; }
-+static void SetInvertMouse( float v )
++class CMenuGameOptions : public CMenuSettingsPage
  {
 -	maxFPS.WriteCvar();
 -	//hand.WriteCvar();
@@ -3350,26 +3383,6 @@ index 202e98b..438b918 100644
 -	rate.WriteCvar();
 -
 -	SaveAndPopMenu();
-+	float pitch = fabsf( EngFuncs::GetCvarFloat( "m_pitch" ));
-+	if( pitch == 0.0f ) pitch = 0.022f;
-+	EngFuncs::CvarSetValue( "m_pitch", v != 0.0f ? -pitch : pitch );
- }
- 
--void CMenuGameOptions::Restore()
-+class CMenuGameOptions : public CMenuSettingsPage
- {
--	maxFPS.DiscardChanges();
--	//hand.DiscardChanges();
--	allowDownload.DiscardChanges();
--	cmdrate.DiscardChanges();
--	updaterate.DiscardChanges();
--	rate.DiscardChanges();
--}
--
--void CMenuGameOptions::RestoreCb()
--{
--	Restore();
--	Hide();
 -}
 +public:
 +	CMenuGameOptions() : CMenuSettingsPage( "CMenuGameOptions" ) { }
@@ -3378,13 +3391,108 @@ index 202e98b..438b918 100644
 +	void _Init() override;
 +};
  
+-void CMenuGameOptions::Restore()
++void CMenuGameOptions::_Init()
+ {
+-	maxFPS.DiscardChanges();
+-	//hand.DiscardChanges();
+-	allowDownload.DiscardChanges();
+-	cmdrate.DiscardChanges();
+-	updaterate.DiscardChanges();
+-	rate.DiscardChanges();
+-}
++	typedef CMenuSettingsList SL;
++	CMenuSettingsList::Row *r;
++
++	BeginPage( MMTAB_GAME );
++
++	list.AddHeader( "Gameplay" );
++	list.AddToggle( "Allow file downloads from servers", "cl_allowdownload", true );
++	list.AddToggle( "Hide fake servers in the server browser", "ui_sb_hidefake", true );
++	list.AddToggle( "Auto-buy ammo with weapons", "ui_cs_autofill", false );
++
++	list.AddHeader( "Accessibility" );
++	list.AddToggle( "Colorblind team colors (orange / blue)", "cl_colorblind", false );
++
++	list.AddHeader( "Network" );
++	// CS:OPS: one choice that sets rate, cl_cmdrate and cl_updaterate together
++	r = list.AddChoice( "Network preset", "", 0 );
++	SL::AddOption( r, "Custom", 0 );
++	SL::AddOption( r, "Fast (recommended)", 1 );
++	SL::AddOption( r, "Standard", 2 );
++	SL::AddOption( r, "Slow connection", 3 );
++	r->get = GetNetPreset;
++	r->set = SetNetPreset;
++	r = list.AddChoice( "Connection", "rate", 25000 );
++	SL::AddOption( r, "Slow (64 kbps)", 7500 );
++	SL::AddOption( r, "DSL", 15000 );
++	SL::AddOption( r, "Normal", 25000 );
++	SL::AddOption( r, "Fast", 100000 );
++	list.AddSlider( "Command rate", "cl_cmdrate", 20, 100, 1, 0, 60 ); // engine maximum: 100
++	list.AddSlider( "Update rate", "cl_updaterate", 20, 128, 1, 0, 60 );
++
++	// options declared by the game in user.scr (formerly "Game options" in the profile menu)
++	bool header = false;
++	for( scrvardef_t *var = UI_GetUserScriptVars(); var; var = var->next )
++	{
++		if( !var->name[0] )
++			continue;
++		// CS:OPS: options of little use today (asked to the maintainer): automatic
++		// screenshots at map end, AutoHelp hints, 2003 performance settings
++		// (smoke quality: fastsprites can also thin the smoke, max shells / puffs)
++		// CS:OPS: and the ones that moved to their own page: radar type (Settings > HUD > Radar background),
++		// buy menu style and player names in the center (Settings > HUD), observer crosshair (Settings >
++		// Crosshair), weapon alignment (Settings > Video > Weapon view)
++		static const char *hidden[] = { "hud_takesshots", "_ah", "fastsprites", "max_shells", "max_smokepuffs",
++			"cl_radartype", "_vgui_menus", "hud_centerid", "cl_observercrosshair", "cl_righthand" };
++		bool skip = false;
++		for( size_t h = 0; h < sizeof( hidden ) / sizeof( hidden[0] ); h++ )
++			if( !strcmp( var->name, hidden[h] ))
++				skip = true;
++		if( skip )
++			continue;
++		const char *label = MM_Friendly( var->desc[0] ? var->desc : var->name );
++		if( var->type != T_BOOL && var->type != T_NUMBER && var->type != T_LIST )
++			continue;
++		if( !header )
++		{
++			list.AddHeader( "Game options" );
++			header = true;
++		}
++		float def = (float)atof( var->value );
++		if( var->type == T_BOOL )
++			list.AddToggle( label, var->name, var->value[0] == '1' );
++		else if( var->type == T_NUMBER )
++		{
++			float lo = var->number.fMin == -1 ? 0 : var->number.fMin;
++			float hi = var->number.fMax == -1 ? 100 : var->number.fMax;
++			if( hi <= lo ) hi = lo + 1;
++			list.AddSlider( label, var->name, lo, hi, hi - lo > 20 ? 1.0f : 0.1f, hi - lo > 20 ? 0 : 1, def );
++		}
++		else
++		{
++			r = list.AddChoice( label, var->name, def );
++			for( scrvarlistentry_t *e = var->list.pEntries; e; e = e->next )
++				SL::AddOption( r, MM_Friendly( e->szName ), e->flValue );
++			if( !strcmp( var->name, "_vgui_menus" ))
++				SL::AddOption( r, "Custom", 2 ); // third style: single page buy menu (served as a VGUI menu by the game)
++		}
++	}
+ 
+-void CMenuGameOptions::RestoreCb()
+-{
+-	Restore();
+-	Hide();
++	EndPage();
+ }
+ 
 -/*
 -=================
 -UI_GameOptions_Init
 -=================
 -*/
 -void CMenuGameOptions::_Init( void )
-+void CMenuGameOptions::_Init()
++void CMenuGameOptions::DoApply()
  {
 -	banner.SetPicture( ART_BANNER );
 -	maxFPS.SetNameAndStatus( L( "FPS limit" ), L( "Cap your game frame rate" ));
@@ -3436,98 +3544,12 @@ index 202e98b..438b918 100644
 -	dsl.SetRect( 77, 530, 32, 32 );
 -	dsl.szName = L( "DSL or PPTP with limited packet size" );	// И такое тоже уже было !
 -	SET_EVENT_MULTI( dsl.onChanged,
-+	typedef CMenuSettingsList SL;
-+	CMenuSettingsList::Row *r;
-+
-+	BeginPage( MMTAB_GAME );
-+
-+	list.AddHeader( "Mouse" );
-+	list.AddSlider( "Mouse sensitivity", "sensitivity", 0.1f, 20.0f, 0.1f, 1, 3.0f );
-+	list.AddToggle( "Invert mouse", "m_pitch", false );
-+	list.Last()->get = GetInvertMouse;
-+	list.Last()->set = SetInvertMouse;
-+	list.AddToggle( "Raw input (no Windows acceleration)", "m_rawinput", true );
-+	list.AddToggle( "Mouse filter", "m_filter", false );
-+
-+	list.AddHeader( "Gameplay" );
-+	list.AddToggle( "Allow file downloads from servers", "cl_allowdownload", true );
-+	list.AddToggle( "Hide fake servers in the server browser", "ui_sb_hidefake", true );
-+	list.AddToggle( "Auto-buy ammo with weapons", "ui_cs_autofill", false );
-+
-+	list.AddHeader( "Accessibility" );
-+	list.AddToggle( "Colorblind team colors (orange / blue)", "cl_colorblind", false );
-+
-+	list.AddHeader( "Network" );
-+	// CS:OPS: one choice that sets rate, cl_cmdrate and cl_updaterate together
-+	r = list.AddChoice( "Network preset", "", 0 );
-+	SL::AddOption( r, "Custom", 0 );
-+	SL::AddOption( r, "Fast (recommended)", 1 );
-+	SL::AddOption( r, "Standard", 2 );
-+	SL::AddOption( r, "Slow connection", 3 );
-+	r->get = GetNetPreset;
-+	r->set = SetNetPreset;
-+	r = list.AddChoice( "Connection", "rate", 25000 );
-+	SL::AddOption( r, "Slow (64 kbps)", 7500 );
-+	SL::AddOption( r, "DSL", 15000 );
-+	SL::AddOption( r, "Normal", 25000 );
-+	SL::AddOption( r, "Fast", 100000 );
-+	list.AddSlider( "Command rate", "cl_cmdrate", 20, 100, 1, 0, 60 ); // engine maximum: 100
-+	list.AddSlider( "Update rate", "cl_updaterate", 20, 128, 1, 0, 60 );
-+
-+	// options declared by the game in user.scr (formerly "Game options" in the profile menu)
-+	bool header = false;
-+	for( scrvardef_t *var = UI_GetUserScriptVars(); var; var = var->next )
- 	{
+-	{
 -		pSelf->GetParent(CMenuGameOptions)->SetNetworkMode( 1200, 1000, 30, 60, 25000 );
 -		((CMenuCheckBox*)pSelf)->bChecked = true;
 -	});
-+		if( !var->name[0] )
-+			continue;
-+		// CS:OPS: options of little use today (asked to the maintainer): automatic
-+		// screenshots at map end, AutoHelp hints, 2003 performance settings
-+		// (smoke quality: fastsprites can also thin the smoke, max shells / puffs)
-+		// CS:OPS: and the ones that moved to their own page: radar type (Settings > HUD > Radar background),
-+		// buy menu style and player names in the center (Settings > HUD), observer crosshair (Settings >
-+		// Crosshair), weapon alignment (Settings > Video > Weapon view)
-+		static const char *hidden[] = { "hud_takesshots", "_ah", "fastsprites", "max_shells", "max_smokepuffs",
-+			"cl_radartype", "_vgui_menus", "hud_centerid", "cl_observercrosshair", "cl_righthand" };
-+		bool skip = false;
-+		for( size_t h = 0; h < sizeof( hidden ) / sizeof( hidden[0] ); h++ )
-+			if( !strcmp( var->name, hidden[h] ))
-+				skip = true;
-+		if( skip )
-+			continue;
-+		const char *label = MM_Friendly( var->desc[0] ? var->desc : var->name );
-+		if( var->type != T_BOOL && var->type != T_NUMBER && var->type != T_LIST )
-+			continue;
-+		if( !header )
-+		{
-+			list.AddHeader( "Game options" );
-+			header = true;
-+		}
-+		float def = (float)atof( var->value );
-+		if( var->type == T_BOOL )
-+			list.AddToggle( label, var->name, var->value[0] == '1' );
-+		else if( var->type == T_NUMBER )
-+		{
-+			float lo = var->number.fMin == -1 ? 0 : var->number.fMin;
-+			float hi = var->number.fMax == -1 ? 100 : var->number.fMax;
-+			if( hi <= lo ) hi = lo + 1;
-+			list.AddSlider( label, var->name, lo, hi, hi - lo > 20 ? 1.0f : 0.1f, hi - lo > 20 ? 0 : 1, def );
-+		}
-+		else
-+		{
-+			r = list.AddChoice( label, var->name, def );
-+			for( scrvarlistentry_t *e = var->list.pEntries; e; e = e->next )
-+				SL::AddOption( r, MM_Friendly( e->szName ), e->flValue );
-+			if( !strcmp( var->name, "_vgui_menus" ))
-+				SL::AddOption( r, "Custom", 2 ); // third style: single page buy menu (served as a VGUI menu by the game)
-+		}
-+	}
- 
-+	EndPage();
-+}
- 
+-
+-
 -	slowest.SetRect( 77, 580, 32, 32 );
 -	slowest.szName = L( "Slow connection mode (64kbps)" );	// Было, повтор !
 -	SET_EVENT_MULTI( slowest.onChanged,
@@ -3558,8 +3580,6 @@ index 202e98b..438b918 100644
 -	{
 -		rate.Hide();
 -	}
-+void CMenuGameOptions::DoApply()
-+{
 +	list.Apply();
  
 -	if( EngFuncs::GetCvarFloat( "developer" ) < 2 )
@@ -8077,10 +8097,10 @@ index 4115084..1577d8f 100644
  
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..19e9855
+index 0000000..3e80c93
 --- /dev/null
 +++ b/menus/SettingsList.h
-@@ -0,0 +1,822 @@
+@@ -0,0 +1,827 @@
 +#ifndef SETTINGSLIST_H
 +#define SETTINGSLIST_H
 +
@@ -8134,6 +8154,7 @@ index 0000000..19e9855
 +		iFlags = QMF_MOUSEONLY;
 +		nrows = 0;
 +		LX = 232; LW = 560;
++		drawBar = true;
 +		capRow = -1;
 +		escUp = false;
 +		bindFn = NULL;
@@ -8160,6 +8181,7 @@ index 0000000..19e9855
 +	bool restartNeeded;
 +
 +	int LX, LW;                              // list column, virtual units
++	bool drawBar;                            // draw the bottom bar behind the action buttons (one list per page)
 +	int capRow;                              // action waiting for a key
 +	bool escUp;
 +	void ( *bindFn )( const char *command, int key ); // key == -2: unbind
@@ -8805,9 +8827,12 @@ index 0000000..19e9855
 +		}
 +
 +		// bottom bar behind the action buttons
-+		const int bar = MM_Y( 696 );
-+		UI_FillRect( 0, bar, W, H - bar, 0xC00C1117U );
-+		UI_FillRect( 0, bar, W, 1, 0x30FFFFFFU );
++		if( drawBar )
++		{
++			const int bar = MM_Y( 696 );
++			UI_FillRect( 0, bar, W, H - bar, 0xC00C1117U );
++			UI_FillRect( 0, bar, W, 1, 0x30FFFFFFU );
++		}
 +
 +		// drop-down list, above everything else
 +		int px, py, pw, ph, pih;
