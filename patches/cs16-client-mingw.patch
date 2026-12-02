@@ -3987,10 +3987,98 @@ index 0000000..aa469e6
 +	gEngfuncs.pfnAddCommand( "mm_dmg", RS_Damage_f );
 +}
 diff --git a/cl_dll/saytext.cpp b/cl_dll/saytext.cpp
-index f903c70..500227e 100644
+index f903c70..7f05a99 100644
 --- a/cl_dll/saytext.cpp
 +++ b/cl_dll/saytext.cpp
-@@ -524,3 +524,81 @@ void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
+@@ -63,6 +63,68 @@ static float *g_pflNameColors[ MAX_LINES + 1 ];
+ static int g_iNameLengths[ MAX_LINES + 1 ];
+ static float flScrollTime = 0;  // the time at which the lines next scroll up
+ 
++// CS:OPS: the last chat messages, shown while typing a message (Y / U)
++#define HISTORY_LINES 15
++static char g_szHistory[HISTORY_LINES][MAX_CHARS_PER_LINE];
++static float *g_pflHistoryColors[HISTORY_LINES];
++static int g_iHistoryCount = 0;
++
++static void SayText_AddHistory( const char *text, float *nameColor )
++{
++	if( g_iHistoryCount == HISTORY_LINES )
++	{
++		memmove( g_szHistory[0], g_szHistory[1], sizeof( g_szHistory ) - sizeof( g_szHistory[0] ));
++		memmove( &g_pflHistoryColors[0], &g_pflHistoryColors[1], sizeof( g_pflHistoryColors ) - sizeof( g_pflHistoryColors[0] ));
++		g_iHistoryCount--;
++	}
++	strlcpy( g_szHistory[g_iHistoryCount], text, sizeof( g_szHistory[0] ));
++	size_t n = strlen( g_szHistory[g_iHistoryCount] );
++	while( n > 0 && ( g_szHistory[g_iHistoryCount][n - 1] == '\n' || g_szHistory[g_iHistoryCount][n - 1] == '\r' ))
++		g_szHistory[g_iHistoryCount][--n] = 0;
++	for( char *c = g_szHistory[g_iHistoryCount]; *c; c++ )
++		if( *c == '\n' || *c == '\r' ) *c = ' ';
++	g_pflHistoryColors[g_iHistoryCount] = nameColor;
++	g_iHistoryCount++;
++}
++
++static bool SayText_ChatOpen( void )
++{
++	const char *v = gEngfuncs.pfnGetCvarString( "con_chatline" );
++	return v && *v && gEngfuncs.pfnGetCvarFloat( "hud_chatinput" ) != 0.0f;
++}
++
++// one line of chat with its color codes ('\x01' normal, '\x03' team color, '\x04' green)
++static int DrawSayLine( int x, int y, const char *text, const float *nameColor )
++{
++	DrawUtils::SetConsoleTextColor( g_ColorYellow[0], g_ColorYellow[1], g_ColorYellow[2] );
++	char buf[256];
++	size_t pos = 0;
++	for( const char *c = text; *c; c++ )
++	{
++		if( *c == '\x01' || *c == '\x03' || *c == '\x04' )
++		{
++			if( pos > 0 )
++			{
++				buf[pos] = 0;
++				x = DrawUtils::DrawConsoleString( x, y, buf );
++				pos = 0;
++			}
++			if( *c == '\x01' ) DrawUtils::SetConsoleTextColor( g_ColorYellow[0], g_ColorYellow[1], g_ColorYellow[2] );
++			else if( *c == '\x03' ) { if( nameColor ) DrawUtils::SetConsoleTextColor( nameColor[0], nameColor[1], nameColor[2] ); }
++			else DrawUtils::SetConsoleTextColor( g_ColorGreen[0], g_ColorGreen[1], g_ColorGreen[2] );
++			continue;
++		}
++		if( pos < sizeof( buf ) - 1 )
++			buf[pos++] = *c;
++	}
++	if( pos > 0 )
++	{
++		buf[pos] = 0;
++		x = DrawUtils::DrawConsoleString( x, y, buf );
++	}
++	return x;
++}
++
+ static int Y_START = 0;
+ static int line_height = 0;
+ 
+@@ -143,6 +205,10 @@ int CHudSayText :: Draw( float flTime )
+ 		}
+ 	}
+ 	
++	// CS:OPS: while typing, the history is drawn instead (SayText_DrawInput)
++	if( SayText_ChatOpen( ))
++		return 1;
++
+ 	for (int i = 0; i < MAX_LINES; i++)
+ 	{
+ 		if (!g_szLineBuffer[i][0]) // skip empty string
+@@ -410,6 +476,7 @@ void CHudSayText :: SayTextPrint( const char *pszBuf, int iBufSize, int clientIn
+ 
+ 
+ 	strlcpy( g_szLineBuffer[i], pszBuf, sizeof( g_szLineBuffer[i] ) );
++	SayText_AddHistory( pszBuf, g_pflNameColors[i] );
+ 
+ 	// the line end of the message is not a line of the chat
+     size_t n = strlen( g_szLineBuffer[i] );
+@@ -524,3 +591,100 @@ void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
  		}
  	}
  }
@@ -4037,6 +4125,25 @@ index f903c70..500227e 100644
 +
 +	int base = ( !g_iUser1 ? ScreenHeight - 60 : ScreenHeight * 4 / 5 ) - lh * ( MAX_LINES + 1 );
 +	int y = base + lh * MAX_LINES; // 6th line: right under the 5 chat lines
++
++	// CS:OPS: the last messages above the input line, on a dark background
++	if( g_iHistoryCount > 0 && gEngfuncs.pfnGetCvarFloat( "hud_saytext_internal" ) != 0.0f )
++	{
++		int shownLines = g_iHistoryCount;
++		const int top = ScreenHeight / 4;
++		while( shownLines > 0 && y - shownLines * lh < top )
++			shownLines--;
++		if( shownLines > 0 )
++		{
++			const int hy = y - shownLines * lh;
++			FillRGBABlend( LINE_START - 6, hy - 4, ScreenWidth * 6 / 10 + 12, shownLines * lh + lh + 8, 11, 17, 25, 150 );
++			for( int k = 0; k < shownLines; k++ )
++			{
++				const int idx = g_iHistoryCount - shownLines + k;
++				DrawSayLine( LINE_START, hy + k * lh, g_szHistory[idx], g_pflHistoryColors[idx] );
++			}
++		}
++	}
 +
 +	char label[80];
 +	snprintf( label, sizeof( label ), "%s: ", !strcmp( cmd, "say_team" ) ? Localize( "Say (team)" ) : Localize( "Say" ));
