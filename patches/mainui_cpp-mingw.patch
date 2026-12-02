@@ -4828,10 +4828,10 @@ index 0000000..48bd348
 +
 +ADD_MENU( menu_hud, CMenuHud, UI_Hud_Menu );
 diff --git a/menus/Main.cpp b/menus/Main.cpp
-index 3f1fa58..478bd26 100644
+index 3f1fa58..c070c69 100644
 --- a/menus/Main.cpp
 +++ b/menus/Main.cpp
-@@ -38,6 +38,121 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -38,6 +38,289 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  #define ART_CLOSEBTN_F	"gfx/shell/cls_f"
  #define ART_CLOSEBTN_D	"gfx/shell/cls_d"
  
@@ -4851,19 +4851,102 @@ index 3f1fa58..478bd26 100644
 +	CMenuWhatsNew() : CMenuBaseWindow( "CMenuWhatsNew" ) { }
 +	void Draw() override;
 +	bool KeyDown( int key ) override;
++	bool KeyUp( int key ) override;
 +	bool Load(); // true when there is something new to show
++	void ResetLayout() { scroll = 0; wrapW = -1; }
 +
 +	char version[48] = "";
 +	char title[96] = "";
-+	char text[4096] = "";
++	char text[8192] = "";
 +	CMenuPicButton ok;
 +private:
 +	void _Init() override;
 +	void _VidInit() override;
++
++	// notes wrapped to the text width: line starts/lengths into text[], rebuilt when the size changes
++	enum { MAX_LINES = 512 };
++	int lineStart[MAX_LINES], lineLen[MAX_LINES], lineIndent[MAX_LINES], nLines = 0;
++	int wrapW = -1, wrapH = -1;
++	float scroll = 0;   // pixels
++	bool dragBar = false;
++	int dragY0 = 0; float dragScroll0 = 0;
++	void Wrap( int w, int charH );
++	void Area( int &x, int &y, int &w, int &h ) const;
++	void BarRect( int &x, int &y, int &w, int &h, int &ky, int &kh ) const;
++	int ContentH() const { return nLines * wrapH; }
++	void Clamp() { int m = ContentH(); int x, y, w, h; Area( x, y, w, h ); m -= h; if( scroll > m ) scroll = (float)m; if( scroll < 0 ) scroll = 0; }
 +};
++
++// text area: below the title, and above a free band that holds the "Got it" button
++void CMenuWhatsNew::Area( int &x, int &y, int &w, int &h ) const
++{
++	const int pad = (int)( 28 * uiStatic.scaleX );
++	x = m_scPos.x + pad;
++	y = m_scPos.y + (int)( 74 * uiStatic.scaleY );
++	w = m_scSize.w - pad * 2 - (int)( 22 * uiStatic.scaleX ); // room for the scroll bar
++	h = m_scPos.y + (int)( 440 * uiStatic.scaleY ) - y;
++}
++
++void CMenuWhatsNew::BarRect( int &x, int &y, int &w, int &h, int &ky, int &kh ) const
++{
++	int ax, ay, aw, ah;
++	Area( ax, ay, aw, ah );
++	w = (int)( 4 * uiStatic.scaleX );
++	if( w < 3 ) w = 3;
++	x = m_scPos.x + m_scSize.w - (int)( 28 * uiStatic.scaleX ) - w;
++	y = ay; h = ah;
++	const int total = ContentH();
++	if( total <= ah ) { ky = y; kh = h; return; }
++	kh = Q_max( (int)( 30 * uiStatic.scaleY ), h * ah / total );
++	ky = y + (int)(( h - kh ) * ( scroll / ( total - ah )));
++}
++
++void CMenuWhatsNew::Wrap( int w, int charH )
++{
++	wrapW = w; wrapH = charH; nLines = 0;
++	const int bullet = g_FontMgr->GetTextWideScaled( uiStatic.hSmallFont, "-  ", charH );
++	const char *p = text;
++	while( *p && nLines < MAX_LINES )
++	{
++		const char *eol = strchr( p, '\n' );
++		if( !eol ) eol = p + strlen( p );
++		const bool isBullet = !strncmp( p, "-  ", 3 );
++		int indent = 0;
++		const char *q = p;
++		if( q == eol ) // blank line
++		{
++			lineStart[nLines] = (int)( q - text ); lineLen[nLines] = 0; lineIndent[nLines] = 0; nLines++;
++		}
++		while( q < eol && nLines < MAX_LINES )
++		{
++			const int avail = w - indent;
++			// take as many words as fit
++			const char *cut = q, *lastFit = NULL;
++			while( cut < eol )
++			{
++				const char *we = cut;
++				while( we < eol && *we == ' ' ) we++;
++				while( we < eol && *we != ' ' ) we++;
++				if( g_FontMgr->GetTextWideScaled( uiStatic.hSmallFont, q, charH, (int)( we - q )) > avail && lastFit )
++					break;
++				lastFit = we;
++				cut = we;
++			}
++			if( !lastFit ) lastFit = eol;
++			lineStart[nLines] = (int)( q - text ); lineLen[nLines] = (int)( lastFit - q ); lineIndent[nLines] = indent; nLines++;
++			q = lastFit;
++			while( q < eol && *q == ' ' ) q++;
++			if( isBullet ) indent = bullet; // continuation lines line up after the dash
++		}
++		p = *eol ? eol + 1 : eol;
++	}
++	Clamp();
++}
 +
 +bool CMenuWhatsNew::Load()
 +{
++	scroll = 0;
++	wrapW = -1; // wrap again on the next frame
 +	int len = 0;
 +	char *buf = (char *)EngFuncs::COM_LoadFile( "csops_whatsnew.txt", &len );
 +	if( !buf )
@@ -4934,8 +5017,48 @@ index 3f1fa58..478bd26 100644
 +	UI_DrawString( uiStatic.hBoldFont, m_scPos.x + pad, m_scPos.y + (int)( 18 * uiStatic.scaleY ), m_scSize.w - pad * 2, (int)( 34 * uiStatic.scaleY ),
 +		title, MM_TEXT, (int)( 24 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
 +	UI_FillRect( m_scPos.x + pad, m_scPos.y + (int)( 60 * uiStatic.scaleY ), m_scSize.w - pad * 2, 1, MM_SEP );
-+	UI_DrawString( uiStatic.hSmallFont, m_scPos.x + pad, m_scPos.y + (int)( 74 * uiStatic.scaleY ), m_scSize.w - pad * 2, (int)( 380 * uiStatic.scaleY ),
-+		text, MM_TEXT, (int)( 17 * uiStatic.scaleY ), QM_TOPLEFT, 0 );
++
++	int ax, ay, aw, ah;
++	Area( ax, ay, aw, ah );
++	const int charH = (int)( 17 * uiStatic.scaleY );
++	if( aw != wrapW || charH != wrapH )
++		Wrap( aw, charH );
++
++	if( dragBar )
++	{
++		int bx, by, bw, bh, ky, kh;
++		BarRect( bx, by, bw, bh, ky, kh );
++		const int range = bh - kh;
++		if( range > 0 )
++			scroll = dragScroll0 + ( uiStatic.cursorY - dragY0 ) * (float)( ContentH() - ah ) / range;
++	}
++	Clamp();
++
++	// only the lines inside the text area; the band with the button stays empty
++	EngFuncs::PIC_EnableScissor( ax, ay, aw, ah );
++	char line[512];
++	for( int i = 0; i < nLines; i++ )
++	{
++		const int ly = ay + i * charH - (int)scroll;
++		if( ly + charH <= ay || ly >= ay + ah || !lineLen[i] )
++			continue;
++		int n = Q_min( lineLen[i], (int)sizeof( line ) - 1 );
++		memcpy( line, text + lineStart[i], n );
++		line[n] = 0;
++		UI_DrawString( uiStatic.hSmallFont, ax + lineIndent[i], ly, aw - lineIndent[i], charH, line, MM_TEXT, charH, QM_LEFT, ETF_NOSIZELIMIT );
++	}
++	EngFuncs::PIC_DisableScissor();
++
++	// scroll bar, only when the notes are longer than the area
++	if( ContentH() > ah )
++	{
++		int bx, by, bw, bh, ky, kh;
++		BarRect( bx, by, bw, bh, ky, kh );
++		UI_FillRect( bx, by, bw, bh, 0x20FFFFFFU );
++		const bool hot = dragBar || UI_CursorInRect( bx - (int)( 8 * uiStatic.scaleX ), by, bw + (int)( 16 * uiStatic.scaleX ), bh );
++		UI_FillRect( bx, ky, bw, kh, hot ? MM_ACCENT_HOT : MM_ACCENT );
++	}
++	UI_FillRect( m_scPos.x + pad, m_scPos.y + (int)( 452 * uiStatic.scaleY ), m_scSize.w - pad * 2, 1, MM_SEP );
 +
 +	CMenuBaseWindow::Draw();
 +}
@@ -4947,13 +5070,58 @@ index 3f1fa58..478bd26 100644
 +		Hide();
 +		return true;
 +	}
++	if( key == K_MWHEELUP || key == K_MWHEELDOWN )
++	{
++		scroll += ( key == K_MWHEELUP ? -3 : 3 ) * wrapH;
++		Clamp();
++		return true;
++	}
++	if( key == K_UPARROW || key == K_DOWNARROW || key == K_PGUP || key == K_PGDN )
++	{
++		int ax, ay, aw, ah;
++		Area( ax, ay, aw, ah );
++		const float step = ( key == K_PGUP || key == K_PGDN ) ? (float)( ah - wrapH ) : (float)wrapH;
++		scroll += ( key == K_UPARROW || key == K_PGUP ) ? -step : step;
++		Clamp();
++		return true;
++	}
++	if( key == K_MOUSE1 && ContentH() > 0 )
++	{
++		int ax, ay, aw, ah;
++		Area( ax, ay, aw, ah );
++		int bx, by, bw, bh, ky, kh;
++		BarRect( bx, by, bw, bh, ky, kh );
++		if( ContentH() > ah && UI_CursorInRect( bx - (int)( 8 * uiStatic.scaleX ), by, bw + (int)( 16 * uiStatic.scaleX ), bh ))
++		{
++			if( uiStatic.cursorY < ky || uiStatic.cursorY >= ky + kh )
++			{
++				// click on the track: jump there, then drag from the new position
++				scroll = ( uiStatic.cursorY - by - kh / 2 ) * (float)( ContentH() - ah ) / Q_max( 1, bh - kh );
++				Clamp();
++			}
++			dragBar = true;
++			dragY0 = uiStatic.cursorY;
++			dragScroll0 = scroll;
++			return true;
++		}
++	}
 +	return CMenuBaseWindow::KeyDown( key );
++}
++
++bool CMenuWhatsNew::KeyUp( int key )
++{
++	if( key == K_MOUSE1 && dragBar )
++	{
++		dragBar = false;
++		return true;
++	}
++	return CMenuBaseWindow::KeyUp( key );
 +}
 +
  class CMenuMain: public CMenuFramework
  {
  public:
-@@ -63,6 +178,13 @@ private:
+@@ -63,6 +346,13 @@ private:
  	CMenuMovieBanner movieBanner;
  
  	CMenuPicButton	console;
@@ -4967,7 +5135,7 @@ index 3f1fa58..478bd26 100644
  	CMenuPicButton	resumeGame;
  	CMenuPicButton	disconnect;
  	CMenuPicButton	newGame;
-@@ -82,6 +204,9 @@ private:
+@@ -82,6 +372,9 @@ private:
  
  	// quit dialog
  	CMenuYesNoMessageBox dialog;
@@ -4977,7 +5145,7 @@ index 3f1fa58..478bd26 100644
  
  	bool bTrainMap;
  	bool bCustomGame;
-@@ -182,6 +307,73 @@ void CMenuMain::_Init( void )
+@@ -182,6 +475,73 @@ void CMenuMain::_Init( void )
  		EngFuncs::KEY_SetDest( KEY_CONSOLE );
  	});
  
@@ -5051,7 +5219,7 @@ index 3f1fa58..478bd26 100644
  	resumeGame.SetNameAndStatus( L( "GameUI_GameMenu_ResumeGame" ), L( "StringsList_188" ) );
  	resumeGame.SetPicture( PC_RESUME_GAME );
  	resumeGame.iFlags |= QMF_NOTIFY;
-@@ -291,36 +483,63 @@ void CMenuMain::_Init( void )
+@@ -291,36 +651,63 @@ void CMenuMain::_Init( void )
  	}
  
  	dialog.Link( this );
@@ -5144,7 +5312,7 @@ index 3f1fa58..478bd26 100644
  }
  
  /*
-@@ -330,6 +549,8 @@ UI_Main_Init
+@@ -330,6 +717,8 @@ UI_Main_Init
  */
  void CMenuMain::VidInit( bool connected )
  {
@@ -5153,7 +5321,7 @@ index 3f1fa58..478bd26 100644
  	int hoffset = ( 70 / 640.0 ) * 1024.0;
  
  	// in original menu Previews is located at specific point
-@@ -432,15 +653,37 @@ void CMenuMain::_VidInit()
+@@ -432,15 +821,38 @@ void CMenuMain::_VidInit()
  
  void CMenuMain::Think()
  {
@@ -5175,6 +5343,7 @@ index 3f1fa58..478bd26 100644
 +		if( UI_Ranked_NewResult( whatsNew.title, sizeof( whatsNew.title ), whatsNew.text, sizeof( whatsNew.text )))
 +		{
 +			EngFuncs::ClientCmd( false, "host_writeconfig\n" );
++			whatsNew.ResetLayout();
 +			whatsNew.Show();
 +		}
 +	}
