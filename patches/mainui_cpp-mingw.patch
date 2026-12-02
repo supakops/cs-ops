@@ -1058,7 +1058,7 @@ index 3581908..79d432b 100644
  		commonProgress.SetValue( (float)iCurrent/iTotal +  0.01f / iTotal * EngFuncs::GetCvarFloat("scr_download") );
  	}
 diff --git a/menus/Controls.cpp b/menus/Controls.cpp
-index afd48c9..c3c8a64 100644
+index afd48c9..cbe76c7 100644
 --- a/menus/Controls.cpp
 +++ b/menus/Controls.cpp
 @@ -8,7 +8,7 @@ of the License, or (at your option) any later version.
@@ -1414,11 +1414,11 @@ index afd48c9..c3c8a64 100644
 -
 -	keysListModel.Update();
 +	// key bindings on the left, mouse settings in a panel on the right
-+	list.LX = 20;
-+	list.LW = 540;
++	list.LX = 10;
++	list.LW = 560;
 +
-+	mouse.LX = 590;
-+	mouse.LW = 420;
++	mouse.LX = 600;
++	mouse.LW = 410;
 +	mouse.sliderW = 180;
 +	mouse.drawBar = false;
 +	mouse.AddHeader( "Mouse" );
@@ -1431,9 +1431,9 @@ index afd48c9..c3c8a64 100644
 +
 +	EndPage();
 +
-+	list.SetRect( 0, 106, 575, 590 );
++	list.SetRect( 0, 106, 585, 590 );
 +	mouse.Load();
-+	mouse.SetRect( 575, 106, 449, 590 );
++	mouse.SetRect( 585, 106, 439, 590 );
 +	AddItem( mouse );
  }
  
@@ -8098,7 +8098,7 @@ index 4115084..1577d8f 100644
  
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..f868a59
+index 0000000..2605fc4
 --- /dev/null
 +++ b/menus/SettingsList.h
 @@ -0,0 +1,895 @@
@@ -8766,7 +8766,7 @@ index 0000000..f868a59
 +			{
 +			case T_BIND:
 +			{
-+				const int chipW = (int)( 128 * sx ), chipH = (int)( 30 * sy ), gap = (int)( 8 * sx );
++				const int chipW = (int)( 112 * sx ), chipH = (int)( 30 * sy ), gap = (int)( 8 * sx );
 +				const int cy = y + ( h - chipH ) / 2;
 +				if( capRow == i )
 +				{
