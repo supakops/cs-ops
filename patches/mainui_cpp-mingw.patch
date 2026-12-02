@@ -66,10 +66,10 @@ index db9e8bd..b7ac81f 100755
  	ui_background_stretch = EngFuncs::CvarRegister( "ui_background_stretch", "0", FCVAR_ARCHIVE );
  	ui_logohorizontal = EngFuncs::CvarRegister( "ui_logohorizontal", "0", FCVAR_ARCHIVE );
 diff --git a/BaseMenu.h b/BaseMenu.h
-index 31d9107..654d9cf 100755
+index 31d9107..03118f6 100755
 --- a/BaseMenu.h
 +++ b/BaseMenu.h
-@@ -291,27 +291,22 @@ void UI_LanGame_Menu( void );
+@@ -291,27 +291,23 @@ void UI_LanGame_Menu( void );
  void UI_ServerBrowser_Menu( void );
  void UI_PlayerSetup_Menu( void );
  void UI_Controls_Menu( void );
@@ -100,11 +100,12 @@ index 31d9107..654d9cf 100755
  
 +struct scrvardef_t;
 +scrvardef_t *UI_GetUserScriptVars( void );
++void UI_SyncUserScriptVars( void ); // CS:OPS: user.scr values = the cvars now, then saved
 +scrvardef_t *UI_GetServerScriptVars( void );
  bool UI_AdvUserOptions_IsAvailable( void );
  void UI_AdvUserOptions_Menu( void );
  bool UI_AdvServerOptions_IsAvailable( void );
-@@ -321,6 +316,7 @@ void UI_InputDevices_Menu( void );
+@@ -321,6 +317,7 @@ void UI_InputDevices_Menu( void );
  void UI_OpenUpdatePage(bool engine , bool preferstore);
  
  void UI_Crosshair_Menu( void );
@@ -112,7 +113,7 @@ index 31d9107..654d9cf 100755
  
  //
  //-----------------------------------------------------
-@@ -332,17 +328,6 @@ public:
+@@ -332,17 +329,6 @@ public:
  	gameinfo2_t m_gameinfo;
  };
  
@@ -2111,7 +2112,7 @@ index 237a633..7a4bf02 100644
  
  ADD_MENU( menu_creategame, CMenuCreateGame, UI_CreateGame_Menu );
 diff --git a/menus/Crosshair.cpp b/menus/Crosshair.cpp
-index 0aebc3b..30c344f 100644
+index 0aebc3b..24b7ed2 100644
 --- a/menus/Crosshair.cpp
 +++ b/menus/Crosshair.cpp
 @@ -1,6 +1,5 @@
@@ -2130,7 +2131,7 @@ index 0aebc3b..30c344f 100644
  
  See the GNU General Public License for more details.
  
-@@ -20,630 +19,319 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -20,630 +19,320 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -2992,6 +2993,7 @@ index 0aebc3b..30c344f 100644
 +		SL::AddOption( r, L( g_ClassicColors[i].name ), (float)i, g_ClassicColors[i].key );
 +	id[CMenuXhairPreview::I_CTRANS] = list.nrows;
 +	list.AddToggle( "Translucent", "cl_crosshair_translucent", true );
++	list.AddToggle( "Crosshair when spectating", "cl_observercrosshair", true ); // was in Settings > Game
 +
 +	EndPage();
 +
@@ -3258,10 +3260,10 @@ index 0000000..8aaeb11
 +
 +#endif
 diff --git a/menus/GameOptions.cpp b/menus/GameOptions.cpp
-index 202e98b..1b7c66b 100644
+index 202e98b..438b918 100644
 --- a/menus/GameOptions.cpp
 +++ b/menus/GameOptions.cpp
-@@ -19,187 +19,148 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,187 +19,152 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -3484,7 +3486,11 @@ index 202e98b..1b7c66b 100644
 +		// CS:OPS: options of little use today (asked to the maintainer): automatic
 +		// screenshots at map end, AutoHelp hints, 2003 performance settings
 +		// (smoke quality: fastsprites can also thin the smoke, max shells / puffs)
-+		static const char *hidden[] = { "hud_takesshots", "_ah", "fastsprites", "max_shells", "max_smokepuffs" };
++		// CS:OPS: and the ones that moved to their own page: radar type (Settings > HUD > Radar background),
++		// buy menu style and player names in the center (Settings > HUD), observer crosshair (Settings >
++		// Crosshair), weapon alignment (Settings > Video > Weapon view)
++		static const char *hidden[] = { "hud_takesshots", "_ah", "fastsprites", "max_shells", "max_smokepuffs",
++			"cl_radartype", "_vgui_menus", "hud_centerid", "cl_observercrosshair", "cl_righthand" };
 +		bool skip = false;
 +		for( size_t h = 0; h < sizeof( hidden ) / sizeof( hidden[0] ); h++ )
 +			if( !strcmp( var->name, hidden[h] ))
@@ -4260,10 +4266,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..0b37800
+index 0000000..48bd348
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,531 @@
+@@ -0,0 +1,536 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4778,8 +4784,13 @@ index 0000000..0b37800
 +	L::AddOption( r, "Top of the screen", 1 );
 +	list.AddToggle( "Team score in team colors", "hud_score_teamcolor", false );
 +	list.AddToggle( "Players alive", "hud_show_alive", true );
++	list.AddToggle( "Player names in the center", "hud_centerid", true ); // name of the player aimed at
 +
 +	list.AddHeader( "In-game menus" );
++	r = list.AddChoice( "Buy menu style", "_vgui_menus", 2 ); // was in Settings > Game
++	L::AddOption( r, "Old style (text)", 0 );
++	L::AddOption( r, "Classic (VGUI)", 1 );
++	L::AddOption( r, "Custom", 2 ); // single page buy menu
 +	list.AddSlider( "Custom menus: background (%)", "gui_bg_alpha", 0, 100, 5, 0, 50 ); // buy/team menus, scoreboard
 +
 +	EndPage();
@@ -8066,10 +8077,10 @@ index 4115084..1577d8f 100644
  
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..8324b8f
+index 0000000..19e9855
 --- /dev/null
 +++ b/menus/SettingsList.h
-@@ -0,0 +1,819 @@
+@@ -0,0 +1,822 @@
 +#ifndef SETTINGSLIST_H
 +#define SETTINGSLIST_H
 +
@@ -8378,6 +8389,9 @@ index 0000000..8324b8f
 +		}
 +		if( changed )
 +		{
++			// CS:OPS: options declared by the game (user.scr) can sit on any page: keep the
++			// file in sync with the cvars just written, or it would set them back at startup
++			UI_SyncUserScriptVars();
 +			EngFuncs::ClientCmd( false, "host_writeconfig\n" );
 +			Load(); // CS:OPS: a row can change other cvars (network preset): show the real values
 +		}
@@ -10271,10 +10285,10 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..4936c45 100644
+index c8713a1..cf0b37c 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
-@@ -19,35 +19,232 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,35 +19,235 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -10503,6 +10517,9 @@ index c8713a1..4936c45 100644
 +
 +	// weapon view: viewmodel_fov / viewmodel_offset_x,y,z (client + renderer), presets like CS:GO
 +	list.AddHeader( "Weapon view" );
++	r = list.AddChoice( "Weapon hand", "cl_righthand", 1 ); // was in Settings > Game
++	L::AddOption( r, "Left", 0 );
++	L::AddOption( r, "Right", 1 );
 +	r = list.AddChoice( "Weapon position", "viewmodel_fov", 0 );
 +	L::AddOption( r, "Classic", 0 );
 +	L::AddOption( r, "Desktop", 1 );
@@ -12327,10 +12344,10 @@ index c413e90..a3a3732 100644
  			text.SetText( txt );
  
 diff --git a/menus/dynamic/ScriptMenu.cpp b/menus/dynamic/ScriptMenu.cpp
-index 2c601f7..e1b7195 100644
+index 2c601f7..63b9398 100644
 --- a/menus/dynamic/ScriptMenu.cpp
 +++ b/menus/dynamic/ScriptMenu.cpp
-@@ -565,3 +565,13 @@ bool UI_AdvServerOptions_IsAvailable()
+@@ -565,3 +565,25 @@ bool UI_AdvServerOptions_IsAvailable()
  {
  	return menu_serveroptions->m_pVars != NULL;
  }
@@ -12343,6 +12360,18 @@ index 2c601f7..e1b7195 100644
 +scrvardef_t *UI_GetServerScriptVars()
 +{
 +	return menu_serveroptions ? menu_serveroptions->m_pVars : NULL;
++}
++
++// CS:OPS: user.scr takes the values of the cvars now (they may be set from any settings page), then is saved
++void UI_SyncUserScriptVars( void )
++{
++	for( scrvardef_t *var = UI_GetUserScriptVars(); var; var = var->next )
++	{
++		const char *v = EngFuncs::GetCvarString( var->name );
++		if( v && var->type != T_STRING )
++			Q_strncpy( var->value, v, sizeof( var->value ));
++	}
++	UI_SaveScriptConfig();
 +}
 diff --git a/udll_int.cpp b/udll_int.cpp
 index b0b01ec..1c2864b 100644

@@ -24,7 +24,6 @@ cstrike/addons/yapb/data/graph/**
 # cstrike/addons/yapb/data/train/** : bot learning data, rewritten by the game while bots play: not published
 cstrike/mm_server.cfg
 cstrike/mm_warmup.cfg
-cstrike/mmami.cfg
 !**/*.log
 !**/logs/**
 !**/.gitkeep

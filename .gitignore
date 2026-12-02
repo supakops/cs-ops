@@ -6,3 +6,4 @@ captures_chatgpt/
 dist/
 beta_test/
 tools/launcher/*.exe
+__pycache__/
