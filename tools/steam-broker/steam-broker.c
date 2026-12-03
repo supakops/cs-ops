@@ -107,6 +107,12 @@ static struct
 	int      (__cdecl *DeleteLobbyData)( void *, uint64_t, const char * );
 	void     (__cdecl *RequestFriendRichPresence)( void *, uint64_t );
 
+	/* avatars (scoreboard) */
+	unsigned char (__cdecl *RequestUserInformation)( void *, uint64_t, unsigned char );
+	int      (__cdecl *GetMediumFriendAvatar)( void *, uint64_t );
+	unsigned char (__cdecl *GetImageSize)( void *, int, uint32_t *, uint32_t * );
+	unsigned char (__cdecl *GetImageRGBA)( void *, int, uint8_t *, int );
+
 	/* server browser: the Steam list of game servers (ISteamMatchmakingServers) */
 	void *servers;
 	void    *(__cdecl *RequestInternetServerList)( void *, uint32_t, void **, uint32_t, void * );
@@ -256,6 +262,10 @@ static int SteamInit( int app_id )
 		MM_SYM( GetFriendRichPresence, "SteamAPI_ISteamFriends_GetFriendRichPresence" );
 		MM_SYM( DeleteLobbyData, "SteamAPI_ISteamMatchmaking_DeleteLobbyData" );
 		MM_SYM( RequestFriendRichPresence, "SteamAPI_ISteamFriends_RequestFriendRichPresence" );
+		MM_SYM( RequestUserInformation, "SteamAPI_ISteamFriends_RequestUserInformation" );
+		MM_SYM( GetMediumFriendAvatar, "SteamAPI_ISteamFriends_GetMediumFriendAvatar" );
+		MM_SYM( GetImageSize, "SteamAPI_ISteamUtils_GetImageSize" );
+		MM_SYM( GetImageRGBA, "SteamAPI_ISteamUtils_GetImageRGBA" );
 		steam.RequestInternetServerList = (void *)GetProcAddress( steam.dll, "SteamAPI_ISteamMatchmakingServers_RequestInternetServerList" );
 		steam.GetServerDetails = (void *)GetProcAddress( steam.dll, "SteamAPI_ISteamMatchmakingServers_GetServerDetails" );
 		steam.GetServerCount = (void *)GetProcAddress( steam.dll, "SteamAPI_ISteamMatchmakingServers_GetServerCount" );
@@ -2495,6 +2505,142 @@ done:
 	return 0;
 }
 
+/*
+CS:OPS: Steam avatars for the scoreboard. "sb_avatar <steamid64>" asks for one;
+the broker writes it as <game folder>\<gamedir>\avatars\<steamid64>.tga (64x64)
+and the game loads it from there. Avatars already on disk for less than a day are
+not fetched again.
+*/
+static char av_gamedir[64] = "cstrike";
+static struct { uint64_t id; DWORD start; int asked; } av_q[64];
+static int av_n;
+
+static void Avatar_Path( uint64_t id, char *out, size_t len, int dironly )
+{
+	char exe[MAX_PATH], *slash;
+	GetModuleFileNameA( NULL, exe, sizeof( exe ));
+	if(( slash = strrchr( exe, '\\' ))) *slash = 0;
+	if( dironly )
+		snprintf( out, len, "%s\\%s\\avatars", exe, av_gamedir );
+	else
+		snprintf( out, len, "%s\\%s\\avatars\\%llu.tga", exe, av_gamedir, (unsigned long long)id );
+}
+
+static int Avatar_Fresh( uint64_t id )
+{
+	char path[MAX_PATH];
+	WIN32_FILE_ATTRIBUTE_DATA fa;
+	Avatar_Path( id, path, sizeof( path ), 0 );
+	if( !GetFileAttributesExA( path, GetFileExInfoStandard, &fa ))
+		return 0;
+	FILETIME now;
+	GetSystemTimeAsFileTime( &now );
+	const uint64_t t = ((uint64_t)fa.ftLastWriteTime.dwHighDateTime << 32 ) | fa.ftLastWriteTime.dwLowDateTime;
+	const uint64_t n = ((uint64_t)now.dwHighDateTime << 32 ) | now.dwLowDateTime;
+	return n - t < 24ULL * 3600 * 10000000ULL;
+}
+
+static void Avatar_Request( const char *arg )
+{
+	const uint64_t id = _strtoui64( arg, NULL, 10 );
+	if(( id >> 32 ) != 0x01100001ULL || !( id & 0xFFFFFFFFULL )) /* individual accounts of the public universe */
+		return;
+	if( Avatar_Fresh( id ))
+		return;
+	for( int i = 0; i < av_n; i++ )
+		if( av_q[i].id == id )
+			return;
+	if( av_n >= (int)( sizeof( av_q ) / sizeof( av_q[0] )))
+		return;
+	av_q[av_n].id = id;
+	av_q[av_n].start = GetTickCount( );
+	av_q[av_n].asked = 0;
+	av_n++;
+}
+
+static int Avatar_Save( uint64_t id, int img )
+{
+	uint32_t w = 0, h = 0;
+	if( !steam.GetImageSize( steam.utils, img, &w, &h ) || !w || !h || w > 256 || h > 256 )
+		return 0;
+	uint8_t *rgba = (uint8_t *)malloc( w * h * 4 );
+	if( !rgba )
+		return 0;
+	if( !steam.GetImageRGBA( steam.utils, img, rgba, (int)( w * h * 4 )))
+	{
+		free( rgba );
+		return 0;
+	}
+	char dir[MAX_PATH], path[MAX_PATH], tmp[MAX_PATH + 8];
+	Avatar_Path( id, dir, sizeof( dir ), 1 );
+	CreateDirectoryA( dir, NULL );
+	Avatar_Path( id, path, sizeof( path ), 0 );
+	snprintf( tmp, sizeof( tmp ), "%s.part", path );
+	FILE *f = fopen( tmp, "wb" );
+	if( !f )
+	{
+		free( rgba );
+		return 0;
+	}
+	/* uncompressed 32-bit TGA, rows from the top */
+	uint8_t hdr[18] = { 0 };
+	hdr[2] = 2;
+	hdr[12] = w & 0xFF; hdr[13] = w >> 8;
+	hdr[14] = h & 0xFF; hdr[15] = h >> 8;
+	hdr[16] = 32;
+	hdr[17] = 0x28; /* 8 alpha bits, top-left origin */
+	fwrite( hdr, 1, sizeof( hdr ), f );
+	for( uint32_t i = 0; i < w * h; i++ )
+	{
+		const uint8_t px[4] = { rgba[i * 4 + 2], rgba[i * 4 + 1], rgba[i * 4], rgba[i * 4 + 3] };
+		fwrite( px, 1, 4, f );
+	}
+	fclose( f );
+	free( rgba );
+	if( !MoveFileExA( tmp, path, MOVEFILE_REPLACE_EXISTING ))
+	{
+		DeleteFileA( tmp );
+		return 0;
+	}
+	return 1;
+}
+
+static void Avatar_Tick( void )
+{
+	if( !av_n )
+		return;
+	if( !steam.friends || !steam.utils || !steam.RequestUserInformation || !steam.GetMediumFriendAvatar
+		|| !steam.GetImageSize || !steam.GetImageRGBA )
+	{
+		av_n = 0;
+		return;
+	}
+	const DWORD now = GetTickCount( );
+	for( int i = 0; i < av_n; )
+	{
+		int done = 0;
+		if( !av_q[i].asked )
+		{
+			/* loads the avatar of a player who is not a friend (false: name only is not enough) */
+			steam.RequestUserInformation( steam.friends, av_q[i].id, 0 );
+			av_q[i].asked = 1;
+		}
+		const int img = steam.GetMediumFriendAvatar( steam.friends, av_q[i].id );
+		if( img > 0 )
+		{
+			if( !Avatar_Save( av_q[i].id, img ))
+				Log( "avatar %llu: could not be saved", (unsigned long long)av_q[i].id );
+			done = 1;
+		}
+		else if( now - av_q[i].start > 15000 ) /* no avatar (or Steam does not answer) */
+			done = 1;
+		if( done )
+			av_q[i] = av_q[--av_n];
+		else
+			i++;
+	}
+}
+
 static void CleanupTicket( session_t *s )
 {
 	if( s->state == ST_TICKET && steam.user )
@@ -2511,7 +2657,8 @@ static result_t HandleCommand( session_t *s, char *text )
 	while( *rest && *rest != ' ' && *rest != '\t' && *rest != '\n' ) rest++;
 	if( *rest ) *rest++ = 0;
 
-	Log( "got %s", text );
+	if( strcmp( text, "sb_avatar" ))
+		Log( "got %s", text );
 
 	if( !strcmp( text, "sb_gamedir" ))
 	{
@@ -2519,6 +2666,8 @@ static result_t HandleCommand( session_t *s, char *text )
 		if( s->state != ST_IDLE ) { Log( "error: session already active" ); return RES_ERROR; }
 		if( sscanf( rest, "%255s", gamedir ) != 1 ) { Log( "error: missing gamedir" ); return RES_ERROR; }
 		int app = AppIdForGamedir( gamedir );
+		if( !strpbrk( gamedir, "\\/:." ))
+			snprintf( av_gamedir, sizeof( av_gamedir ), "%s", gamedir );
 		Log( "activating session for gamedir \"%s\" (AppID %d)", gamedir, app );
 		if( steam.app_id && steam.app_id != app ) { Log( "error: already initialized with another AppID" ); return RES_ERROR; }
 		if( !steam.app_id && !SteamInit( app ))
@@ -2697,6 +2846,13 @@ static result_t HandleCommand( session_t *s, char *text )
 		return RES_CONTINUE;
 	}
 
+	if( !strcmp( text, "sb_avatar" ))
+	{
+		if( s->state != ST_IDLE && steam.app_id )
+			Avatar_Request( rest );
+		return RES_CONTINUE;
+	}
+
 	if( !strcmp( text, "sb_mm_slist" ))
 	{
 		char line[96];
@@ -2814,7 +2970,10 @@ static result_t RunSession( session_t *s )
 	for( ;; )
 	{
 		if( steam.app_id )
+		{
 			steam.RunCallbacks( );
+			Avatar_Tick( );
+		}
 		Helper_Poll( s );
 		if( s->state != ST_IDLE )
 			AM_Tick( s );

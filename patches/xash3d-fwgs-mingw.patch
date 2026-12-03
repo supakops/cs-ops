@@ -889,7 +889,7 @@ index 48a7c27..59de40a 100644
  
  	VGui_Shutdown();
 diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
-index 51b5def..4aa0157 100644
+index 51b5def..bd493db 100644
 --- a/engine/client/cl_steam.c
 +++ b/engine/client/cl_steam.c
 @@ -14,6 +14,7 @@ GNU General Public License for more details.
@@ -1295,7 +1295,7 @@ index 51b5def..4aa0157 100644
  	// update state machine
  	switch( broker.state )
  	{
-@@ -519,8 +880,151 @@ void SteamBroker_Frame( void )
+@@ -519,8 +880,162 @@ void SteamBroker_Frame( void )
  	}
  }
  
@@ -1410,6 +1410,16 @@ index 51b5def..4aa0157 100644
 +	SteamBroker_SendText( "sb_mm_reconnect" );
 +}
 +
++// CS:OPS: the scoreboard asks for the Steam avatar of a player (the broker writes avatars/<steamid64>.tga)
++static void SteamBroker_Avatar_f( void )
++{
++	char buf[64];
++	if( Cmd_Argc() != 2 )
++		return;
++	Q_snprintf( buf, sizeof( buf ), "sb_avatar %s", Cmd_Argv( 1 ));
++	SteamBroker_SendText( buf );
++}
++
 +static void SteamBroker_MatchmakingCancel_f( void )
 +{
 +	if( broker.state == SBRK_STATE_CONNECTED )
@@ -1433,6 +1443,7 @@ index 51b5def..4aa0157 100644
 +	Cvar_RegisterVariable( &mm_party );
 +	Cvar_RegisterVariable( &mm_friends );
 +	Cvar_RegisterVariable( &mm_invite );
++	Cmd_AddCommand( "cl_steam_avatar", SteamBroker_Avatar_f, "asks the Steam broker for the avatar of a player (steamid64)" );
 +	Cmd_AddCommand( "mm_presence", SteamBroker_Presence_f, "party: start the background matchmaking helper (friends list, invites)" );
 +	Cmd_AddCommand( "mm_party_invite", SteamBroker_PartyInvite_f, "party: invite a Steam friend (steamid64) to search together" );
 +	Cmd_AddCommand( "mm_party_accept", SteamBroker_PartyAccept_f, "party: join the party you were invited to" );
