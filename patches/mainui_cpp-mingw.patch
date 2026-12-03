@@ -246,6 +246,37 @@ index 5a5e59b..16a18e3 100644
  #endif
  
  // like gettext's N_(), marks a key for dictgen.py where L() can't be called yet, e.g. in constant tables
+diff --git a/WindowSystem.cpp b/WindowSystem.cpp
+index c7f5e06..cdef732 100644
+--- a/WindowSystem.cpp
++++ b/WindowSystem.cpp
+@@ -278,6 +278,26 @@ void CWindowStack::Remove( CMenuBaseWindow *menu )
+ 	if( stack.Count() > min )
+ 	{
+ 		SetBits( menu->iFlags, QMF_CLOSING );
++
++		// CS:OPS: the last in-game window (team, class, buy menu) is closed: empty the stack now.
++		// Update() never removes the active window, so a closed window stayed in the stack and
++		// the client menus still counted as open: after the pause menu, the keys and the mouse
++		// went on going to the (invisible) menu instead of the game.
++		if( this != &uiStatic.menu )
++		{
++			bool others = false;
++			FOR_EACH_LL( stack, j )
++				if( !FBitSet( stack[j]->iFlags, QMF_CLOSING ))
++					others = true;
++			if( !others )
++			{
++				FOR_EACH_LL( stack, j )
++					ClearBits( stack[j]->iFlags, QMF_CLOSING );
++				Clean();
++				return;
++			}
++		}
++
+ 		FOR_EACH_LL_BACK( stack, i )
+ 		{
+ 			if( !FBitSet( stack[i]->iFlags, QMF_CLOSING ))
 diff --git a/controls/BackgroundBitmap.cpp b/controls/BackgroundBitmap.cpp
 index 3c067e0..f44d568 100644
 --- a/controls/BackgroundBitmap.cpp
