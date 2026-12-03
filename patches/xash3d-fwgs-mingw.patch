@@ -889,7 +889,7 @@ index 48a7c27..59de40a 100644
  
  	VGui_Shutdown();
 diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
-index 51b5def..bd493db 100644
+index 51b5def..e7c9359 100644
 --- a/engine/client/cl_steam.c
 +++ b/engine/client/cl_steam.c
 @@ -14,6 +14,7 @@ GNU General Public License for more details.
@@ -900,7 +900,7 @@ index 51b5def..bd493db 100644
  #include "common.h"
  #include "client.h"
  #include "net_ws.h"
-@@ -45,6 +46,25 @@ GNU General Public License for more details.
+@@ -45,6 +46,26 @@ GNU General Public License for more details.
  #define SBRK_CONNECT_RETRY_DELAY	5.0
  #define SBRK_TICKET_SIZE_MAX 		2048
  
@@ -917,6 +917,7 @@ index 51b5def..bd493db 100644
 +static CVAR_DEFINE_AUTO( mm_elo, "1000", 0, "matchmaking: player ELO, set by the client from its signed match history" );
 +static CVAR_DEFINE_AUTO( mm_status, "idle", FCVAR_READ_ONLY, "matchmaking state: idle, searching <n> <size> <ping>, confirm <left> <accepted> <players> <me>, found ..., error ..." );
 +static CVAR_DEFINE_AUTO( mm_party, "none", FCVAR_READ_ONLY, "party (Steam lobby of friends searching together): none | <leader> <me-leader> <n> <id:name,...>" );
++static CVAR_DEFINE_AUTO( mm_favs, "", FCVAR_READ_ONLY, "import of the Steam favorite servers: busy | <count> (written to steam_favorites.lst) | -1 (not available)" );
 +static CVAR_DEFINE_AUTO( mm_friends, "", FCVAR_READ_ONLY, "online Steam friends running cstest: <id:name,...>" );
 +static CVAR_DEFINE_AUTO( mm_invite, "none", FCVAR_READ_ONLY, "pending party invite: none | <lobby> <leader name>" );
 +static CVAR_DEFINE_AUTO( mm_inmatch, "0", FCVAR_READ_ONLY, "1 while playing a ranked (matchmaking) match, read by the client to record the result" );
@@ -926,7 +927,7 @@ index 51b5def..bd493db 100644
  static CVAR_DEFINE_AUTO( cl_steam_broker_addr, "127.0.0.1:27420", FCVAR_PRIVILEGED|FCVAR_ARCHIVE, "address of steam broker instance" );
  
  typedef enum
-@@ -210,6 +230,232 @@ static qboolean SteamBroker_SendFrame( const char *payload, size_t payload_size
+@@ -210,6 +231,286 @@ static qboolean SteamBroker_SendFrame( const char *payload, size_t payload_size
  	return true;
  }
  
@@ -999,8 +1000,62 @@ index 51b5def..bd493db 100644
 +	NET_QueryServerByAddress( adr, PROTO_GOLDSRC );
 +}
 +
++// CS:OPS: favorite servers of the Steam account ("fav <ip:port>" lines, then "favdone <n>")
++static char favs_buf[8192];
++static size_t favs_len;
++
++static void SteamBroker_ImportFavorites_f( void )
++{
++	char buf[64];
++	favs_len = 0;
++	favs_buf[0] = 0;
++	if( broker.state != SBRK_STATE_CONNECTED )
++	{
++		Cvar_FullSet( mm_favs.name, "-1", mm_favs.flags );
++		return;
++	}
++	Cvar_FullSet( mm_favs.name, "busy", mm_favs.flags );
++	Q_snprintf( buf, sizeof( buf ), "sb_mm_favs %s", GI->gamefolder );
++	SteamBroker_SendText( buf );
++}
++
 +static void SteamBroker_MatchmakingStatus( const char *line )
 +{
++	if( !Q_strncmp( line, "fav ", 4 ))
++	{
++		netadr_t adr;
++		char entry[96];
++		// only real addresses: written as "<ip:port> gs" (format of favorite_servers.lst)
++		if( NET_StringToAdr( line + 4, &adr ))
++		{
++			int n = Q_snprintf( entry, sizeof( entry ), "%s gs\n", line + 4 );
++			if( n > 0 && favs_len + n < sizeof( favs_buf ))
++			{
++				memcpy( favs_buf + favs_len, entry, n + 1 );
++				favs_len += n;
++			}
++		}
++		return;
++	}
++	if( !Q_strncmp( line, "favdone", 7 ))
++	{
++		int count = line[7] ? Q_atoi( line + 8 ) : -1;
++		if( count >= 0 )
++		{
++			file_t *f = FS_Open( "steam_favorites.lst", "wb", true );
++			if( f )
++			{
++				FS_Write( f, favs_buf, favs_len );
++				FS_Close( f );
++			}
++			else count = -1;
++		}
++		Con_Reportf( "Steam favorite servers: %d\n", count );
++		Cvar_FullSet( mm_favs.name, va( "%d", count ), mm_favs.flags );
++		favs_len = 0;
++		return;
++	}
++
 +	// CS:OPS: server browser lines
 +	if( !Q_strncmp( line, "sl ", 3 ))
 +	{
@@ -1159,7 +1214,7 @@ index 51b5def..bd493db 100644
  static qboolean SteamBroker_ProcessFrame( void )
  {
  	if( broker.rx_buffer_pos < SBRK_FRAME_HEADER_SIZE + SBRK_FRAME_LENGTH_SIZE )
-@@ -236,6 +482,21 @@ static qboolean SteamBroker_ProcessFrame( void )
+@@ -236,6 +537,21 @@ static qboolean SteamBroker_ProcessFrame( void )
  	if( MSG_GetNumBytesLeft( &sb ) < payload_size )
  		return false; // need more data
  
@@ -1181,7 +1236,7 @@ index 51b5def..bd493db 100644
  	char response_header[SBRK_RESPONSE_HEADER_SIZE];
  	if( MSG_ReadBytes( &sb, response_header, sizeof( response_header ), SBRK_RESPONSE_HEADER_SIZE ))
  	{
-@@ -331,6 +592,16 @@ static void SteamBroker_HandleDataRx( void )
+@@ -331,6 +647,16 @@ static void SteamBroker_HandleDataRx( void )
  	{
  		Con_Printf( S_NOTE "%s: connection closed by broker\n", __func__ );
  		SteamBroker_Disconnect( );
@@ -1198,7 +1253,7 @@ index 51b5def..bd493db 100644
  		return;
  	}
  
-@@ -501,6 +772,96 @@ void SteamBroker_Frame( void )
+@@ -501,6 +827,96 @@ void SteamBroker_Frame( void )
  	if( Q_stricmp( cl_ticket_generator.string, "steam" ) != 0 )
  		return;
  
@@ -1295,7 +1350,7 @@ index 51b5def..bd493db 100644
  	// update state machine
  	switch( broker.state )
  	{
-@@ -519,8 +880,162 @@ void SteamBroker_Frame( void )
+@@ -519,8 +935,164 @@ void SteamBroker_Frame( void )
  	}
  }
  
@@ -1442,6 +1497,8 @@ index 51b5def..bd493db 100644
 +	Cvar_RegisterVariable( &mm_matchdone );
 +	Cvar_RegisterVariable( &mm_party );
 +	Cvar_RegisterVariable( &mm_friends );
++	Cvar_RegisterVariable( &mm_favs );
++	Cmd_AddCommand( "mm_import_favorites", SteamBroker_ImportFavorites_f, "copies the favorite servers of the Steam account to steam_favorites.lst (mm_favs gives the count)" );
 +	Cvar_RegisterVariable( &mm_invite );
 +	Cmd_AddCommand( "cl_steam_avatar", SteamBroker_Avatar_f, "asks the Steam broker for the avatar of a player (steamid64)" );
 +	Cmd_AddCommand( "mm_presence", SteamBroker_Presence_f, "party: start the background matchmaking helper (friends list, invites)" );

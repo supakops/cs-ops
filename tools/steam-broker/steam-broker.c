@@ -107,6 +107,10 @@ static struct
 	int      (__cdecl *DeleteLobbyData)( void *, uint64_t, const char * );
 	void     (__cdecl *RequestFriendRichPresence)( void *, uint64_t );
 
+	/* favorite servers (server browser import) */
+	int      (__cdecl *GetFavoriteGameCount)( void * );
+	unsigned char (__cdecl *GetFavoriteGame)( void *, int, uint32_t *, uint32_t *, uint16_t *, uint16_t *, uint32_t *, uint32_t * );
+
 	/* avatars (scoreboard) */
 	unsigned char (__cdecl *RequestUserInformation)( void *, uint64_t, unsigned char );
 	int      (__cdecl *GetMediumFriendAvatar)( void *, uint64_t );
@@ -262,6 +266,8 @@ static int SteamInit( int app_id )
 		MM_SYM( GetFriendRichPresence, "SteamAPI_ISteamFriends_GetFriendRichPresence" );
 		MM_SYM( DeleteLobbyData, "SteamAPI_ISteamMatchmaking_DeleteLobbyData" );
 		MM_SYM( RequestFriendRichPresence, "SteamAPI_ISteamFriends_RequestFriendRichPresence" );
+		MM_SYM( GetFavoriteGameCount, "SteamAPI_ISteamMatchmaking_GetFavoriteGameCount" );
+		MM_SYM( GetFavoriteGame, "SteamAPI_ISteamMatchmaking_GetFavoriteGame" );
 		MM_SYM( RequestUserInformation, "SteamAPI_ISteamFriends_RequestUserInformation" );
 		MM_SYM( GetMediumFriendAvatar, "SteamAPI_ISteamFriends_GetMediumFriendAvatar" );
 		MM_SYM( GetImageSize, "SteamAPI_ISteamUtils_GetImageSize" );
@@ -2328,6 +2334,122 @@ static void __cdecl SL_Complete( slresp_t *self, void *req, int response )
 static const slvtbl_t sl_vtbl = { SL_Responded, SL_Failed, SL_Complete };
 static slresp_t sl_resp = { &sl_vtbl };
 
+/* ----------------------------------------------------------------------- */
+/* favorite servers of the Steam account, for the server browser import:   */
+/* "fav <ip:port>" lines for the game's AppID, then "favdone <count>".      */
+/* Steam's API first; its file (userdata\<account>\7\remote\              */
+/* serverbrowser_hist.vdf) when the API gives nothing.                      */
+/* ----------------------------------------------------------------------- */
+static int Favs_FromVdf( int app )
+{
+	char steamPath[MAX_PATH] = "", path[MAX_PATH * 2];
+	DWORD len = sizeof( steamPath );
+	HKEY key;
+	if( RegOpenKeyExA( HKEY_CURRENT_USER, "Software\\Valve\\Steam", 0, KEY_READ, &key ) != ERROR_SUCCESS )
+		return 0;
+	if( RegQueryValueExA( key, "SteamPath", NULL, NULL, (BYTE *)steamPath, &len ) != ERROR_SUCCESS )
+		steamPath[0] = 0;
+	RegCloseKey( key );
+	if( !steamPath[0] || !steam.user )
+		return 0;
+	const uint32_t account = (uint32_t)( steam.GetSteamID( steam.user ) & 0xFFFFFFFFULL );
+	snprintf( path, sizeof( path ), "%s/userdata/%u/7/remote/serverbrowser_hist.vdf", steamPath, account );
+	FILE *f = fopen( path, "rb" );
+	if( !f )
+		return 0;
+	static char data[1 << 20];
+	size_t n = fread( data, 1, sizeof( data ) - 1, f );
+	fclose( f );
+	data[n] = 0;
+
+	/* KeyValues text: "Filters" { "Favorites" { "0" { "address" "ip:port" "appID" "10" ... } } "History" {...} } */
+	char tok[256], lastKey[256] = "", addr[128] = "";
+	int depth = 0, favDepth = -1, appId = -1, count = 0;
+	const char *p = data;
+	while( *p )
+	{
+		if( *p == '"' )
+		{
+			const char *e = strchr( p + 1, '"' );
+			if( !e ) break;
+			size_t l = (size_t)( e - p - 1 );
+			if( l >= sizeof( tok )) l = sizeof( tok ) - 1;
+			memcpy( tok, p + 1, l );
+			tok[l] = 0;
+			p = e + 1;
+			if( lastKey[0] )
+			{
+				/* value of lastKey */
+				if( favDepth >= 0 && depth == favDepth + 2 )
+				{
+					if( !_stricmp( lastKey, "address" )) snprintf( addr, sizeof( addr ), "%s", tok );
+					else if( !_stricmp( lastKey, "appID" )) appId = atoi( tok );
+				}
+				lastKey[0] = 0;
+			}
+			else
+				snprintf( lastKey, sizeof( lastKey ), "%s", tok );
+		}
+		else if( *p == '{' )
+		{
+			/* lastKey is the name of this block */
+			if( depth == 1 && !_stricmp( lastKey, "Favorites" ))
+				favDepth = depth;
+			if( favDepth >= 0 && depth == favDepth + 1 )
+			{
+				addr[0] = 0;
+				appId = -1;
+			}
+			lastKey[0] = 0;
+			depth++;
+			p++;
+		}
+		else if( *p == '}' )
+		{
+			depth--;
+			if( favDepth >= 0 && depth == favDepth + 1 && addr[0] && appId == app )
+			{
+				printf( "fav %s\n", addr );
+				count++;
+			}
+			if( depth == favDepth )
+				favDepth = -1;
+			lastKey[0] = 0;
+			p++;
+		}
+		else
+			p++;
+	}
+	Log( "favorites: %d from %s", count, path );
+	return count;
+}
+
+static void Favs_List( const char *gamedir )
+{
+	const int app = AppIdForGamedir( gamedir );
+	int count = 0;
+	if( steam.mm && steam.GetFavoriteGameCount && steam.GetFavoriteGame )
+	{
+		const int total = steam.GetFavoriteGameCount( steam.mm );
+		for( int i = 0; i < total; i++ )
+		{
+			uint32_t appid = 0, ip = 0, flags = 0, last = 0;
+			uint16_t port = 0, qport = 0;
+			if( !steam.GetFavoriteGame( steam.mm, i, &appid, &ip, &port, &qport, &flags, &last ))
+				continue;
+			if( (int)appid != app || !( flags & 1 ) || !ip || !port ) /* 1: favorite (2 is the history) */
+				continue;
+			printf( "fav %u.%u.%u.%u:%u\n", ( ip >> 24 ) & 255, ( ip >> 16 ) & 255, ( ip >> 8 ) & 255, ip & 255, port );
+			count++;
+		}
+		Log( "favorites: %d of %d from Steam (AppID %d)", count, total, app );
+	}
+	if( !count )
+		count = Favs_FromVdf( app );
+	printf( "favdone %d\n", count );
+	fflush( stdout );
+}
+
 static void SL_Request( const char *gamedir )
 {
 	if( !steam.servers || !steam.RequestInternetServerList )
@@ -2432,6 +2554,8 @@ static int RunMMHelper( void )
 				Party_Command( line );
 			else if( !strcmp( line, "presence" ))
 				;
+			else if( !strncmp( line, "favs", 4 ))
+				Favs_List( line[4] == ' ' ? line + 5 : "cstrike" );
 			else if( !strncmp( line, "slist", 5 ))
 				SL_Request( line[5] == ' ' ? line + 6 : "cstrike" );
 			else if( !strcmp( line, "hostcheck" ))
@@ -2843,6 +2967,22 @@ static result_t HandleCommand( session_t *s, char *text )
 		char line[64];
 		snprintf( line, sizeof( line ), "serve %d", atoi( rest ));
 		Helper_Write( line );
+		return RES_CONTINUE;
+	}
+
+	if( !strcmp( text, "sb_mm_favs" ))
+	{
+		char line[96];
+		if( Helper_Start( ))
+		{
+			snprintf( line, sizeof( line ), "favs %s", rest && *rest ? rest : "cstrike" );
+			Helper_Write( line );
+		}
+		else
+		{
+			const char *msg = "sb_mm\nfavdone -1";
+			SendFrame( s->sock, msg, (uint16_t)strlen( msg ));
+		}
 		return RES_CONTINUE;
 	}
 
