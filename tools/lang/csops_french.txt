@@ -103,7 +103,7 @@
 "Radar background"	"Fond du radar"
 "In-game menus"	"Menus en jeu"
 "Player names in the center"	"Noms des joueurs au centre"
-"Custom: Steam avatars in the scoreboard"	"Personnalisé : avatars Steam dans le tableau des scores"
+"Steam avatars in the scoreboard"	"Avatars Steam dans le tableau des scores"
 "Old style (text)"	"Ancien style (texte)"
 "Classic (VGUI)"	"Classique (VGUI)"
 "Team score position"	"Position du score des équipes"

@@ -1545,7 +1545,7 @@ index f088a47..eb39276 100644
  	m_iFlashAlpha = reader.ReadByte();
  	m_fFlashRate = reader.ReadShort() * 0.01;
 diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
-index 598f8ea..2102fad 100644
+index 598f8ea..6d1f714 100644
 --- a/cl_dll/hud/scoreboard.cpp
 +++ b/cl_dll/hud/scoreboard.cpp
 @@ -39,6 +39,19 @@ int g_iUser2;
@@ -1568,21 +1568,22 @@ index 598f8ea..2102fad 100644
  
  // X positions
  
-@@ -128,9 +141,13 @@ static struct Column
+@@ -128,9 +141,14 @@ static struct Column
  
  //#include "vgui_TeamFortressViewport.h"
  
 +static cvar_t *hud_scoreboard_avatars;
 +static void SB_ResetAvatars( void );
++static void SB_DrawAvatar( int i, int x, int y, int size, bool dead );
 +
  int CHudScoreboard :: Init( void )
  {
  	gHUD.AddHudElem( this );
-+	hud_scoreboard_avatars = CVAR_CREATE( "hud_scoreboard_avatars", "1", FCVAR_ARCHIVE ); // Steam avatars (Custom scoreboard)
++	hud_scoreboard_avatars = CVAR_CREATE( "hud_scoreboard_avatars", "1", FCVAR_ARCHIVE ); // Steam avatars in the scoreboard
  
  	// Hook messages & commands here
  	HOOK_COMMAND( gHUD.m_Scoreboard, "+showscores", ShowScores );
-@@ -154,6 +171,8 @@ int CHudScoreboard :: Init( void )
+@@ -154,6 +172,8 @@ int CHudScoreboard :: Init( void )
  
  int CHudScoreboard :: VidInit( void )
  {
@@ -1591,7 +1592,7 @@ index 598f8ea..2102fad 100644
  	xstart = ScreenWidth * 0.125f;
  	xend = ScreenWidth - xstart;
  	ystart = 100;
-@@ -165,6 +184,8 @@ int CHudScoreboard :: VidInit( void )
+@@ -165,6 +185,8 @@ int CHudScoreboard :: VidInit( void )
  	return 1;
  }
  
@@ -1600,7 +1601,7 @@ index 598f8ea..2102fad 100644
  void CHudScoreboard :: InitHUDData( void )
  {
  	memset( g_PlayerExtraInfo, 0, sizeof g_PlayerExtraInfo );
-@@ -173,6 +194,7 @@ void CHudScoreboard :: InitHUDData( void )
+@@ -173,6 +195,7 @@ void CHudScoreboard :: InitHUDData( void )
  	m_iPlayerNum = 0;
  	m_iNumTeams = 0;
  	memset( g_TeamInfo, 0, sizeof g_TeamInfo );
@@ -1608,7 +1609,7 @@ index 598f8ea..2102fad 100644
  
  	for ( int i = 1; i <= MAX_PLAYERS; i++ )
  	{
-@@ -206,8 +228,9 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
+@@ -206,8 +229,9 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
  	return false;
  }
  
@@ -1620,7 +1621,7 @@ index 598f8ea..2102fad 100644
  
  int CHudScoreboard :: Draw( float flTime )
  {
-@@ -246,22 +269,9 @@ int CHudScoreboard :: Draw( float flTime )
+@@ -246,22 +270,9 @@ int CHudScoreboard :: Draw( float flTime )
  	return DrawScoreboard(flTime);
  }
  
@@ -1645,7 +1646,7 @@ index 598f8ea..2102fad 100644
  	g_Columns[COL_PING] = Column( xend - 15, Localize( "#PlayerPing" ) );
  	g_Columns[COL_PING].end = min( g_Columns[COL_PING].end, g_Columns[COL_PING].start - DrawUtils::HudStringLen( "9999" ) );
  
-@@ -278,10 +288,64 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
+@@ -278,10 +289,64 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
  	g_Columns[COL_HP].end = min( g_Columns[COL_HP].end, g_Columns[COL_HP].start - DrawUtils::HudStringLen( "999999" ) );
  
  	g_Columns[COL_ATTRIB] = Column( g_Columns[COL_HP].end - 10 );
@@ -1711,7 +1712,23 @@ index 598f8ea..2102fad 100644
  
  	// print the heading line
  
-@@ -544,11 +608,11 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
+@@ -535,7 +600,14 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
+ 			FillRGBABlend( xstart, ypos, xend - xstart, ROW_GAP, 255, 255, 255, 15 );
+ 		}
+ 
+-		DrawUtils::DrawHudString( g_Columns[COL_NAME].start + nameoffset, ypos, g_Columns[COL_NAME].start + 350, pl_info->name, r, g, b );
++		int nameX = g_Columns[COL_NAME].start + nameoffset;
++		if( hud_scoreboard_avatars->value && ( !team || stricmp( team, "SPECTATOR" )))
++		{
++			const int av = max( 8, ROW_GAP - 2 );
++			SB_DrawAvatar( best_player, nameX, ypos + ( ROW_GAP - av ) / 2, av, g_PlayerExtraInfo[best_player].dead );
++			nameX += av + 6;
++		}
++		DrawUtils::DrawHudString( nameX, ypos, g_Columns[COL_NAME].start + 350, pl_info->name, r, g, b );
+ 
+ 		if( cl_showplayerversion->value == 0.0f )
+ 		{
+@@ -544,11 +616,11 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
  				// draw bomb( if player have the bomb )
  				if( g_PlayerExtraInfo[best_player].dead )
  					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEAD" ), r, g, b );
@@ -1725,7 +1742,7 @@ index 598f8ea..2102fad 100644
  					DrawUtils::DrawHudStringReverse( g_Columns[COL_ATTRIB].start, ypos, g_Columns[COL_ATTRIB].end, Localize( "#Cstrike_DEFUSE_KIT" ),  r, g, b );
  			}
  		}
-@@ -750,24 +814,25 @@ int CHudScoreboard :: MsgFunc_TeamScore( const char *pszName, int iSize, void *p
+@@ -750,24 +822,25 @@ int CHudScoreboard :: MsgFunc_TeamScore( const char *pszName, int iSize, void *p
  {
  	BufferReader reader( pszName, pbuf, iSize );
  	char *TeamName = reader.ReadString();
@@ -1758,7 +1775,7 @@ index 598f8ea..2102fad 100644
  
  	return 1;
  }
-@@ -823,3 +888,450 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
+@@ -823,3 +896,450 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
  {
  	m_bForceDraw = m_bShowscoresHeld = false; // and disable it
  }

@@ -1689,7 +1689,7 @@ index 65d340c..a1eaf30 100644
  static void BuildGammaTable( const float gamma, const float brightness, const float texgamma, const float lightgamma )
  {
 diff --git a/engine/client/input/input.c b/engine/client/input/input.c
-index 712a86e..3e8fd05 100644
+index 712a86e..38ff050 100644
 --- a/engine/client/input/input.c
 +++ b/engine/client/input/input.c
 @@ -228,6 +228,27 @@ void IN_SetRelativeMouseMode( qboolean set )
@@ -1720,6 +1720,33 @@ index 712a86e..3e8fd05 100644
  	if( set && !s_bRawInput )
  	{
  #if XASH_SDL >= 2
+@@ -690,6 +711,26 @@ static void IN_Commands( void )
+ 	if( !in_mouseinitialized )
+ 		return;
+ 
++	// CS:OPS: in game (no menu, no console, no chat) the cursor is never shown and the mouse is
++	// always captured. Something could leave the cursor shown after the pause menu was closed,
++	// and the view did not turn any more until the console was opened and closed.
++	if( cls.key_dest == key_game && cls.state == ca_active && host.status == HOST_FRAME
++		&& !m_ignore.value && !Touch_WantVisibleCursor( ))
++	{
++		if( host.mouse_visible )
++		{
++			if( m_grab_debug.value )
++				Con_Printf( "%s: cursor shown in game, hiding it\n", __func__ );
++			Platform_SetCursorType( dc_none );
++		}
++		if( !in_mouseactive )
++		{
++			if( m_grab_debug.value )
++				Con_Printf( "%s: mouse not active in game, activating it\n", __func__ );
++			IN_ActivateMouse( );
++		}
++	}
++
+ 	IN_CheckMouseState( in_mouseactive );
+ }
+ 
 diff --git a/engine/client/parse/cl_parse.c b/engine/client/parse/cl_parse.c
 index 61de1f4..9d75849 100644
 --- a/engine/client/parse/cl_parse.c
