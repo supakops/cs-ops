@@ -1,8 +1,5 @@
-Fixed: slow mouse moves to the left were lost when zoomed in with a sniper rifle.
-Fixed: radio menus (Z, X, C) did not show. Mouse wheel now scrolls the map list in Create server.
-Chat: the last 15 messages are shown while you type (Y / U), long lines wrap.
-Team score: above the timer or at the top of the screen, optionally in team colors (HUD tab).
-Custom HUD: buy zone, defuse kit and C4 icons and the money flash now use your HUD color. Kill feed moved off the screen edge.
-Mouse settings moved to a panel next to the key bindings (Controls). Click any slider value to type an exact number.
-Settings cleanup: buy menu style and player names moved to HUD, spectator crosshair to Crosshair, weapon hand to Video.
-Long patch notes can now be scrolled, in the game and in the launcher (1.6.2).
+Steam avatars of the players in the scoreboard (Classic and Custom), can be turned off in the HUD tab.
+Server browser: your Steam favorite servers are imported automatically, and an "Import Steam favorites" button does it again.
+TAB now shows the scoreboard over the team, class and buy menus instead of moving between their buttons.
+Fixed: after the pause menu (Esc), the mouse stayed free and the view no longer turned.
+Launcher 1.6.3: before the first install, it checks that it was placed in an empty folder.
