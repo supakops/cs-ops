@@ -1924,7 +1924,7 @@ index 965ccc3..2270144 100644
  //
  // munge.c
 diff --git a/engine/common/host.c b/engine/common/host.c
-index dc333c1..9b348ca 100644
+index dc333c1..dbafd01 100644
 --- a/engine/common/host.c
 +++ b/engine/common/host.c
 @@ -71,6 +71,7 @@ static CVAR_DEFINE_AUTO( sv_hibernate_when_empty, "1", 0, "lower CPU usage when
@@ -2001,6 +2001,15 @@ index dc333c1..9b348ca 100644
  /*
  =================
  Host_InitCommon
+@@ -1057,7 +1091,7 @@ static void Host_InitCommon( int argc, char **argv, const char *progname, qboole
+ 
+ 	host.mempool = Mem_AllocPool( "Zone Engine" );
+ 
+-	host.allow_console = DEFAULT_ALLOWCONSOLE || DEFAULT_DEV > 0;
++	host.allow_console = true; // CS:OPS: the console opens from the menus too (not only in a multiplayer game)
+ 
+ 	if( Sys_CheckParm( "-dev" ))
+ 	{
 @@ -1138,6 +1172,7 @@ static void Host_InitCommon( int argc, char **argv, const char *progname, qboole
  
  	host.bugcomp = Host_CheckBugcomp();

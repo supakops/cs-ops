@@ -5410,10 +5410,10 @@ index 3f1fa58..c070c69 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..8d8c1c5
+index 0000000..e1463c2
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,339 @@
+@@ -0,0 +1,408 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -5536,8 +5536,7 @@ index 0000000..8d8c1c5
 +		MM_GradientH( 0, 0, W * 7 / 10, H, 0x04070A, 0x60, 0x00 );
 +		UI_FillRect( 0, 0, W, barH, MM_BAR );
 +		UI_DrawString( uiStatic.hBoldFont, MM_X( 36 ), 0, W / 3, barH, "COUNTER-STRIKE", MM_TEXT, (int)( 26 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
-+		UI_DrawString( uiStatic.hDefaultFont, MM_X( 300 ), 0, W / 4, barH, title, MM_ACCENT, (int)( 17 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
-+		MM_DrawRankedBadge( barH );
++		MM_DrawRankedBadge( barH ); // the top nav shows where we are (no page title)
 +		if( mode == 2 )
 +		{
 +			UI_FillRect( 0, barH, W, 1, 0x30FFFFFFU );
@@ -5680,9 +5679,89 @@ index 0000000..8d8c1c5
 +	MM_OpenTab( t->tab );
 +}
 +
-+static inline void MM_BackClicked( CMenuBaseItem *, void * )
++// ---------------------------------------------------------------------------
++// CS:OPS: the main menu's top bar (PLAY / RANKED / SETTINGS, console, minimize, quit)
++// on every page, to go from one section to another without a Back button.
++// ---------------------------------------------------------------------------
++enum { MMNAV_PLAY = 0, MMNAV_RANKED, MMNAV_SETTINGS };
++
++class CMenuNavButton : public CMenuModernButton
 +{
-+	MM_CloseSettings();
++public:
++	int section = 0;
++};
++
++// close every page above the main menu (settings pages apply their changes)
++static inline void MM_CloseToMain()
++{
++	for( int guard = 0; guard < 16 && uiStatic.menu.Count() > 1; guard++ )
++	{
++		CMenuBaseWindow *w = uiStatic.menu.Current();
++		if( !w )
++			break;
++		if( w->settingsTab >= 0 )
++			w->SaveAndPopMenu();
++		else
++			w->Hide();
++	}
++}
++
++static inline void MM_NavClicked( CMenuBaseItem *pSelf, void * )
++{
++	CMenuNavButton *b = (CMenuNavButton *)pSelf;
++	if( b->active )
++		return;
++	MM_CloseToMain();
++	switch( b->section )
++	{
++	case MMNAV_RANKED: UI_Ranked_Menu(); break;
++	case MMNAV_SETTINGS: UI_Video_Menu(); break;
++	default: break; // PLAY: the main menu
++	}
++}
++
++static inline void MM_ConsoleClicked( CMenuBaseItem *, void * )
++{
++	UI_SetActiveMenu( false );
++	EngFuncs::KEY_SetDest( KEY_CONSOLE );
++}
++
++static inline void MM_AddTopNav( CMenuFramework *fw, int section )
++{
++	static const char *names[] = { "Play", "Ranked", "Settings" };
++	static const int xs[] = { 245, 340, 450 }, ws[] = { 95, 110, 125 };
++	for( int i = 0; i < 3; i++ )
++	{
++		CMenuNavButton *b = new CMenuNavButton();
++		b->style = CMenuModernButton::STYLE_NAV;
++		b->section = i;
++		b->active = ( i == section );
++		b->SetNameAndStatus( L( names[i] ), NULL );
++		b->onReleased = MM_NavClicked;
++		b->SetRect( xs[i], 0, ws[i], MM_BAR_H );
++		fw->AddItem( b );
++	}
++
++	CMenuModernButton *con = new CMenuModernButton();
++	con->style = CMenuModernButton::STYLE_NAV;
++	con->SetNameAndStatus( L( "GameUI_Console" ), NULL );
++	con->onReleased = MM_ConsoleClicked;
++	con->SetRect( 840, 0, 100, MM_BAR_H );
++	fw->AddItem( con );
++
++	CMenuModernButton *mini = new CMenuModernButton();
++	mini->style = CMenuModernButton::STYLE_NAV;
++	mini->SetNameAndStatus( "_", NULL );
++	mini->onReleased.SetCommand( false, "minimize\n" );
++	mini->SetRect( 950, 0, 30, MM_BAR_H );
++	fw->AddItem( mini );
++
++	CMenuModernButton *quit = new CMenuModernButton();
++	quit->style = CMenuModernButton::STYLE_NAV;
++	quit->SetNameAndStatus( "X", NULL );
++	quit->onReleased.SetCommand( false, "menu_quit\n" );
++	quit->SetRect( 985, 0, 30, MM_BAR_H );
++	fw->AddItem( quit );
 +}
 +
 +// Call at the very beginning of _Init of a settings page, before any other AddItem.
@@ -5719,12 +5798,7 @@ index 0000000..8d8c1c5
 +		x += widths[i];
 +	}
 +
-+	CMenuModernButton *back = new CMenuModernButton();
-+	back->style = CMenuModernButton::STYLE_NAV;
-+	back->SetNameAndStatus( "< Back", NULL );
-+	back->onReleased = MM_BackClicked;
-+	back->SetRect( 900, 0, 100, MM_BAR_H );
-+	fw->AddItem( back );
++	MM_AddTopNav( fw, MMNAV_SETTINGS );
 +}
 +
 +static inline void MM_HideParent( CMenuBaseItem *pSelf, void * )
@@ -5732,8 +5806,8 @@ index 0000000..8d8c1c5
 +	((CMenuBaseWindow *)pSelf->Parent())->Hide();
 +}
 +
-+// Chrome for the pages that are not part of Settings (server browser, create server): top bar + title + Back.
-+static inline void UI_ModernPageChrome( CMenuFramework *fw, const char *title )
++// Chrome for the pages that are not part of Settings (server browser, create server, ranked): top bar.
++static inline void UI_ModernPageChrome( CMenuFramework *fw, const char *title, int section = MMNAV_PLAY )
 +{
 +	fw->modernChrome = true;
 +	fw->banner.hidden = true;
@@ -5744,12 +5818,7 @@ index 0000000..8d8c1c5
 +	bd->SetRect( 0, 0, 1024, 768 );
 +	fw->AddItem( bd );
 +
-+	CMenuModernButton *back = new CMenuModernButton();
-+	back->style = CMenuModernButton::STYLE_NAV;
-+	back->SetNameAndStatus( "< Back", NULL );
-+	back->onReleased = MM_HideParent;
-+	back->SetRect( 900, 0, 100, MM_BAR_H );
-+	fw->AddItem( back );
++	MM_AddTopNav( fw, section );
 +}
 +
 +#endif // MODERNUI_H
@@ -6327,7 +6396,7 @@ index 616065d..d99763a 100644
  ADD_MENU( menu_playersetup, CMenuPlayerSetup, UI_PlayerSetup_Menu );
 diff --git a/menus/Ranked.cpp b/menus/Ranked.cpp
 new file mode 100644
-index 0000000..f2da3f5
+index 0000000..afe8671
 --- /dev/null
 +++ b/menus/Ranked.cpp
 @@ -0,0 +1,1247 @@
@@ -6953,7 +7022,7 @@ index 0000000..f2da3f5
 +
 +void CMenuRanked::_Init()
 +{
-+	UI_ModernPageChrome( this, "RANKED" );
++	UI_ModernPageChrome( this, "RANKED", MMNAV_RANKED );
 +
 +	view.page = this;
 +	view.SetRect( 0, 0, 1024, 768 );
