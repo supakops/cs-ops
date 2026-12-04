@@ -2680,7 +2680,7 @@ and the game loads it from there. Avatars already on disk for less than a day ar
 not fetched again.
 */
 static char av_gamedir[64] = "cstrike";
-static struct { uint64_t id; DWORD start; int asked; } av_q[64];
+static struct { uint64_t id; DWORD start; DWORD next; } av_q[64];
 static int av_n;
 
 static void Avatar_Path( uint64_t id, char *out, size_t len, int dironly )
@@ -2708,8 +2708,42 @@ static int Avatar_Fresh( uint64_t id )
 	return n - t < 24ULL * 3600 * 10000000ULL;
 }
 
+/* avatars saved before the fix were often Steam's "?" placeholder: the old cache is dropped once */
+static void Avatar_PurgeOldCache( void )
+{
+	static int done;
+	char dir[MAX_PATH], path[MAX_PATH + 32];
+	if( done )
+		return;
+	done = 1;
+	Avatar_Path( 0, dir, sizeof( dir ), 1 );
+	snprintf( path, sizeof( path ), "%s\\cache_v2", dir );
+	if( GetFileAttributesA( path ) != INVALID_FILE_ATTRIBUTES )
+		return;
+	WIN32_FIND_DATAA fd;
+	char pat[MAX_PATH + 8];
+	snprintf( pat, sizeof( pat ), "%s\\*.tga", dir );
+	HANDLE h = FindFirstFileA( pat, &fd );
+	int n = 0;
+	if( h != INVALID_HANDLE_VALUE )
+	{
+		do
+		{
+			char f[MAX_PATH * 2];
+			snprintf( f, sizeof( f ), "%s\\%s", dir, fd.cFileName );
+			if( DeleteFileA( f )) n++;
+		} while( FindNextFileA( h, &fd ));
+		FindClose( h );
+	}
+	CreateDirectoryA( dir, NULL );
+	FILE *m = fopen( path, "wb" );
+	if( m ) fclose( m );
+	Log( "avatars: old cache dropped (%d files)", n );
+}
+
 static void Avatar_Request( const char *arg )
 {
+	Avatar_PurgeOldCache( );
 	const uint64_t id = _strtoui64( arg, NULL, 10 );
 	if(( id >> 32 ) != 0x01100001ULL || !( id & 0xFFFFFFFFULL )) /* individual accounts of the public universe */
 		return;
@@ -2722,7 +2756,7 @@ static void Avatar_Request( const char *arg )
 		return;
 	av_q[av_n].id = id;
 	av_q[av_n].start = GetTickCount( );
-	av_q[av_n].asked = 0;
+	av_q[av_n].next = 0;
 	av_n++;
 }
 
@@ -2787,13 +2821,17 @@ static void Avatar_Tick( void )
 	for( int i = 0; i < av_n; )
 	{
 		int done = 0;
-		if( !av_q[i].asked )
+		if( now < av_q[i].next )
 		{
-			/* loads the avatar of a player who is not a friend (false: name only is not enough) */
-			steam.RequestUserInformation( steam.friends, av_q[i].id, 0 );
-			av_q[i].asked = 1;
+			i++;
+			continue;
 		}
-		const int img = steam.GetMediumFriendAvatar( steam.friends, av_q[i].id );
+		av_q[i].next = now + 200;
+		/* loads the avatar of a player who is not a friend (false: name only is not enough).
+		   true = Steam is still fetching it: until then GetMediumFriendAvatar gives the "?"
+		   placeholder, which must not be saved */
+		const int pending = steam.RequestUserInformation( steam.friends, av_q[i].id, 0 );
+		const int img = pending ? -1 : steam.GetMediumFriendAvatar( steam.friends, av_q[i].id );
 		if( img > 0 )
 		{
 			if( !Avatar_Save( av_q[i].id, img ))
