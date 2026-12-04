@@ -278,6 +278,19 @@ index c7f5e06..cdef732 100644
  		FOR_EACH_LL_BACK( stack, i )
  		{
  			if( !FBitSet( stack[i]->iFlags, QMF_CLOSING ))
+diff --git a/WindowSystem.h b/WindowSystem.h
+index da30899..6eb21ed 100644
+--- a/WindowSystem.h
++++ b/WindowSystem.h
+@@ -31,6 +31,8 @@ public:
+ 	}
+ 
+ 	CMenuBaseWindow *Current() const { return stack.IsValidIndex( active ) ? stack[active] : NULL; }
++	// CS:OPS: the window at the bottom of the stack (the main menu)
++	CMenuBaseWindow *Root() const { return stack.Count() ? stack[stack.Head()] : NULL; }
+ 
+ 	bool IsActive( void ) { return stack.Count() > 0; }
+ 	int  Count( void ) { return stack.Count(); }
 diff --git a/controls/BackgroundBitmap.cpp b/controls/BackgroundBitmap.cpp
 index 3c067e0..f44d568 100644
 --- a/controls/BackgroundBitmap.cpp
@@ -5410,10 +5423,10 @@ index 3f1fa58..c070c69 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..e1463c2
+index 0000000..8d9da22
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,408 @@
+@@ -0,0 +1,410 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -5694,10 +5707,12 @@ index 0000000..e1463c2
 +// close every page above the main menu (settings pages apply their changes)
 +static inline void MM_CloseToMain()
 +{
-+	for( int guard = 0; guard < 16 && uiStatic.menu.Count() > 1; guard++ )
++	// closed windows stay in the stack until the next frame: stop at the main menu itself
++	CMenuBaseWindow *root = uiStatic.menu.Root();
++	for( int guard = 0; guard < 16; guard++ )
 +	{
 +		CMenuBaseWindow *w = uiStatic.menu.Current();
-+		if( !w )
++		if( !w || w == root )
 +			break;
 +		if( w->settingsTab >= 0 )
 +			w->SaveAndPopMenu();
