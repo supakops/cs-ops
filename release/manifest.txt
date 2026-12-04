@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.12.0
+version 0.12.1
 base files/
 launcher 88aa8bc96b00fbf82bb632e1a0da662a500dada96fa4c10dd1a6f6db55c66902 258048 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -47,33 +47,23 @@ file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstr
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
 file 2e06f4cb15a1c139ae018ff36263db0907d787304a9b0a91e3cc0b972708e290 1547224 cstrike/cl_dlls/client.dll
-file 8f330d2c6d01842cd7ac893dda0446c32667e6ae9c477c77e10b52eb80a0d8f3 1737504 cstrike/cl_dlls/menu.dll
+file d12eaaf6f19b642f63a5cd7ed66d1e9325077aff52c273d66f1b0c0f9e41c6d7 1739113 cstrike/cl_dlls/menu.dll
 file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
 file 28dfb7d608808ef3fc2ce682fac579fc1b4d6b522c73363120874db7ca153cf6 25586240 cstrike/extras.pk3
 file 23d419f6371a42392a9ffca59ce724bf7f74b428ba20c90a8164be5c50d87e11 855 cstrike/mm_server.cfg
 file 410aece43892944f36b8afbaa217f0681e68bf0f4db58671b56826e6599dfa9e 305 cstrike/mm_warmup.cfg
-file a903a18370ea97b40863d222aa2875cfc4c18eecaba8072ec30e613ba8b53046 19299 cstrike/resource/csops_french.txt
+file c918c61662b62beb81d3a1c7aba8e10b909c153e93316fc1b0bbe6388a510927 19487 cstrike/resource/csops_french.txt
 file 0ae6da43d6ae51b5ac5f1a4ff8109987423530f0eb7d9fccda55c31a259c5c81 261268 filesystem_stdio.dll
 file 385f505be71c0127d12b8fbd0cdc14541becbe513102a603e313b5b37ab56da5 211951 libgcc_s_dw2-1.dll
 file 947039d528d9684a4ba08e601a9ef98a6a58b1f0e7bd568ff749adf0332ac116 4170878 libstdc++-6.dll
 file 8800c314ec817c887a1303d078e3b91070b68595257f84338ebb4b3ad4a82074 99103 libwinpthread-1.dll
 file 44a4a111f15efd3cd6bf4c5b7e503dee3377217f713ad777627835fd2d808c86 1062782 menu.dll
 file f5997834e86e27586ee1d317ad26c440be1aac73b582195c6e02acdcbd78ee09 509922 ref_gl.dll
-file a62ce9008135506e4e2577c6a98b5614fe47a671d76358f8503c76472f593db8 479794 steam-broker.exe
+file 42ac2a6ee52f767fa1dc29e53552156d422450e6555dc53252f2fc4d97ee51da 480451 steam-broker.exe
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 valve/extras.pk3
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
 file d96f3348c5e06ba429f691df846e85748e17d1e14547a06e046d77fe565ad546 4000815 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
-note Steam avatars of the players in the scoreboard (Classic and Custom), can be turned off in the HUD tab.
-note Server browser: your Steam favorite servers are imported automatically, and an "Import Steam favorites" button does it again.
-note TAB now shows the scoreboard over the team, class and buy menus instead of moving between their buttons.
-note Fixed: after the pause menu (Esc), the mouse stayed free and the view no longer turned.
-note Launcher 1.6.3: before the first install, it checks that it was placed in an empty folder.
-notefr Avatars Steam des joueurs dans le tableau des scores (Classic et Custom), désactivables dans l'onglet HUD.
-notefr Navigateur de serveurs : vos serveurs favoris Steam sont importés automatiquement, et un bouton « Importer les favoris Steam » refait l'import.
-notefr TAB affiche maintenant le tableau des scores par-dessus les menus d'équipe, de classe et d'achat au lieu de passer d'un bouton à l'autre.
-notefr Correction : après le menu pause (Échap), la souris restait libre et la vue ne tournait plus.
-notefr Launcher 1.6.3 : avant la première installation, il vérifie qu'il a été placé dans un dossier vide.
