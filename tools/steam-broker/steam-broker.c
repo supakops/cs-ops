@@ -2407,7 +2407,7 @@ static int Favs_FromVdf( int app )
 		else if( *p == '}' )
 		{
 			depth--;
-			if( favDepth >= 0 && depth == favDepth + 1 && addr[0] && appId == app )
+			if( favDepth >= 0 && depth == favDepth + 1 && addr[0] && ( appId == app || appId == 0 ))
 			{
 				printf( "fav %s\n", addr );
 				count++;
@@ -2420,7 +2420,38 @@ static int Favs_FromVdf( int app )
 		else
 			p++;
 	}
-	Log( "favorites: %d from %s", count, path );
+	Log( "favorites: %d from %s (%u bytes)", count, path, (unsigned)n );
+	{
+		/* the first section names, to see how the file is organized */
+		char names[512] = "";
+		const char *q = data;
+		int d = 0, shown = 0;
+		while( *q && shown < 12 )
+		{
+			if( *q == '{' ) d++;
+			else if( *q == '}' ) d--;
+			else if( *q == '"' && d <= 1 )
+			{
+				const char *e = strchr( q + 1, '"' );
+				if( !e ) break;
+				const char *after = e + 1;
+				while( *after == ' ' || *after == '\t' || *after == '\r' || *after == '\n' ) after++;
+				if( *after == '{' )
+				{
+					char nm[64];
+					size_t l = (size_t)( e - q - 1 );
+					if( l > 60 ) l = 60;
+					memcpy( nm, q + 1, l ); nm[l] = 0;
+					strncat( names, nm, sizeof( names ) - strlen( names ) - 3 );
+					strncat( names, " ", sizeof( names ) - strlen( names ) - 1 );
+					shown++;
+				}
+				q = e;
+			}
+			q++;
+		}
+		Log( "favorites: vdf sections: %s", names );
+	}
 	return count;
 }
 
@@ -2431,18 +2462,31 @@ static void Favs_List( const char *gamedir )
 	if( steam.mm && steam.GetFavoriteGameCount && steam.GetFavoriteGame )
 	{
 		const int total = steam.GetFavoriteGameCount( steam.mm );
+		struct { uint32_t app, flags; int n; } seen[16];
+		int nseen = 0;
 		for( int i = 0; i < total; i++ )
 		{
 			uint32_t appid = 0, ip = 0, flags = 0, last = 0;
 			uint16_t port = 0, qport = 0;
 			if( !steam.GetFavoriteGame( steam.mm, i, &appid, &ip, &port, &qport, &flags, &last ))
 				continue;
-			if( (int)appid != app || !( flags & 1 ) || !ip || !port ) /* 1: favorite (2 is the history) */
+			/* what Steam gives, for the log (AppID and kind of the entries) */
+			{
+				int k;
+				for( k = 0; k < nseen; k++ )
+					if( seen[k].app == appid && seen[k].flags == flags ) { seen[k].n++; break; }
+				if( k == nseen && nseen < 16 ) { seen[nseen].app = appid; seen[nseen].flags = flags; seen[nseen].n = 1; nseen++; }
+			}
+			/* 1: favorite (2 is the history). The favorites added from the game's own server browser
+			   (GoldSrc) are saved by Steam with AppID 0: they are taken too */
+			if(( (int)appid != app && appid != 0 ) || !( flags & 1 ) || !ip || !port )
 				continue;
 			printf( "fav %u.%u.%u.%u:%u\n", ( ip >> 24 ) & 255, ( ip >> 16 ) & 255, ( ip >> 8 ) & 255, ip & 255, port );
 			count++;
 		}
 		Log( "favorites: %d of %d from Steam (AppID %d)", count, total, app );
+		for( int k = 0; k < nseen; k++ )
+			Log( "favorites:   AppID %u flags %u: %d", seen[k].app, seen[k].flags, seen[k].n );
 	}
 	if( !count )
 		count = Favs_FromVdf( app );

@@ -7723,7 +7723,7 @@ index 0000000..a2b57d1
 +
 +#endif // RANKED_SIG_H
 diff --git a/menus/ServerBrowser.cpp b/menus/ServerBrowser.cpp
-index 4115084..f836204 100644
+index 4115084..f461bc5 100644
 --- a/menus/ServerBrowser.cpp
 +++ b/menus/ServerBrowser.cpp
 @@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -7822,7 +7822,7 @@ index 4115084..f836204 100644
  
  	void ParseServerListFromFile( const char *filename, CUtlVector<favlist_entry_t> &list );
  	void SaveServerListToFile( const char *filename, const CUtlVector<favlist_entry_t> &list );
-@@ -408,6 +435,13 @@ public:
+@@ -408,6 +435,17 @@ public:
  	void ShowAddServerBox( void );
  	void AddServer( void );
  
@@ -7831,12 +7831,16 @@ index 4115084..f836204 100644
 +	void ImportSteamFavoritesThink( void );
 +	void ImportSteamFavoritesCb( void ) { ImportSteamFavorites( false ); }
 +	bool m_bFavsImporting = false, m_bFavsAuto = false;
++	CUtlVector<favlist_entry_t> m_FavsPending; // imported servers being checked (favorited = answered)
++	int m_iFavsCheckEnd = 0;                   // 0 = no check running
++	void ImportSteamFavoritesFinish( void );
++	bool m_bListsLoaded = false; // the favorites/history files were read: they may be written back
 +	int m_iFavsStart = 0;
 +
  	void AddServerToList( netadr_t adr, const char *info );
  	bool IsAddressInTab( int tab, const netadr_t &adr ) const;
  
-@@ -419,6 +453,7 @@ public:
+@@ -419,6 +457,7 @@ public:
  	CMenuPicButton *viewGameInfo;
  	CMenuPicButton *favorite;
  	CMenuPicButton *addServer;
@@ -7844,7 +7848,7 @@ index 4115084..f836204 100644
  	CMenuSwitch tabSwitch; // not actually tabs
  
  	CMenuDropDownFloat filterPing;
-@@ -488,6 +523,11 @@ void UI_InternetGames_Menu( void )
+@@ -488,6 +527,11 @@ void UI_InternetGames_Menu( void )
  	UI_ServerBrowser_Menu();
  }
  
@@ -7856,7 +7860,7 @@ index 4115084..f836204 100644
  void UI_LanGame_Menu( void )
  {
  	menu_internetgames->SetLANOnly( true );
-@@ -510,7 +550,14 @@ void server_t::UpdateData( void )
+@@ -510,7 +554,14 @@ void server_t::UpdateData( void )
  	Q_strncpy( ipstr, EngFuncs::NET_AdrToString( adr ), sizeof( ipstr ));
  	numcl = atoi( Info_ValueForKey( info, "numcl" ));
  	maxcl = atoi( Info_ValueForKey( info, "maxcl" ));
@@ -7872,7 +7876,7 @@ index 4115084..f836204 100644
  	havePassword = !strcmp( Info_ValueForKey( info, "password" ), "1" );
  	isGoldSrc = !strcmp( Info_ValueForKey( info, "gs" ), "1" );
  }
-@@ -580,6 +627,46 @@ void CMenuGameListModel::Update( void )
+@@ -580,6 +631,46 @@ void CMenuGameListModel::Update( void )
  	}
  }
  
@@ -7919,7 +7923,7 @@ index 4115084..f836204 100644
  void CMenuGameListModel::OnActivateEntry( int line )
  {
  	if( !servers.IsValidIndex( line ))
-@@ -613,7 +700,7 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
+@@ -613,7 +704,7 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
  
  		Q_strncpy( servers[pos].info, info, sizeof( servers[pos].info ));
  		servers[pos].UpdateData();
@@ -7928,7 +7932,7 @@ index 4115084..f836204 100644
  		servers[pos].pending_info = false;
  
  		if( !wasPending )
-@@ -642,7 +729,16 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
+@@ -642,7 +733,16 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
  	server_t server( adr, info, is_favorite );
  
  	server.UpdateData();
@@ -7946,7 +7950,7 @@ index 4115084..f836204 100644
  
  	if( server.ping > filterPing )
  		return;
-@@ -804,6 +900,7 @@ void CMenuServerBrowser::FavoriteServer()
+@@ -804,6 +904,7 @@ void CMenuServerBrowser::FavoriteServer()
  			}
  		}
  	}
@@ -7954,7 +7958,7 @@ index 4115084..f836204 100644
  }
  
  void CMenuServerBrowser::MaybeEnableFavoriteButton( void )
-@@ -887,6 +984,11 @@ void CMenuServerBrowser::SaveServerListToFile( const char *filename, const CUtlV
+@@ -887,6 +988,11 @@ void CMenuServerBrowser::SaveServerListToFile( const char *filename, const CUtlV
  		s.AppendFormat( "%s %s\n", list[i].sadr, list[i].prot );
  	}
  
@@ -7966,7 +7970,7 @@ index 4115084..f836204 100644
  	EngFuncs::COM_SaveFile( filename, s.Get( ), s.Length( ));
  }
  
-@@ -1007,10 +1109,106 @@ void CMenuServerBrowser::ViewGameInfo()
+@@ -1007,10 +1113,141 @@ void CMenuServerBrowser::ViewGameInfo()
  	UI_ServerInfo_Menu( gameListModel.servers[idx].adr, gameListModel.servers[idx].name );
  }
  
@@ -8006,10 +8010,10 @@ index 4115084..f836204 100644
 +		return;
 +	}
 +
-+	int added = 0;
 +	CUtlVector<favlist_entry_t> steamList;
 +	if( count > 0 && EngFuncs::FileExists( "steam_favorites.lst", true ))
 +		ParseServerListFromFile( "steam_favorites.lst", steamList );
++	m_FavsPending.RemoveAll();
 +	FOR_EACH_VEC( steamList, i )
 +	{
 +		bool known = false;
@@ -8019,19 +8023,54 @@ index 4115084..f836204 100644
 +				known = true;
 +				break;
 +			}
++		FOR_EACH_VEC( m_FavsPending, j )
++			if( !strcmp( m_FavsPending[j].sadr, steamList[i].sadr ))
++				known = true;
 +		if( known )
 +			continue;
-+		favoritesList.AddToTail( steamList[i] );
++		// only the servers that answer (and run this game) are kept: query each one first
++		favlist_entry_t e( steamList[i].sadr, steamList[i].prot, false );
++		m_FavsPending.AddToTail( e );
++		e.QueryServer();
++	}
++	if( count > 0 ) // nothing found: tried again next time (Steam may not have answered everything)
++		EngFuncs::CvarSetValue( "ui_favs_imported", 1.0f );
++
++	if( m_FavsPending.Count( ))
++	{
++		m_iFavsCheckEnd = uiStatic.realTime + 6000;
++		importFavs->SetGrayed( true );
++		return;
++	}
++	ImportSteamFavoritesFinish();
++}
++
++void CMenuServerBrowser::ImportSteamFavoritesFinish( void )
++{
++	int added = 0, dead = 0;
++	FOR_EACH_VEC( m_FavsPending, i )
++	{
++		if( !m_FavsPending[i].favorited )
++		{
++			dead++;
++			continue;
++		}
++		favoritesList.AddToTail( m_FavsPending[i] );
 +		added++;
 +	}
++	m_FavsPending.RemoveAll();
++	m_iFavsCheckEnd = 0;
++	importFavs->SetGrayed( false );
 +	if( added )
 +		SaveServerListToFile( "favorite_servers.lst", favoritesList );
-+	EngFuncs::CvarSetValue( "ui_favs_imported", 1.0f );
 +
 +	if( !m_bFavsAuto || added )
 +	{
-+		char msg[128];
-+		snprintf( msg, sizeof( msg ), L( "%d server(s) added to your favorites from Steam." ), added );
++		char msg[256];
++		if( dead )
++			snprintf( msg, sizeof( msg ), L( "%d server(s) added to your favorites from Steam (%d not answering were left out)." ), added, dead );
++		else
++			snprintf( msg, sizeof( msg ), L( "%d server(s) added to your favorites from Steam." ), added );
 +		UI_ShowMessageBox( msg );
 +	}
 +	if( added && tabSwitch.GetState() == 2 ) // favorites tab: show them now
@@ -8073,7 +8112,7 @@ index 4115084..f836204 100644
  	switch( idx )
  	{
  	case 0: // Direct
-@@ -1099,8 +1297,11 @@ void CMenuServerBrowser::AddServer( void )
+@@ -1099,8 +1336,11 @@ void CMenuServerBrowser::AddServer( void )
  		}
  	}
  
@@ -8086,7 +8125,7 @@ index 4115084..f836204 100644
  
  	int previousTab = tabSwitch.GetState();
  	if( previousTab != 2 )
-@@ -1129,10 +1330,103 @@ void CMenuServerBrowser::AddServer( void )
+@@ -1129,10 +1369,105 @@ void CMenuServerBrowser::AddServer( void )
  UI_Background_Ownerdraw
  =================
  */
@@ -8186,11 +8225,13 @@ index 4115084..f836204 100644
 +
 +	if( m_bFavsImporting )
 +		ImportSteamFavoritesThink();
++	else if( m_iFavsCheckEnd && uiStatic.realTime > m_iFavsCheckEnd )
++		ImportSteamFavoritesFinish();
 +
  	if( uiStatic.realTime > refreshTime )
  	{
  		RefreshList();
-@@ -1147,6 +1441,12 @@ void CMenuServerBrowser::Draw( void )
+@@ -1147,6 +1482,12 @@ void CMenuServerBrowser::Draw( void )
  
  bool CMenuServerBrowser::KeyUp( int key )
  {
@@ -8203,7 +8244,7 @@ index 4115084..f836204 100644
  	if( key == 'i' )
  	{
  		gameList.SetColumnWidth( COLUMN_IP, 300, true );
-@@ -1165,6 +1465,7 @@ CMenuServerBrowser::Init
+@@ -1165,6 +1506,7 @@ CMenuServerBrowser::Init
  */
  void CMenuServerBrowser::_Init( void )
  {
@@ -8211,7 +8252,7 @@ index 4115084..f836204 100644
  	AddItem( banner );
  
  	joinGame = AddButton( L( "Join game" ), nullptr, PC_JOIN_GAME, VoidCb( &CMenuServerBrowser::JoinGame ), QMF_GRAYED );
-@@ -1184,8 +1485,7 @@ void CMenuServerBrowser::_Init( void )
+@@ -1184,8 +1526,7 @@ void CMenuServerBrowser::_Init( void )
  	favorite = AddButton( L( "Favorite" ), nullptr, PC_FAVORITE, VoidCb( &CMenuServerBrowser::FavoriteServer ), 0, 'o' );
  	refresh = AddButton( L( "Refresh" ), nullptr, PC_REFRESH, VoidCb( &CMenuServerBrowser::RefreshList ) );
  	addServer = AddButton( L( "Add server" ), nullptr, PC_ADD_SERVER, VoidCb( &CMenuServerBrowser::ShowAddServerBox ));
@@ -8221,7 +8262,7 @@ index 4115084..f836204 100644
  
  	msgBox.SetMessage( L( "Join a network game will exit any current game, OK to exit?" ) );
  	msgBox.SetPositiveButton( L( "GameUI_OK" ), PC_OK );
-@@ -1198,24 +1498,31 @@ void CMenuServerBrowser::_Init( void )
+@@ -1198,24 +1539,31 @@ void CMenuServerBrowser::_Init( void )
  	gameList.SetupColumn( COLUMN_FAVORITE, NULL, 32.0f, true );
  	gameList.SetupColumn( COLUMN_NAME, L( "Name" ), 0.40f );
  	gameList.SetupColumn( COLUMN_MAP, L( "GameUI_Map" ), 0.25f );
@@ -8257,7 +8298,7 @@ index 4115084..f836204 100644
  	tabSwitch.onChanged = VoidCb( &CMenuServerBrowser::OnTabSwitch );
  
  	// server.dll needs for reading savefiles or startup newgame
-@@ -1265,7 +1572,7 @@ void CMenuServerBrowser::_Init( void )
+@@ -1265,7 +1613,7 @@ void CMenuServerBrowser::_Init( void )
  	static CStringArrayModel protlistModel( protlist, V_ARRAYSIZE( protlist ));
  
  	serverProtocol.Setup( &protlistModel );
@@ -8266,7 +8307,7 @@ index 4115084..f836204 100644
  	serverProtocol.bWrapAround = true;
  	serverProtocol.eTextAlignment = QM_LEFT;
  	serverProtocol.SetRect( 64, 100, 512, 32 );\
-@@ -1355,8 +1662,8 @@ void CMenuServerBrowser::_Init( void )
+@@ -1355,8 +1703,8 @@ void CMenuServerBrowser::_Init( void )
  		parent->RefreshList();
  	});
  
@@ -8277,22 +8318,22 @@ index 4115084..f836204 100644
  	filterProtocol.AddItem( L( "All" ), 0 );
  	filterProtocol.SelectLast( false );
  	filterProtocol.bDropUp = true;
-@@ -1394,13 +1701,8 @@ void CMenuServerBrowser::_VidInit()
+@@ -1394,13 +1742,8 @@ void CMenuServerBrowser::_VidInit()
  	refreshTime = uiStatic.realTime + 500; // delay before update 0.5 sec
  	refreshTime2 = uiStatic.realTime + 500;
  
 -	if( m_bLanOnly )
- 	{
+-	{
 -		gameList.SetRect( 360, 230, -20, 465 );
 -	}
 -	else
--	{
+ 	{
 -		int top = 230 + tabSwitch.size.h + UI_OUTLINE_WIDTH;
 +		int top = 96 + tabSwitch.size.h + UI_OUTLINE_WIDTH;
  
  		// filters end 20 units above the bottom, same padding as on the right
  		gameList.SetRect( 360, top, -20, 768 - 20 - filterPing.size.h - UI_OUTLINE_WIDTH - top );
-@@ -1412,8 +1714,7 @@ void CMenuServerBrowser::_VidInit()
+@@ -1412,8 +1755,7 @@ void CMenuServerBrowser::_VidInit()
  	// map filter shrinks when the filters row doesn't fit under the table
  	int tableWidth = uiStatic.width - 20 - x;
  	int fixedWidth = filterPing.size.w + filterEmpty.size.w + filterFull.size.w + 30;
@@ -8302,7 +8343,7 @@ index 4115084..f836204 100644
  	filterMap.size.w = bound( 100, tableWidth - fixedWidth, 200 );
  
  	filterPing.SetCoord( x, y );
-@@ -1453,33 +1754,25 @@ void CMenuServerBrowser::Show()
+@@ -1453,33 +1795,26 @@ void CMenuServerBrowser::Show()
  	CMenuFramework::Show();
  
  	if( m_bLanOnly )
@@ -8342,6 +8383,7 @@ index 4115084..f836204 100644
 +		ParseServerListFromFile( "favorite_servers.lst", favoritesList );
 +	if( EngFuncs::FileExists( "history_servers.lst", true ) )
 +		ParseServerListFromFile( "history_servers.lst", historyList );
++	m_bListsLoaded = true;
  
  	RealignButtons();
  
@@ -8352,7 +8394,17 @@ index 4115084..f836204 100644
  	// clear out server table
  	staticWaitingPassword = false;
  	gameListModel.Flush();
-@@ -1526,6 +1819,7 @@ void CMenuServerBrowser::SaveLists()
+@@ -1520,12 +1855,17 @@ void CMenuServerBrowser::SaveLists()
+ 	if( m_bLanOnly )
+ 		return;
+ 
++	// CS:OPS: never write lists that were not read first (an empty list deletes the file)
++	if( !m_bListsLoaded )
++		return;
++
+ 	SaveServerListToFile( "favorite_servers.lst", favoritesList );
+ 	SaveServerListToFile( "history_servers.lst", historyList );
+ }
  
  void CMenuServerBrowser::Hide()
  {
@@ -8360,7 +8412,15 @@ index 4115084..f836204 100644
  	SaveLists();
  	CMenuFramework::Hide();
  }
-@@ -1543,6 +1837,33 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
+@@ -1540,12 +1880,45 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
+ 	if( !WasInit() )
+ 		return;
+ 
++	// CS:OPS: an imported Steam favorite answered: it will be kept
++	FOR_EACH_VEC( m_FavsPending, i )
++		if( !strcmp( m_FavsPending[i].sadr, EngFuncs::NET_AdrToString( adr )))
++			m_FavsPending[i].favorited = true;
++
  	if( !IsVisible() )
  		return;
  
@@ -8394,7 +8454,11 @@ index 4115084..f836204 100644
  	const char *s = EngFuncs::NET_AdrToString( adr );
  	bool is_favorite = false;
  
-@@ -1663,14 +1984,14 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
++
+ 	FOR_EACH_VEC( favoritesList, i )
+ 	{
+ 		if( !strcmp( favoritesList[i].sadr, s ))
+@@ -1663,14 +2036,14 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
  	{
  		Q_strncpy( buf[pos].info, info, sizeof( buf[pos].info ));
  		buf[pos].UpdateData();

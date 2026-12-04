@@ -107,6 +107,7 @@
 "Import Steam favorites"	"Importer les favoris Steam"
 "Steam favorites are not available. Is Steam running?"	"Favoris Steam indisponibles. Steam est-il lancé ?"
 "%d server(s) added to your favorites from Steam."	"%d serveur(s) ajouté(s) à vos favoris depuis Steam."
+"%d server(s) added to your favorites from Steam (%d not answering were left out)."	"%d serveur(s) ajouté(s) à vos favoris depuis Steam (%d qui ne répondent pas ont été écartés)."
 "Old style (text)"	"Ancien style (texte)"
 "Classic (VGUI)"	"Classique (VGUI)"
 "Team score position"	"Position du score des équipes"
