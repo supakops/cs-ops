@@ -1545,7 +1545,7 @@ index f088a47..eb39276 100644
  	m_iFlashAlpha = reader.ReadByte();
  	m_fFlashRate = reader.ReadShort() * 0.01;
 diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
-index 598f8ea..6d1f714 100644
+index 598f8ea..2d91745 100644
 --- a/cl_dll/hud/scoreboard.cpp
 +++ b/cl_dll/hud/scoreboard.cpp
 @@ -39,6 +39,19 @@ int g_iUser2;
@@ -1775,7 +1775,7 @@ index 598f8ea..6d1f714 100644
  
  	return 1;
  }
-@@ -823,3 +896,450 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
+@@ -823,3 +896,453 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
  {
  	m_bForceDraw = m_bShowscoresHeld = false; // and disable it
  }
@@ -1818,18 +1818,18 @@ index 598f8ea..6d1f714 100644
 +player in the "*sid" key of his userinfo; the Steam broker fetches the avatar and writes
 +it to avatars/<steamid64>.tga, which is loaded here as a texture (once per player).
 +*/
-+static struct SbAvatar { unsigned long long id; int tex; float asked, nextTry; } s_avatars[64];
++// times in real seconds (GetAbsoluteTime): the client time starts again, or jumps, on a map change
++static struct SbAvatar { unsigned long long id; int tex; double asked, nextTry; } s_avatars[64];
 +
 +// textures may be released on a map change, and the client time starts again:
 +// the avatars are loaded again (from the disk cache, the broker is not asked again)
 +static void SB_ResetAvatars( void )
 +{
-+	const float now = gEngfuncs.GetClientTime( );
++	// only the textures are loaded again (from the disk cache): the broker is not asked again
 +	for( size_t k = 0; k < sizeof( s_avatars ) / sizeof( s_avatars[0] ); k++ )
 +	{
 +		s_avatars[k].tex = 0;
-+		s_avatars[k].asked = now;
-+		s_avatars[k].nextTry = now;
++		s_avatars[k].nextTry = 0;
 +	}
 +}
 +
@@ -1852,7 +1852,7 @@ index 598f8ea..6d1f714 100644
 +	const unsigned long long id = SB_SteamID( i );
 +	if( !id )
 +		return 0;
-+	const float now = gEngfuncs.GetClientTime( );
++	const double now = gEngfuncs.GetAbsoluteTime( );
 +	SbAvatar *slot = NULL, *oldest = &s_avatars[0];
 +	for( size_t k = 0; k < sizeof( s_avatars ) / sizeof( s_avatars[0] ); k++ )
 +	{
@@ -1871,18 +1871,21 @@ index 598f8ea..6d1f714 100644
 +		snprintf( cmd, sizeof( cmd ), "cl_steam_avatar %llu\n", id );
 +		gEngfuncs.pfnClientCmd( cmd );
 +	}
-+	if( now < slot->asked - 1.0f ) // the client time went back (new map)
-+		slot->asked = slot->nextTry = now;
-+	if( slot->tex || now < slot->nextTry || now - slot->asked > 20.0f )
++	if( slot->tex || now < slot->nextTry )
 +		return slot->tex;
-+	slot->nextTry = now + 0.5f;
++	slot->nextTry = now + 0.5;
 +
 +	char name[64];
 +	snprintf( name, sizeof( name ), "avatars/%llu.tga", id );
 +	int len = 0;
 +	byte *buf = gEngfuncs.COM_LoadFile( name, 5, &len );
 +	if( !buf )
++	{
++		// not on disk yet: the broker has 20 s to write it, then the square stays empty
++		if( now - slot->asked > 20.0 )
++			slot->nextTry = now + 1e9;
 +		return 0;
++	}
 +	slot->tex = gRenderAPI.GL_LoadTexture( name, buf, len, TF_CLAMP | TF_NOMIPMAP );
 +	gEngfuncs.COM_FreeFile( buf );
 +	return slot->tex;
