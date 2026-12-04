@@ -1545,7 +1545,7 @@ index f088a47..eb39276 100644
  	m_iFlashAlpha = reader.ReadByte();
  	m_fFlashRate = reader.ReadShort() * 0.01;
 diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
-index 598f8ea..2d91745 100644
+index 598f8ea..f4bd9a0 100644
 --- a/cl_dll/hud/scoreboard.cpp
 +++ b/cl_dll/hud/scoreboard.cpp
 @@ -39,6 +39,19 @@ int g_iUser2;
@@ -1775,7 +1775,7 @@ index 598f8ea..2d91745 100644
  
  	return 1;
  }
-@@ -823,3 +896,453 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
+@@ -823,3 +896,465 @@ void CHudScoreboard :: UserCmd_HideScoreboard2()
  {
  	m_bForceDraw = m_bShowscoresHeld = false; // and disable it
  }
@@ -1819,7 +1819,7 @@ index 598f8ea..2d91745 100644
 +it to avatars/<steamid64>.tga, which is loaded here as a texture (once per player).
 +*/
 +// times in real seconds (GetAbsoluteTime): the client time starts again, or jumps, on a map change
-+static struct SbAvatar { unsigned long long id; int tex; double asked, nextTry; } s_avatars[64];
++static struct SbAvatar { unsigned long long id; int tex; double asked, nextTry; bool reask; } s_avatars[64];
 +
 +// textures may be released on a map change, and the client time starts again:
 +// the avatars are loaded again (from the disk cache, the broker is not asked again)
@@ -1828,6 +1828,8 @@ index 598f8ea..2d91745 100644
 +	// only the textures are loaded again (from the disk cache): the broker is not asked again
 +	for( size_t k = 0; k < sizeof( s_avatars ) / sizeof( s_avatars[0] ); k++ )
 +	{
++		// an avatar that never arrived (Steam too slow, broker not running...) is asked again
++		s_avatars[k].reask = s_avatars[k].id && !s_avatars[k].tex;
 +		s_avatars[k].tex = 0;
 +		s_avatars[k].nextTry = 0;
 +	}
@@ -1865,6 +1867,16 @@ index 598f8ea..2d91745 100644
 +		slot = oldest;
 +		slot->id = id;
 +		slot->tex = 0;
++		slot->asked = now;
++		slot->nextTry = now;
++		slot->reask = false;
++		char cmd[64];
++		snprintf( cmd, sizeof( cmd ), "cl_steam_avatar %llu\n", id );
++		gEngfuncs.pfnClientCmd( cmd );
++	}
++	if( slot->reask )
++	{
++		slot->reask = false;
 +		slot->asked = now;
 +		slot->nextTry = now;
 +		char cmd[64];
