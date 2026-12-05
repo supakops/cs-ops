@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.12.3b
+version 0.12.4
 base files/
 launcher 88aa8bc96b00fbf82bb632e1a0da662a500dada96fa4c10dd1a6f6db55c66902 258048 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -20,7 +20,7 @@ file 655a6d96355a9b07a6b9a7386013ecffaf803eb625903935f01b407ef2e5b4db 106357 cst
 file 16ce40f12be3da814e360241e22a284d27cfb05d255fa704f3022cd362f19a75 398 cstrike/addons/yapb/conf/logos.cfg
 file 6dd1fe93c6915190376d4905fd3bf8c6c79584d40e654ffe6cee30cf70952f31 12966 cstrike/addons/yapb/conf/names.cfg
 file c3dc8acb3c81160030bb2c2d6b0c26820e5b10067bd3d136c18af601a3171fdc 4950 cstrike/addons/yapb/conf/weapon.cfg
-file 99a7fba1bc2247251663e6cfa25f579a17f6e2566b7c211e0124f451e1460177 22472 cstrike/addons/yapb/conf/yapb.cfg
+file 0b76e7d610c141d328d45bb432227c20a89b99bb9353e4b7f7ee9eafc72d3226 22472 cstrike/addons/yapb/conf/yapb.cfg
 file b4a4eb141eb6294b5dfe0dfe6594765c4e7744b620d4f0ba38bfb48301f7087a 24794 cstrike/addons/yapb/data/graph/as_oilrig.graph
 file 61127a2933cae5dc22b2adad79cc8de5f98e01a2e2f195de992fd2d8c8405678 20980 cstrike/addons/yapb/data/graph/cs_747.graph
 file 3036d9501af076b2e5889614f152e757d46bbb1bcebb63e217824626b13e5ca5 47867 cstrike/addons/yapb/data/graph/cs_assault.graph
@@ -47,8 +47,8 @@ file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstr
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
 file 3c40d0ff32476346ea811053d48847fe89e8f0b46dd4d30784c8335dc9b2de70 1547736 cstrike/cl_dlls/client.dll
-file a7c98f7faefbbef381c94f9aef5407742dae2455395d753a275ad50f0e00aaff 1754327 cstrike/cl_dlls/menu.dll
-file f3f48637e318f648e52c8f7f359ea64aa39a340197fb3169d92fb37399372049 20340 cstrike/conf/yapb.cfg
+file 0bb37fcdd57abe954844d0fa0f94cdfe9bbd73d78d86ae859681091cfa92b21d 1754327 cstrike/cl_dlls/menu.dll
+file f81159ffecb40699c193ab9e1662ace71a9a7cd8eb21aa1b5a56325bef5e96ed 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
 file 28dfb7d608808ef3fc2ce682fac579fc1b4d6b522c73363120874db7ca153cf6 25586240 cstrike/extras.pk3
@@ -67,3 +67,13 @@ file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 va
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
 file 6e06d268afb630a7964736938d352a6688b9d14c44a0a3474dd85796752be2d4 4000815 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
+note Bots are quiet: no more radio or voice chatter, and their text chat is off by default (Create server).
+note Steam avatars in the scoreboard: the real avatars instead of Steam's "?", and they no longer disappear after a map change.
+note The top bar (Play / Ranked / Settings, console, minimize, quit) is on every page: no more Back button.
+note The console can now be opened from the menus, not only in a game.
+note Steam favorites import: your favorites are found, and only the servers that answer are added.
+notefr Les bots se taisent : plus de radio ni de messages vocaux, et leur chat écrit est désactivé par défaut (Créer un serveur).
+notefr Avatars Steam dans le tableau des scores : les vrais avatars au lieu du « ? » de Steam, et ils ne disparaissent plus au changement de map.
+notefr La barre du haut (Play / Ranked / Settings, console, réduire, quitter) est sur toutes les pages : plus de bouton Retour.
+notefr La console s'ouvre maintenant depuis les menus, pas seulement en partie.
+notefr Import des favoris Steam : vos favoris sont bien trouvés, et seuls les serveurs qui répondent sont ajoutés.

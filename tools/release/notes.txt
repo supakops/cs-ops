@@ -1,5 +1,5 @@
-Steam avatars of the players in the scoreboard (Classic and Custom), can be turned off in the HUD tab.
-Server browser: your Steam favorite servers are imported automatically, and an "Import Steam favorites" button does it again.
-TAB now shows the scoreboard over the team, class and buy menus instead of moving between their buttons.
-Fixed: after the pause menu (Esc), the mouse stayed free and the view no longer turned.
-Launcher 1.6.3: before the first install, it checks that it was placed in an empty folder.
+Bots are quiet: no more radio or voice chatter, and their text chat is off by default (Create server).
+Steam avatars in the scoreboard: the real avatars instead of Steam's "?", and they no longer disappear after a map change.
+The top bar (Play / Ranked / Settings, console, minimize, quit) is on every page: no more Back button.
+The console can now be opened from the menus, not only in a game.
+Steam favorites import: your favorites are found, and only the servers that answer are added.

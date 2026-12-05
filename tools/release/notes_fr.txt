@@ -1,5 +1,5 @@
-Avatars Steam des joueurs dans le tableau des scores (Classic et Custom), désactivables dans l'onglet HUD.
-Navigateur de serveurs : vos serveurs favoris Steam sont importés automatiquement, et un bouton « Importer les favoris Steam » refait l'import.
-TAB affiche maintenant le tableau des scores par-dessus les menus d'équipe, de classe et d'achat au lieu de passer d'un bouton à l'autre.
-Correction : après le menu pause (Échap), la souris restait libre et la vue ne tournait plus.
-Launcher 1.6.3 : avant la première installation, il vérifie qu'il a été placé dans un dossier vide.
+Les bots se taisent : plus de radio ni de messages vocaux, et leur chat écrit est désactivé par défaut (Créer un serveur).
+Avatars Steam dans le tableau des scores : les vrais avatars au lieu du « ? » de Steam, et ils ne disparaissent plus au changement de map.
+La barre du haut (Play / Ranked / Settings, console, réduire, quitter) est sur toutes les pages : plus de bouton Retour.
+La console s'ouvre maintenant depuis les menus, pas seulement en partie.
+Import des favoris Steam : vos favoris sont bien trouvés, et seuls les serveurs qui répondent sont ajoutés.
