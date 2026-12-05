@@ -1,5 +1,5 @@
 diff --git a/BaseMenu.cpp b/BaseMenu.cpp
-index db9e8bd..165ba50 100755
+index db9e8bd..a3223a4 100755
 --- a/BaseMenu.cpp
 +++ b/BaseMenu.cpp
 @@ -288,6 +288,8 @@ int UI_DrawString( HFont font, int x, int y, int w, int h,
@@ -71,7 +71,7 @@ index db9e8bd..165ba50 100755
 +	EngFuncs::CvarRegister( "ui_bot_difficulty", "2", FCVAR_ARCHIVE );
 +	EngFuncs::CvarRegister( "ui_bot_quota_mode", "normal", FCVAR_ARCHIVE );
 +	EngFuncs::CvarRegister( "ui_bot_join_team", "any", FCVAR_ARCHIVE );
-+	EngFuncs::CvarRegister( "ui_bot_chat", "1", FCVAR_ARCHIVE );
++	EngFuncs::CvarRegister( "ui_bot_chat", "0", FCVAR_ARCHIVE ); // CS:OPS: quiet bots by default
 +	EngFuncs::CvarRegister( "ui_bot_buy", "1", FCVAR_ARCHIVE );
 +	EngFuncs::CvarRegister( "ui_bot_knife_only", "0", FCVAR_ARCHIVE );
  	ui_prefer_won_background = EngFuncs::CvarRegister( "ui_prefer_won_background", "0", FCVAR_ARCHIVE );
@@ -1495,7 +1495,7 @@ index afd48c9..cbe76c7 100644
  
  ADD_MENU( menu_controls, CMenuControls, UI_Controls_Menu );
 diff --git a/menus/CreateGame.cpp b/menus/CreateGame.cpp
-index 237a633..7a4bf02 100644
+index 237a633..76bf7f4 100644
 --- a/menus/CreateGame.cpp
 +++ b/menus/CreateGame.cpp
 @@ -20,23 +20,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -1849,7 +1849,7 @@ index 237a633..7a4bf02 100644
 +		const char *mode = EngFuncs::GetCvarString( "ui_bot_quota_mode" );
 +		char bots[512];
 +		snprintf( bots, sizeof( bots ),
-+			"yb_quota %d;yb_quota_mode \"%s\";yb_quota_match %d;yb_difficulty %d;yb_join_team \"%s\";yb_botbuy %d;yb_jasonmode %d;yb_chat %d;host_writeconfig\n",
++			"yb_quota %d;yb_quota_mode \"%s\";yb_quota_match %d;yb_difficulty %d;yb_join_team \"%s\";yb_botbuy %d;yb_jasonmode %d;yb_chat %d;yb_radio_mode 0;host_writeconfig\n", // CS:OPS: bots never use radio or voice chatter
 +			quota, mode, !stricmp( mode, "match" ) ? quota : 0, (int)EngFuncs::GetCvarFloat( "ui_bot_difficulty" ),
 +			EngFuncs::GetCvarString( "ui_bot_join_team" ), (int)EngFuncs::GetCvarFloat( "ui_bot_buy" ),
 +			(int)EngFuncs::GetCvarFloat( "ui_bot_knife_only" ), (int)EngFuncs::GetCvarFloat( "ui_bot_chat" ));
