@@ -537,6 +537,45 @@ index d04a538..a9ef71d 100644
  	HOOK_EVENT( deagle, FireDEAGLE );
  	HOOK_EVENT( decal_reset, DecalReset );
  	HOOK_EVENT( elite_left, FireEliteLeft );
+diff --git a/cl_dll/events/event_ak47.cpp b/cl_dll/events/event_ak47.cpp
+index cc7f2de..a1cb4eb 100644
+--- a/cl_dll/events/event_ak47.cpp
++++ b/cl_dll/events/event_ak47.cpp
+@@ -71,7 +71,7 @@ void EV_FireAK47( event_args_t *args )
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME[Com_RandomLong(0, 1)] );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME[Com_RandomLong(0, 1)], 0.52f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_aug.cpp b/cl_dll/events/event_aug.cpp
+index eb1a207..c8b9729 100644
+--- a/cl_dll/events/event_aug.cpp
++++ b/cl_dll/events/event_aug.cpp
+@@ -66,7 +66,7 @@ void EV_FireAUG( struct event_args_s *args )
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 0.48f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_awp.cpp b/cl_dll/events/event_awp.cpp
+index 94b141d..d5f36ae 100644
+--- a/cl_dll/events/event_awp.cpp
++++ b/cl_dll/events/event_awp.cpp
+@@ -54,7 +54,7 @@ void EV_FireAWP( event_args_t *args )
+ 		gEngfuncs.pEventAPI->EV_WeaponAnimation( Com_RandomLong(AWP_SHOOT, AWP_SHOOT3), 2 );
+ 	}
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 0.28f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
 diff --git a/cl_dll/events/event_createsmoke.cpp b/cl_dll/events/event_createsmoke.cpp
 index 0d267fb..526bbfe 100644
 --- a/cl_dll/events/event_createsmoke.cpp
@@ -795,6 +834,214 @@ index 0d267fb..526bbfe 100644
  		int g = gEngfuncs.pfnRandomLong(155, 175);
  
  		Vector dir( args->fparam1, args->fparam2, 0.0f );
+diff --git a/cl_dll/events/event_deagle.cpp b/cl_dll/events/event_deagle.cpp
+index f5aa907..84c5d09 100644
+--- a/cl_dll/events/event_deagle.cpp
++++ b/cl_dll/events/event_deagle.cpp
+@@ -80,7 +80,7 @@ void EV_FireDEAGLE( event_args_t *args )
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iPShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME[Com_RandomLong(0, 1)] );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME[Com_RandomLong(0, 1)], 0.6f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	Vector vSpread( args->fparam1, args->fparam2, 0.0f );
+diff --git a/cl_dll/events/event_famas.cpp b/cl_dll/events/event_famas.cpp
+index f696719..63066d5 100644
+--- a/cl_dll/events/event_famas.cpp
++++ b/cl_dll/events/event_famas.cpp
+@@ -73,7 +73,7 @@ void EV_FireFAMAS( event_args_t *args )
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME[Com_RandomLong(0, 1)] );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME[Com_RandomLong(0, 1)], 0.48f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_g3sg1.cpp b/cl_dll/events/event_g3sg1.cpp
+index cc56497..1488d59 100644
+--- a/cl_dll/events/event_g3sg1.cpp
++++ b/cl_dll/events/event_g3sg1.cpp
+@@ -69,7 +69,7 @@ void EV_FireG3SG1(event_args_s *args)
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 0.40f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_galil.cpp b/cl_dll/events/event_galil.cpp
+index ed6030d..9b54174 100644
+--- a/cl_dll/events/event_galil.cpp
++++ b/cl_dll/events/event_galil.cpp
+@@ -75,7 +75,7 @@ void EV_FireGALIL( event_args_t *args )
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME[Com_RandomLong( 0, 1 )] );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME[Com_RandomLong( 0, 1 )], 0.48f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_m249.cpp b/cl_dll/events/event_m249.cpp
+index c234fb4..2548caf 100644
+--- a/cl_dll/events/event_m249.cpp
++++ b/cl_dll/events/event_m249.cpp
+@@ -72,7 +72,7 @@ void EV_FireM249(event_args_s *args)
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME[Com_RandomLong(0, 1)] );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME[Com_RandomLong(0, 1)], 0.52f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_m3.cpp b/cl_dll/events/event_m3.cpp
+index 5048455..a45c7ac 100644
+--- a/cl_dll/events/event_m3.cpp
++++ b/cl_dll/events/event_m3.cpp
+@@ -52,7 +52,7 @@ void EV_FireM3( event_args_t *args )
+ 		gEngfuncs.pEventAPI->EV_WeaponAnimation(Com_RandomLong(M3_FIRE1, M3_FIRE2), 2);
+ 	}
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 0.48f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_m4a1.cpp b/cl_dll/events/event_m4a1.cpp
+index 1c9aaa7..945ec57 100644
+--- a/cl_dll/events/event_m4a1.cpp
++++ b/cl_dll/events/event_m4a1.cpp
+@@ -84,7 +84,7 @@ void EV_FireM4A1( event_args_t *args )
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( args->bparam1 ? SOUNDS_NAME[0] : SOUNDS_NAME[Com_RandomLong( 1, 2 )]);
++	PLAY_EVENT_SOUND_ATTN( args->bparam1 ? SOUNDS_NAME[0] : SOUNDS_NAME[Com_RandomLong( 1, 2 )], args->bparam1 ? 1.4f : 0.52f ); // silenced: heard closer
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_mac10.cpp b/cl_dll/events/event_mac10.cpp
+index ef2c48f..79efd28 100644
+--- a/cl_dll/events/event_mac10.cpp
++++ b/cl_dll/events/event_mac10.cpp
+@@ -69,7 +69,7 @@ void EV_FireMAC10(event_args_s *args)
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 0.64f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_mp5n.cpp b/cl_dll/events/event_mp5n.cpp
+index 8d959f8..fe138bb 100644
+--- a/cl_dll/events/event_mp5n.cpp
++++ b/cl_dll/events/event_mp5n.cpp
+@@ -74,7 +74,7 @@ void EV_FireMP5( event_args_t *args )
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME[Com_RandomLong(0, 1)] );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME[Com_RandomLong(0, 1)], 0.64f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_p90.cpp b/cl_dll/events/event_p90.cpp
+index fda56fe..6643ab3 100644
+--- a/cl_dll/events/event_p90.cpp
++++ b/cl_dll/events/event_p90.cpp
+@@ -68,7 +68,7 @@ void EV_FireP90(event_args_s *args)
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 0.64f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_scout.cpp b/cl_dll/events/event_scout.cpp
+index 787dfa1..69bf12c 100644
+--- a/cl_dll/events/event_scout.cpp
++++ b/cl_dll/events/event_scout.cpp
+@@ -61,7 +61,7 @@ void EV_FireScout(event_args_s *args)
+ 		gEngfuncs.pEventAPI->EV_WeaponAnimation( Com_RandomLong(SCOUT_SHOOT, SCOUT_SHOOT2), 2 );
+ 	}
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 1.6f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_sg550.cpp b/cl_dll/events/event_sg550.cpp
+index 037dfc5..894510b 100644
+--- a/cl_dll/events/event_sg550.cpp
++++ b/cl_dll/events/event_sg550.cpp
+@@ -69,7 +69,7 @@ void EV_FireSG550(event_args_s *args)
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 0.40f );
+ 
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+diff --git a/cl_dll/events/event_sg552.cpp b/cl_dll/events/event_sg552.cpp
+index 196e422..fc07541 100644
+--- a/cl_dll/events/event_sg552.cpp
++++ b/cl_dll/events/event_sg552.cpp
+@@ -71,7 +71,7 @@ void EV_FireSG552( event_args_t *args )
+ 	}
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iRShell, TE_BOUNCE_SHELL);
+-	PLAY_EVENT_SOUND( SOUNDS_NAME[Com_RandomLong(0, 1)] );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME[Com_RandomLong(0, 1)], 0.48f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+diff --git a/cl_dll/events/event_tmp.cpp b/cl_dll/events/event_tmp.cpp
+index dbd913c..575a857 100644
+--- a/cl_dll/events/event_tmp.cpp
++++ b/cl_dll/events/event_tmp.cpp
+@@ -71,7 +71,7 @@ void EV_FireTMP(event_args_s *args)
+ 	}
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iPShell, TE_BOUNCE_SHELL);
+-	PLAY_EVENT_SOUND( SOUNDS_NAME[Com_RandomLong( 0, 1 )] );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME[Com_RandomLong( 0, 1 )], 1.6f );
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+ 	Vector vSpread;
+diff --git a/cl_dll/events/event_ump45.cpp b/cl_dll/events/event_ump45.cpp
+index bf3a09a..a6bebe4 100644
+--- a/cl_dll/events/event_ump45.cpp
++++ b/cl_dll/events/event_ump45.cpp
+@@ -68,7 +68,7 @@ void EV_FireUMP45(event_args_s *args)
+ 	}
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iPShell, TE_BOUNCE_SHELL);
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 0.64f );
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
+ 	Vector vSpread;
+diff --git a/cl_dll/events/event_xm1014.cpp b/cl_dll/events/event_xm1014.cpp
+index aafc9d1..19cd33c 100644
+--- a/cl_dll/events/event_xm1014.cpp
++++ b/cl_dll/events/event_xm1014.cpp
+@@ -69,7 +69,7 @@ void EV_FireXM1014(event_args_s *args)
+ 
+ 	EV_EjectBrass(ShellOrigin, ShellVelocity, angles[ YAW ], g_iShotgunShell, TE_BOUNCE_SHELL);
+ 
+-	PLAY_EVENT_SOUND( SOUNDS_NAME );
++	PLAY_EVENT_SOUND_ATTN( SOUNDS_NAME, 0.52f );
+ 
+ 	EV_GetGunPosition( args, vecSrc, origin );
+ 	VectorCopy( forward, vecAiming );
 diff --git a/cl_dll/health.cpp b/cl_dll/health.cpp
 index 117e099..fb87913 100644
 --- a/cl_dll/health.cpp
@@ -3045,6 +3292,21 @@ index 1fa2af1..c1023b7 100644
  	}
  
  	static inline void DrawRectangle( int x, int y, int wide, int tall,
+diff --git a/cl_dll/include/events.h b/cl_dll/include/events.h
+index 36bdf73..5c746a0 100644
+--- a/cl_dll/include/events.h
++++ b/cl_dll/include/events.h
+@@ -57,6 +57,10 @@
+ #define HOOK_EVENT( x, y ) gEngfuncs.pfnHookEvent( "events/" #x ".sc", EV_##y )
+ 
+ #define PLAY_EVENT_SOUND( x ) gEngfuncs.pEventAPI->EV_PlaySound( idx, origin, CHAN_WEAPON, (x), VOL_NORM, ATTN_NORM, 0, 94 + gEngfuncs.pfnRandomLong( 0, 15 ) )
++// CS:OPS: gunshots with the attenuation of each weapon in the original game (how far they are heard).
++// The values are the ones Counter-Strike: Source kept from 1.6 ("CompatibilityAttenuation"):
++// with ATTN_NORM for every weapon, an AWP was not heard beyond ~1250 units.
++#define PLAY_EVENT_SOUND_ATTN( x, attn ) gEngfuncs.pEventAPI->EV_PlaySound( idx, origin, CHAN_WEAPON, (x), VOL_NORM, (attn), 0, 94 + gEngfuncs.pfnRandomLong( 0, 15 ) )
+ 
+ 
+ // enable it until fix isn't applied in Xash3D
 diff --git a/cl_dll/include/hud/radar.h b/cl_dll/include/hud/radar.h
 index c84f91a..330ea3c 100644
 --- a/cl_dll/include/hud/radar.h
