@@ -1745,6 +1745,24 @@ index 65d340c..a1eaf30 100644
  
  static void BuildGammaTable( const float gamma, const float brightness, const float texgamma, const float lightgamma )
  {
+diff --git a/engine/client/input/in_keys.c b/engine/client/input/in_keys.c
+index 82f733b..cd61067 100644
+--- a/engine/client/input/in_keys.c
++++ b/engine/client/input/in_keys.c
+@@ -839,6 +839,13 @@ void GAME_EXPORT Key_Event( int key, int down )
+ 
+ 	if( cls.key_dest == key_menu )
+ 	{
++		// CS:OPS: a key released while a menu has the keyboard also releases its "+command" in the game
++		// (as the comment below says for the other modes). Otherwise an action started in the game
++		// (+forward, +attack...) stayed on: a buy menu open while running, then alt-tab or a key cleared.
++		// A release without the matching press is ignored by the game, so this is always safe.
++		if( !down )
++			Key_AddKeyCommands( key, kb, false );
++
+ 		// classic Xash3D menus don't have an extension that tells engine
+ 		// to enable text input
+ 		if( !gameui.use_extended_api )
 diff --git a/engine/client/input/input.c b/engine/client/input/input.c
 index 712a86e..38ff050 100644
 --- a/engine/client/input/input.c
