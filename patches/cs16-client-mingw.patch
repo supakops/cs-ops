@@ -302,10 +302,32 @@ index 39ae6c6..e993ca2 100644
  {
  	r = 255;
 diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
-index 4a47e75..037ee6b 100644
+index 4a47e75..7bee5cb 100644
 --- a/cl_dll/death.cpp
 +++ b/cl_dll/death.cpp
-@@ -112,9 +112,11 @@ int CHudDeathNotice :: Draw( float flTime )
+@@ -82,6 +82,21 @@ int CHudDeathNotice :: Draw( float flTime )
+ {
+ 	int x, y, r, g, b, i;
+ 
++	// CS:OPS HUD editor sample: one line of kill feed while the list is empty
++	if( g_bHudDemo && rgDeathNoticeList[0].iId == 0 )
++	{
++		DeathNoticeItem &d = rgDeathNoticeList[0];
++		memset( &d, 0, sizeof( d ));
++		strcpy( d.szKiller, "Player" );
++		strcpy( d.szVictim, "Bot" );
++		d.iId = gHUD.GetSpriteIndex( "d_ak47" );
++		if( d.iId <= 0 ) d.iId = -1;
++		d.iHeadShotId = 1;
++		d.KillerColor = g_ColorBlue;
++		d.VictimColor = g_ColorRed;
++		d.flDisplayTime = flTime + 0.5f;
++	}
++
+ 	for( i = 0; i < MAX_DEATHNOTICES; i++ )
+ 	{
+ 		if ( rgDeathNoticeList[i].iId == 0 )
+@@ -112,9 +127,11 @@ int CHudDeathNotice :: Draw( float flTime )
  			}
  
  			int id = (rgDeathNoticeList[i].iId == -1) ? m_HUD_d_skull : rgDeathNoticeList[i].iId;
@@ -318,7 +340,7 @@ index 4a47e75..037ee6b 100644
  
  			if ( !rgDeathNoticeList[i].bSuicide )
  			{
-@@ -162,6 +164,8 @@ int CHudDeathNotice :: Draw( float flTime )
+@@ -162,6 +179,8 @@ int CHudDeathNotice :: Draw( float flTime )
  }
  
  // This message handler may be better off elsewhere
@@ -327,7 +349,7 @@ index 4a47e75..037ee6b 100644
  int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbuf )
  {
  	m_iFlags |= HUD_DRAW;
-@@ -179,6 +183,7 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
+@@ -179,6 +198,7 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
  	//if (gViewPort)
  	//	gViewPort->DeathMsg( killer, victim );
  	gHUD.m_Scoreboard.DeathMsg( killer, victim );
@@ -1138,7 +1160,7 @@ index 9ae956c..b4333d4 100644
  	m_iRes = 640;
  
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 0047462..152b695 100644
+index 0047462..05903c2 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -38,6 +38,19 @@
@@ -1161,7 +1183,15 @@ index 0047462..152b695 100644
  #define MIN_ALPHA	 100	
  #define	HUDELEM_ACTIVE	1
  #define CHudMsgFunc(x) int MsgFunc_##x(const char *pszName, int iSize, void *buf)
-@@ -248,6 +261,7 @@ private:
+@@ -154,6 +167,7 @@ struct HUDLIST {
+ //
+ class CHudAmmo: public CHudBase
+ {
++	friend class CHud; // CS:OPS HUD editor sample values
+ 	friend class WeaponsResource;
+ 	friend class HistoryResource;
+ 
+@@ -248,6 +262,7 @@ private:
  	cvar_t *xhair_size;
  	cvar_t *xhair_thick;
  	cvar_t *xhair_pad;
@@ -1169,7 +1199,7 @@ index 0047462..152b695 100644
  	cvar_t *xhair_dot;
  	cvar_t *xhair_t;
  	cvar_t *xhair_dynamic_scale;
-@@ -369,6 +383,8 @@ public:
+@@ -369,6 +384,8 @@ public:
  
  	int DrawScoreboard( float flTime );
  	int DrawTeams( float listslot );
@@ -1178,7 +1208,7 @@ index 0047462..152b695 100644
  	int DrawPlayers( float listslot, int nameoffset = 0, const char *team = NULL ); // returns the ypos where it finishes drawing
  
  	void DeathMsg( int killer, int victim );
-@@ -438,6 +454,11 @@ protected:
+@@ -438,6 +455,11 @@ protected:
  	cvar_t *hud_centerid;
  };
  
@@ -1190,7 +1220,29 @@ index 0047462..152b695 100644
  struct extra_player_info_t 
  {
  	short frags;
-@@ -803,6 +824,10 @@ public:
+@@ -581,6 +603,7 @@ private:
+ //
+ class CHudBattery: public CHudBase
+ {
++	friend class CHud;
+ public:
+ 	int Init( void );
+ 	int VidInit( void );
+@@ -759,6 +782,7 @@ private:
+ 
+ class CHudMoney : public CHudBase
+ {
++	friend class CHud;
+ public:
+ 	int Init( void );
+ 	int VidInit( void );
+@@ -798,11 +822,16 @@ public:
+ //
+ class CHudTimer: public CHudBase
+ {
++	friend class CHud;
+ 	friend class CHudSpectatorGui;
+ public:
  	int Init( void );
  	int VidInit( void );
  	int Draw(float fTime);
@@ -1201,7 +1253,7 @@ index 0047462..152b695 100644
  	// set up the timer.
  	// [short]
  	CHudMsgFunc(RoundTime);
-@@ -811,6 +836,10 @@ public:
+@@ -811,6 +840,10 @@ public:
  	CHudMsgFunc(ShowTimer);
  
  	int m_right;
@@ -1212,7 +1264,7 @@ index 0047462..152b695 100644
  private:
  	int m_HUD_timer;
  	int m_iTime;
-@@ -902,6 +931,7 @@ private:
+@@ -902,6 +935,7 @@ private:
  	int m_iFlashAlpha;
  	float m_fFlashRate;
  	float m_fNextFlash;
@@ -1220,7 +1272,7 @@ index 0047462..152b695 100644
  };
  
  //
-@@ -1010,11 +1040,15 @@ public:
+@@ -1010,11 +1044,15 @@ public:
  
  	inline short GetCharWidth ( unsigned char ch )
  	{
@@ -1236,7 +1288,7 @@ index 0047462..152b695 100644
  		return m_scrinfo.iCharHeight;
  	}
  
-@@ -1059,9 +1093,30 @@ public:
+@@ -1059,9 +1097,32 @@ public:
  	cvar_t *cl_viewbob;
  
  	cvar_t* m_pCvarColor;
@@ -1261,17 +1313,37 @@ index 0047462..152b695 100644
 +	void EditorMark( int id, int x, int y, int w, int h );
 +	void EditorBeginFrame( void );
 +	void EditorExport( void );
++	// hud_editor 2 (the menu's HUD editor over the hidden menu map): every module drawn with sample values
++	void EditorDemoBegin( void ); void EditorDemoEnd( void );
 +	int m_editorRect[HE_COUNT][4];
 +	cvar_t *m_pCvarHudEditor;
 +
  	HSPRITE m_hGasPuff;
  
  	int m_iFontHeight, m_iFontWidth;
+@@ -1156,6 +1217,7 @@ private:
+ };
+ 
+ extern CHud gHUD;
++extern bool g_bHudDemo; // CS:OPS: HUD editor sample values (hud_redraw.cpp)
+ extern cvar_t *sensitivity;
+ 
+ extern int g_iTeamNumber;
 diff --git a/cl_dll/hud/MOTD.cpp b/cl_dll/hud/MOTD.cpp
-index 83208f5..8b4667c 100644
+index 83208f5..b8e3806 100644
 --- a/cl_dll/hud/MOTD.cpp
 +++ b/cl_dll/hud/MOTD.cpp
-@@ -137,19 +137,32 @@ int CHudMOTD :: MsgFunc_MOTD( const char *pszName, int iSize, void *pbuf )
+@@ -129,6 +129,9 @@ int CHudMOTD :: Draw( float fTime )
+ 
+ int CHudMOTD :: MsgFunc_MOTD( const char *pszName, int iSize, void *pbuf )
+ {
++	if( CVAR_GET_FLOAT( "cl_background" ) != 0.0f )
++		return 1; // CS:OPS: the hidden menu map (HUD editor): no team menu, no MOTD
++
+ 	if( cl_hide_motd->value )
+ 		return 1;
+ 
+@@ -137,19 +140,32 @@ int CHudMOTD :: MsgFunc_MOTD( const char *pszName, int iSize, void *pbuf )
  		Reset(); // clear the current MOTD in prep for this one
  	}
  
@@ -2522,7 +2594,7 @@ index 598f8ea..f4bd9a0 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..45f129f 100644
+index 31cdc06..d1f6c8b 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -2681,7 +2753,7 @@ index 31cdc06..45f129f 100644
  #define UPDATE_BOTPROGRESS 0
  #define CREATE_BOTPROGRESS 1
  #define REMOVE_BOTPROGRESS 2
-@@ -266,3 +344,130 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+@@ -266,3 +344,131 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
@@ -2745,10 +2817,10 @@ index 31cdc06..45f129f 100644
 +void CHudTimer::DrawTeamScore( int timerY )
 +{
 +	extern int g_iTeamScoreT, g_iTeamScoreCT; // hud/scoreboard.cpp
-+	if( !gHUD.m_Teamplay || CVAR_GET_FLOAT( "hud_show_score" ) == 0.0f )
++	if( ( !gHUD.m_Teamplay && !g_bHudDemo ) || CVAR_GET_FLOAT( "hud_show_score" ) == 0.0f )
 +		return;
 +
-+	const int t = max( 0, g_iTeamScoreT ), ct = max( 0, g_iTeamScoreCT );
++	const int t = g_bHudDemo ? 3 : max( 0, g_iTeamScoreT ), ct = g_bHudDemo ? 2 : max( 0, g_iTeamScoreCT );
 +	const int fh = gHUD.m_iFontHeight;
 +	const int pad = fh / 4;
 +	const int dw = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Width();
@@ -2801,6 +2873,7 @@ index 31cdc06..45f129f 100644
 +		if( g_PlayerExtraInfo[i].teamnumber == TEAM_TERRORIST ) t++;
 +		else if( g_PlayerExtraInfo[i].teamnumber == TEAM_CT ) ct++;
 +	}
++	if( g_bHudDemo ) { t = 5; ct = 4; } // HUD editor sample
 +
 +	int pad = gHUD.m_iFontHeight; // CS:OPS: a little further from the timer (was half the font height)
 +	if( CL_ColorBlind( ))
@@ -3136,10 +3209,10 @@ index 0000000..429a480
 +	}
 +}
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..54edb39 100644
+index 9901bba..4d84570 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
-@@ -17,12 +17,44 @@
+@@ -17,12 +17,45 @@
  //
  #include <math.h>
  #include "hud.h"
@@ -3151,6 +3224,7 @@ index 9901bba..54edb39 100644
  
  #include "draw_util.h"
 +#include "vgui_parser.h"
++#include "ammohistory.h"
 +
 +// CS:OPS: "T 8 - 5 CT" (own team first) for Discord Rich Presence (engine cvar cl_rp_score)
 +void DemoBar_Draw( void ); // demobar.cpp
@@ -3184,7 +3258,7 @@ index 9901bba..54edb39 100644
  
  #define MAX_LOGO_FRAMES 56
  
-@@ -85,9 +117,13 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -85,9 +118,13 @@ int CHud :: Redraw( float flTime, int intermission )
  {
  	m_fOldTime = m_flTime;	// save time of previous redraw
  	m_flTime = flTime;
@@ -3198,7 +3272,7 @@ index 9901bba..54edb39 100644
  	// Clock was reset, reset delta
  	if ( m_flTimeDelta < 0 )
  		m_flTimeDelta = 0;
-@@ -100,6 +136,8 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -100,8 +137,22 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	m_iIntermission = intermission;
  
@@ -3206,12 +3280,28 @@ index 9901bba..54edb39 100644
 +
  	UpdateDefaultHUDColor();
  
++	EditorDemoBegin( );
++	if( g_bHudDemo )
++		intermission = 0;
++
++	// the hidden menu map: nothing of the HUD unless the HUD editor shows it
++	const bool menuMap = CVAR_GET_FLOAT( "cl_background" ) != 0.0f;
++	if( menuMap && !g_bHudDemo )
++	{
++		EditorDemoEnd( );
++		return 1;
++	}
++
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
-@@ -122,6 +160,12 @@ int CHud :: Redraw( float flTime, int intermission )
+ 	{
+ 		for( HUDLIST *pList = m_pHudList; pList; pList = pList->pNext )
+@@ -122,6 +173,14 @@ int CHud :: Redraw( float flTime, int intermission )
  		m_Scoreboard.Draw( flTime );
  	}
  
-+	if( m_pCvarDraw->value && !( m_iHideHUDDisplay & HIDEHUD_ALL ))
++	EditorDemoEnd( );
++
++	if( m_pCvarDraw->value && !( m_iHideHUDDisplay & HIDEHUD_ALL ) && !CVAR_GET_FLOAT( "cl_background" ))
 +		HudFont_DrawCenterPrint();
 +
 +	SayText_DrawInput(); // CS:OPS: chat input line under the chat
@@ -3220,7 +3310,7 @@ index 9901bba..54edb39 100644
  	// are we in demo mode? do we need to draw the logo in the top corner?
  	if (m_iLogo)
  	{
-@@ -159,9 +203,85 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -159,9 +218,162 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	g_accept_utf8 = !stricmp( cl_charset->string, "utf-8" );
  
@@ -3244,6 +3334,83 @@ index 9901bba..54edb39 100644
 +	const int x1 = max( r[0] + r[2], x + w ), y1 = max( r[1] + r[3], y + h );
 +	r[0] = min( r[0], x ); r[1] = min( r[1], y );
 +	r[2] = x1 - r[0]; r[3] = y1 - r[1];
++}
++
++// ---------------------------------------------------------------------------
++// CS:OPS HUD editor, sample values: the menu keeps a map running hidden behind the main menu
++// (engine: cl_menumap); on it the player has no team, no health, no weapon. While the HUD page of the
++// menu is open (hud_editor 2), every module is drawn with plausible values, then the real ones come back.
++// ---------------------------------------------------------------------------
++bool g_bHudDemo = false;
++static struct
++{
++	int hide, bits, dead, user1, health, bat, armor, money, timeLeft, clip, ammo, ammoType;
++	float start;
++	WEAPON *weapon;
++	int flags[7];
++} s_demo;
++
++void CHud::EditorDemoBegin( void )
++{
++	g_bHudDemo = m_pCvarHudEditor && m_pCvarHudEditor->value >= 2.0f;
++	if( !g_bHudDemo )
++		return;
++
++	s_demo.hide = m_iHideHUDDisplay; m_iHideHUDDisplay = 0;
++	s_demo.bits = m_iWeaponBits; m_iWeaponBits |= ( 1 << WEAPON_SUIT );
++	s_demo.dead = m_fPlayerDead; m_fPlayerDead = 0;
++	s_demo.user1 = g_iUser1; g_iUser1 = 0;
++	s_demo.health = m_Health.m_iHealth; m_Health.m_iHealth = 100;
++	s_demo.bat = m_Battery.m_iBat; m_Battery.m_iBat = 100;
++	s_demo.armor = m_Battery.m_enArmorType; m_Battery.m_enArmorType = CHudBattery::VestHelm;
++	s_demo.money = m_Money.m_iMoneyCount; m_Money.m_iMoneyCount = 16000;
++	s_demo.timeLeft = m_Timer.m_iTime; s_demo.start = m_Timer.m_fStartTime;
++	m_Timer.m_iTime = 105; m_Timer.m_fStartTime = m_flTime;
++
++	// an AK-47, 30 / 90 (its sprites come with the weapon list the server sends to every client)
++	s_demo.weapon = m_Ammo.m_pWeapon;
++	WEAPON *ak = gWR.GetWeapon( 28 );
++	if( ak && ak->iId == 28 )
++	{
++		m_Ammo.m_pWeapon = ak;
++		s_demo.clip = ak->iClip; ak->iClip = 30;
++		s_demo.ammoType = ak->iAmmoType;
++		s_demo.ammo = gWR.CountAmmo( ak->iAmmoType ); gWR.SetAmmo( ak->iAmmoType, 90 );
++	}
++	else s_demo.ammoType = -1;
++
++	CHudBase *mods[7] = { &m_Health, &m_Battery, &m_Money, &m_Ammo, &m_Timer, &m_Radar, &m_DeathNotice };
++	for( int i = 0; i < 7; i++ )
++	{
++		s_demo.flags[i] = mods[i]->m_iFlags;
++		mods[i]->m_iFlags |= HUD_DRAW | HUD_ACTIVE;
++	}
++}
++
++void CHud::EditorDemoEnd( void )
++{
++	if( !g_bHudDemo )
++		return;
++	m_iHideHUDDisplay = s_demo.hide;
++	m_iWeaponBits = s_demo.bits;
++	m_fPlayerDead = s_demo.dead;
++	g_iUser1 = s_demo.user1;
++	m_Health.m_iHealth = s_demo.health;
++	m_Battery.m_iBat = s_demo.bat;
++	m_Battery.m_enArmorType = (decltype( m_Battery.m_enArmorType ))s_demo.armor;
++	m_Money.m_iMoneyCount = s_demo.money;
++	m_Timer.m_iTime = s_demo.timeLeft; m_Timer.m_fStartTime = s_demo.start;
++	if( s_demo.ammoType >= 0 )
++	{
++		WEAPON *ak = gWR.GetWeapon( 28 );
++		ak->iClip = s_demo.clip;
++		gWR.SetAmmo( s_demo.ammoType, s_demo.ammo );
++	}
++	m_Ammo.m_pWeapon = s_demo.weapon;
++	CHudBase *mods[7] = { &m_Health, &m_Battery, &m_Money, &m_Ammo, &m_Timer, &m_Radar, &m_DeathNotice };
++	for( int i = 0; i < 7; i++ )
++		mods[i]->m_iFlags = s_demo.flags[i];
++	g_bHudDemo = false;
 +}
 +
 +// "id x y w h;..." in screen pixels, for the menu (only while its HUD page is open)
@@ -3306,7 +3473,7 @@ index 9901bba..54edb39 100644
  void CHud::UpdateDefaultHUDColor()
  {
  	int r, g, b;
-@@ -175,8 +295,26 @@ void CHud::UpdateDefaultHUDColor()
+@@ -175,8 +387,26 @@ void CHud::UpdateDefaultHUDColor()
  		g = min(g, 255);
  		b = min(b, 255);
  
@@ -3545,10 +3712,20 @@ index c86bb0a..4e33867 100644
  
  void  DLLEXPORT IN_ActivateMouse ( void )
 diff --git a/cl_dll/menu.cpp b/cl_dll/menu.cpp
-index 6775e27..0e4aacd 100644
+index 6775e27..e9d8574 100644
 --- a/cl_dll/menu.cpp
 +++ b/cl_dll/menu.cpp
-@@ -175,7 +175,9 @@ int CHudMenu :: MsgFunc_ShowMenu( const char *pszName, int iSize, void *pbuf )
+@@ -152,6 +152,9 @@ void CHudMenu :: SelectMenuItem( int menu_item )
+ // if this message is never received, then scores will simply be the combined totals of the players.
+ int CHudMenu :: MsgFunc_ShowMenu( const char *pszName, int iSize, void *pbuf )
+ {
++	if( CVAR_GET_FLOAT( "cl_background" ) != 0.0f )
++		return 1; // CS:OPS: the hidden menu map (HUD editor): no team menu, no MOTD
++
+ 	char *temp = NULL, *menustring;
+ 
+ 	BufferReader reader( pszName, pbuf, iSize );
+@@ -175,7 +178,9 @@ int CHudMenu :: MsgFunc_ShowMenu( const char *pszName, int iSize, void *pbuf )
  
  	// menu will be replaced by scripted touch config
  	// so execute it and exit
@@ -3559,7 +3736,15 @@ index 6775e27..0e4aacd 100644
  	{
  		if( !strncmp(menustring, "#Radio", 6 ) )
  		{
-@@ -232,6 +234,11 @@ int CHudMenu::MsgFunc_VGUIMenu( const char *pszName, int iSize, void *pbuf )
+@@ -227,11 +232,19 @@ int CHudMenu :: MsgFunc_ShowMenu( const char *pszName, int iSize, void *pbuf )
+ 
+ int CHudMenu::MsgFunc_VGUIMenu( const char *pszName, int iSize, void *pbuf )
+ {
++	if( CVAR_GET_FLOAT( "cl_background" ) != 0.0f )
++		return 1; // CS:OPS: the hidden menu map (HUD editor): no team menu, no MOTD
++
+ 	BufferReader reader( pszName, pbuf, iSize );
+ 
  	int menuType = reader.ReadByte();
  	m_bitsValidSlots = reader.ReadShort(); // is ignored
  
@@ -3571,7 +3756,7 @@ index 6775e27..0e4aacd 100644
  	ShowVGUIMenu(menuType);
  	return 1;
  }
-@@ -314,9 +321,15 @@ void CHudMenu::ShowVGUIMenu( int menuType )
+@@ -314,9 +327,15 @@ void CHudMenu::ShowVGUIMenu( int menuType )
  		case MENU_BUY_SUBMACHINEGUN:
  		case MENU_BUY_MACHINEGUN:
  		case MENU_BUY_ITEM:

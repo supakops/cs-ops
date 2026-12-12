@@ -300,7 +300,7 @@ index da30899..6eb21ed 100644
  	bool IsActive( void ) { return stack.Count() > 0; }
  	int  Count( void ) { return stack.Count(); }
 diff --git a/controls/BackgroundBitmap.cpp b/controls/BackgroundBitmap.cpp
-index 3c067e0..7e5708a 100644
+index 3c067e0..973ffb6 100644
 --- a/controls/BackgroundBitmap.cpp
 +++ b/controls/BackgroundBitmap.cpp
 @@ -110,8 +110,13 @@ void CMenuBackgroundBitmap::DrawSteamBackgroundLayout( Point p, int xOffset, int
@@ -317,7 +317,23 @@ index 3c067e0..7e5708a 100644
  	if( bForceColor )
  	{
  		DrawColor();
-@@ -219,14 +224,17 @@ void CMenuBackgroundBitmap::Draw()
+@@ -120,12 +125,9 @@ void CMenuBackgroundBitmap::Draw()
+ 
+ 	if( EngFuncs::ClientInGame() )
+ 	{
+-		if( EngFuncs::GetCvarFloat( "cl_background" ) )
+-		{
+-			return;
+-		}
+-
+-		if( EngFuncs::GetCvarFloat( "ui_renderworld" ) )
++		// CS:OPS: the menu map (cl_background) is hidden behind the menu art; it is seen only through
++		// the HUD editor (g_uiSeeThrough, handled above)
++		if( EngFuncs::GetCvarFloat( "cl_background" ) == 0.0f && EngFuncs::GetCvarFloat( "ui_renderworld" ))
+ 		{
+ 			DrawInGameBackground();
+ 			return;
+@@ -219,14 +221,17 @@ void CMenuBackgroundBitmap::Draw()
  	else
  		DrawSteamBackgroundLayout( p, xOffset, yOffset, xScale, yScale );
  
@@ -4389,10 +4405,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..27ce121
+index 0000000..0d2d8ff
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,864 @@
+@@ -0,0 +1,869 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4889,11 +4905,16 @@ index 0000000..27ce121
 +
 +// the page is a full screen editor: no settings chrome, the panel in the middle of the screen,
 +// in a game the game itself behind (the engine renders the world while hud_editor is 1)
++// three cases: in a game (the game and its HUD behind), on the menu map hidden behind the menu
++// (engine cl_menumap: the map behind, the client draws its HUD with sample values: hud_editor 2),
++// neither (the map is missing or still loading): a HUD drawn by the menu
 +void CMenuHud::SetEditorState( bool on )
 +{
-+	const bool game = on && CL_IsActive();
-+	if( on != g_uiHudEditor || game != inGame )
-+		EngFuncs::CvarSetValue( "hud_editor", game ? 1.0f : 0.0f );
++	const bool menuMap = on && EngFuncs::ClientInGame() && EngFuncs::GetCvarFloat( "cl_background" ) != 0.0f;
++	const bool game = on && ( CL_IsActive() || menuMap );
++	const float mode = !game ? 0.0f : ( menuMap ? 2.0f : 1.0f );
++	if( EngFuncs::GetCvarFloat( "hud_editor" ) != mode )
++		EngFuncs::CvarSetValue( "hud_editor", mode );
 +	g_uiHudEditor = on;
 +	g_uiSeeThrough = game;
 +	inGame = game;

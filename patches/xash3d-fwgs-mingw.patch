@@ -189,7 +189,7 @@ index e1c46ca..4072fc0 100644
 +}
 diff --git a/engine/client/cl_discord.c b/engine/client/cl_discord.c
 new file mode 100644
-index 0000000..e97ea28
+index 0000000..297b880
 --- /dev/null
 +++ b/engine/client/cl_discord.c
 @@ -0,0 +1,288 @@
@@ -384,7 +384,7 @@ index 0000000..e97ea28
 +		Q_strncpy( details, fr ? "Regarde une démo" : "Watching a demo", sizeof( details ));
 +		Q_strncpy( state, clgame.mapname, sizeof( state ));
 +	}
-+	else if( cls.state == ca_active && clgame.mapname[0] )
++	else if( cls.state == ca_active && clgame.mapname[0] && !cl.background ) // CS:OPS: not the menu map
 +	{
 +		const char *score = cl_rp_score.string;
 +		if( ranked )
@@ -398,7 +398,7 @@ index 0000000..e97ea28
 +		if( !fr && score[0] )
 +			Q_snprintf( state, sizeof( state ), "Score: %s", score );
 +	}
-+	else if( cls.state != ca_disconnected && cls.state != ca_active )
++	else if( cls.state != ca_disconnected && cls.state != ca_active && !cl.background )
 +		Q_strncpy( details, fr ? "Connexion..." : "Connecting...", sizeof( details ));
 +	else if( !Q_strncmp( status, "searching", 9 ))
 +		Q_strncpy( details, fr ? "Recherche un match classé" : "Searching a ranked match", sizeof( details ));
@@ -497,7 +497,7 @@ index ec7fdeb..f1b7fd2 100644
  		if( pent->visframe != framecount )
  		{
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
-index 48a7c27..10023fb 100644
+index 48a7c27..36b102a 100644
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
 @@ -55,6 +55,8 @@ static CVAR_DEFINE_AUTO( cl_nodelta, "0", 0, "disable delta-compression for serv
@@ -863,16 +863,17 @@ index 48a7c27..10023fb 100644
  			CL_Disconnect();
  			return;
  		}
-@@ -3667,6 +3848,8 @@ CL_InitLocal
+@@ -3667,6 +3848,9 @@ CL_InitLocal
  */
  static void CL_InitLocal( void )
  {
 +	CL_RegisterFpsLimitCvars( ); // CS:OPS: KZ / Bhop servers
++	CL_RegisterMenuMapCvars( ); // CS:OPS: map hidden behind the menu
 +
  	cls.state = ca_disconnected;
  	cls.signon = 0;
  	memset( &cls.serveradr, 0, sizeof( cls.serveradr ) );
-@@ -3738,11 +3921,14 @@ static void CL_InitLocal( void )
+@@ -3738,11 +3922,14 @@ static void CL_InitLocal( void )
  	Cvar_RegisterVariable( &cl_smoothtime );
  	Cvar_RegisterVariable( &cl_cmdbackup );
  	Cvar_RegisterVariable( &cl_cmdrate );
@@ -887,16 +888,77 @@ index 48a7c27..10023fb 100644
  	Cvar_RegisterVariable( &cl_bmodelinterp );
  	Cvar_RegisterVariable( &cl_clockreset );
  	Cvar_RegisterVariable( &cl_fixtimerate );
-@@ -3892,6 +4078,8 @@ void Host_ClientBegin( void )
+@@ -3892,6 +4079,69 @@ void Host_ClientBegin( void )
  	if( SV_Active( )) CL_SendCommand ();
  
  	SteamBroker_Frame();
 +	Discord_Frame();
 +	CL_DemoPlayerFrame();
++	CL_MenuMapFrame();
++}
++
++/*
++=================
++CS:OPS: the menu map
++
++A map kept running hidden behind the menu while not connected anywhere (a background map:
++no player control, no sound, not rendered), so the HUD editor of the menu shows the real HUD
++over the real game. Started at launch and after every disconnection, gone as soon as the player
++connects to a server or starts a game (both replace it).
++=================
++*/
++static CVAR_DEFINE_AUTO( cl_menumap, "de_dust2", FCVAR_ARCHIVE, "map loaded hidden behind the menu for the HUD editor (CS:OPS), empty: none" );
++
++void CL_RegisterMenuMapCvars( void )
++{
++	Cvar_RegisterVariable( &cl_menumap );
++}
++
++void CL_MenuMapFrame( void )
++{
++	static double next_try = 3.0, launched;
++	static qboolean restore;
++	static char saved[3][32], failed[MAX_QPATH];
++	static const char *names[3] = { "maxplayers", "deathmatch", "coop" };
++
++	// map_background forces a single player game: the player's own values come back once it runs
++	if( restore && (( cl.background && cls.state == ca_active ) || host.realtime > launched + 30.0 ))
++	{
++		Cvar_FullSet( names[0], saved[0], FCVAR_LATCH );
++		Cvar_FullSet( names[1], saved[1], FCVAR_LATCH|FCVAR_SERVER );
++		Cvar_FullSet( names[2], saved[2], FCVAR_LATCH|FCVAR_SERVER );
++		restore = false;
++	}
++
++	if( Host_IsDedicated( ) || cls.state != ca_disconnected || SV_Active( ) || cls.demoplayback || cls.timedemo
++		|| GameState->nextstate != STATE_RUNFRAME || cls.key_dest != key_menu || !UI_IsVisible( ))
++	{
++		// connected, loading, playing a demo, console only: wait a little once it's over
++		if( host.realtime + 1.0 > next_try )
++			next_try = host.realtime + 1.0;
++		return;
++	}
++
++	if( !cl_menumap.string[0] || host.realtime < next_try || !Q_stricmp( failed, cl_menumap.string ))
++		return;
++
++	next_try = host.realtime + 10.0;
++	if( !FS_FileExists( va( "maps/%s.bsp", cl_menumap.string ), false ))
++	{
++		Q_strncpy( failed, cl_menumap.string, sizeof( failed )); // no retry until the cvar changes
++		Con_Reportf( "menu map: maps/%s.bsp not found\n", cl_menumap.string );
++		return;
++	}
++
++	for( int i = 0; i < 3; i++ )
++		Q_strncpy( saved[i], Cvar_VariableString( names[i] ), sizeof( saved[i] ));
++	restore = true;
++	launched = host.realtime;
++	Cbuf_AddTextf( "map_background %s\n", cl_menumap.string );
  }
  
  /*
-@@ -3985,6 +4173,8 @@ void CL_Init( void )
+@@ -3985,6 +4235,8 @@ void CL_Init( void )
  
  	ID_Init();
  	SteamBroker_Init();
@@ -905,7 +967,7 @@ index 48a7c27..10023fb 100644
  
  	// client must be always initialized last so it can fetch all cvars
  	if( !CL_LoadProgs( libpath ))
-@@ -4021,6 +4211,7 @@ void CL_Shutdown( void )
+@@ -4021,6 +4273,7 @@ void CL_Shutdown( void )
  	SCR_Shutdown ();
  	CL_UnloadProgs ();
  	SteamBroker_Shutdown();
@@ -1541,24 +1603,25 @@ index 51b5def..e7c9359 100644
  	broker.socket = INVALID_SOCKET;
  	broker.rx_buffer_pos = 0;
 diff --git a/engine/client/cl_view.c b/engine/client/cl_view.c
-index b428096..0175e9d 100644
+index b428096..4b74484 100644
 --- a/engine/client/cl_view.c
 +++ b/engine/client/cl_view.c
-@@ -394,7 +394,11 @@ void V_RenderView( void )
+@@ -394,7 +394,12 @@ void V_RenderView( void )
  	ref_viewpass_t	rvp;
  	int		viewnum = 0;
  
 -	if( !cl.video_prepped || ( !ui_renderworld.value && UI_IsVisible() && !cl.background ))
-+	// CS:OPS: the HUD editor of the menu shows the game behind it (client cvar hud_editor)
++	// CS:OPS: the HUD editor of the menu shows the game behind it (client cvar hud_editor);
++	// the menu map (background map) is not rendered otherwise: the menu art hides it
 +	// (looked up each frame: the cvar goes away with the client dll)
 +	convar_t *hud_editor = Cvar_FindVar( "hud_editor" );
 +
-+	if( !cl.video_prepped || ( !ui_renderworld.value && UI_IsVisible() && !cl.background && !( hud_editor && hud_editor->value )))
++	if( !cl.video_prepped || ( !ui_renderworld.value && UI_IsVisible() && !( hud_editor && hud_editor->value )))
  		return; // still loading
  
  	V_CalcViewRect ();	// compute viewport rectangle
 diff --git a/engine/client/client.h b/engine/client/client.h
-index ecb69a1..f5e1637 100644
+index ecb69a1..934a54b 100644
 --- a/engine/client/client.h
 +++ b/engine/client/client.h
 @@ -278,6 +278,17 @@ typedef struct
@@ -1610,7 +1673,7 @@ index ecb69a1..f5e1637 100644
  qboolean SteamBroker_InitiateGameConnection( netadr_t serveradr, int challenge );
  void SteamBroker_TerminateGameConnection( void );
  
-@@ -1254,6 +1275,11 @@ const char *Key_GetDefaultBinding( int keynum );
+@@ -1254,6 +1275,13 @@ const char *Key_GetDefaultBinding( int keynum );
  void Key_SetBinding( int keynum, const char *binding );
  const char *Key_LookupBinding( const char *pBinding );
  void Key_ClearStates( void );
@@ -1619,6 +1682,8 @@ index ecb69a1..f5e1637 100644
 +void CL_RegisterFpsLimitCvars( void );
 +void CL_CheckFpsLimitMode( void );
 +void CL_RestoreFpsLimit( void );
++void CL_RegisterMenuMapCvars( void );
++void CL_MenuMapFrame( void );
  const char *Key_KeynumToString( int keynum );
  void Key_EnumCmds_f( void );
  void Key_SetKeyDest( int key_dest );
@@ -1995,6 +2060,21 @@ index 61de1f4..f1a3285 100644
  			CL_Drop ();
  			Host_AbortCurrentFrame ();
  			break;
+diff --git a/engine/client/sound/s_mix.c b/engine/client/sound/s_mix.c
+index fe5ece4..1ed1cca 100644
+--- a/engine/client/sound/s_mix.c
++++ b/engine/client/sound/s_mix.c
+@@ -333,6 +333,10 @@ static int S_MixNormalChannelsToRoombuffer( portable_samplepair_t *dst, int end
+ 		if( !ch->sfx )
+ 			continue;
+ 
++		// CS:OPS: the menu map (background map) stays silent: only the menu's own sounds
++		if( cl.background && !FBitSet( ch->flags, FL_CHAN_LOCAL_SOUND ))
++			continue;
++
+ 		if( !cl.background )
+ 		{
+ 			if( cls.key_dest == key_console && FBitSet( ch->flags, FL_CHAN_LOCAL_SOUND ))
 diff --git a/engine/client/vid_common.c b/engine/client/vid_common.c
 index aea8bb4..740a3d0 100644
 --- a/engine/client/vid_common.c
