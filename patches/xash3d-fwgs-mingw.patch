@@ -975,6 +975,21 @@ index 48a7c27..36b102a 100644
  	cls.initialized = false;
  
  	VGui_Shutdown();
+diff --git a/engine/client/cl_scrn.c b/engine/client/cl_scrn.c
+index 7422042..da75861 100644
+--- a/engine/client/cl_scrn.c
++++ b/engine/client/cl_scrn.c
+@@ -473,6 +473,10 @@ SCR_DrawPlaque
+ */
+ static qboolean SCR_DrawPlaque( void )
+ {
++	// CS:OPS: the menu map loads behind the menu: no levelshot (none exists: a grey flash), the menu covers it
++	if( cl.background )
++		return true;
++
+ 	if(( cl_allow_levelshots.value && !cls.changelevel ) || cl.background )
+ 	{
+ 		int levelshot = ref.dllFuncs.GL_LoadTexture( cl_levelshot_name.string, NULL, 0, TF_IMAGE );
 diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
 index 51b5def..e7c9359 100644
 --- a/engine/client/cl_steam.c
