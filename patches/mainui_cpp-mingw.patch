@@ -5300,7 +5300,7 @@ index 0000000..719989f
 +
 +ADD_MENU( menu_hud, CMenuHud, UI_Hud_Menu );
 diff --git a/menus/Main.cpp b/menus/Main.cpp
-index 3f1fa58..5b78a47 100644
+index 3f1fa58..348a46e 100644
 --- a/menus/Main.cpp
 +++ b/menus/Main.cpp
 @@ -38,6 +38,292 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -5796,16 +5796,21 @@ index 3f1fa58..5b78a47 100644
  	int hoffset = ( 70 / 640.0 ) * 1024.0;
  
  	// in original menu Previews is located at specific point
-@@ -432,15 +824,46 @@ void CMenuMain::_VidInit()
+@@ -432,15 +824,51 @@ void CMenuMain::_VidInit()
  
  void CMenuMain::Think()
  {
-+	// CS:OPS: first launch tour (also for the players who had the client before), instead of the notes
-+	if( !whatsNewChecked && !CL_IsActive( ) && UI_Onboarding_Wanted( ))
++	// CS:OPS: first launch tour (also for the players who had the client before), instead of the notes;
++	// once the menu map is loaded, and brought back on top if anything opened over it until it is done
++	if( !CL_IsActive( ) && UI_Onboarding_Wanted( ) && !UI_Onboarding_Visible( )
++		&& EngFuncs::GetCvarFloat( "cl_menumap_loading" ) == 0.0f )
 +	{
-+		whatsNewChecked = true;
-+		if( whatsNew.Load( ))
-+			EngFuncs::CvarSetString( "ui_whatsnew_seen", whatsNew.version ); // the tour covers what's new
++		if( !whatsNewChecked )
++		{
++			whatsNewChecked = true;
++			if( whatsNew.Load( ))
++				EngFuncs::CvarSetString( "ui_whatsnew_seen", whatsNew.version ); // the tour covers what's new
++		}
 +		UI_Onboarding_Menu();
 +	}
 +	// CS:OPS: once per session, on the main menu out of a game
