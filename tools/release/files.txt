@@ -29,3 +29,5 @@ cstrike/mm_warmup.cfg
 !**/.gitkeep
 cstrike/resource/csops_french.txt
 cstrike/csops_icon.tga
+# onboarding screenshots (taken in the game by the project, loaded by menu.dll)
+cstrike/gfx/csops/*.png

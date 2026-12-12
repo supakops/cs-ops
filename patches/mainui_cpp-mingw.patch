@@ -1,5 +1,5 @@
 diff --git a/BaseMenu.cpp b/BaseMenu.cpp
-index db9e8bd..5b7c7f8 100755
+index db9e8bd..a71794c 100755
 --- a/BaseMenu.cpp
 +++ b/BaseMenu.cpp
 @@ -288,6 +288,8 @@ int UI_DrawString( HFont font, int x, int y, int w, int h,
@@ -65,7 +65,7 @@ index db9e8bd..5b7c7f8 100755
  
  	if( uiStatic.firstDraw )
  	{
-@@ -1212,6 +1234,25 @@ void UI_Init( void )
+@@ -1212,6 +1234,26 @@ void UI_Init( void )
  	ui_showclassmodels = EngFuncs::CvarRegister( "ui_showclassmodels", "1", FCVAR_ARCHIVE );
  	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
  	ui_borderclip = EngFuncs::CvarRegister( "ui_borderclip", "0", FCVAR_ARCHIVE );
@@ -78,6 +78,7 @@ index db9e8bd..5b7c7f8 100755
 +		EngFuncs::CvarSetValue( "fastsprites", 0 );    // full smoke (2 thins the smoke)
 +	if( EngFuncs::GetCvarFloat( "viewsize" ) < 120.0f )
 +		EngFuncs::CvarSetValue( "viewsize", 120 );     // full screen view
++	EngFuncs::CvarRegister( "ui_onboarding", "0", FCVAR_ARCHIVE ); // CS:OPS: version of the first launch tour already seen
 +	EngFuncs::CvarRegister( "ui_whatsnew_seen", "", FCVAR_ARCHIVE ); // CS:OPS: last version whose notes were shown
 +	EngFuncs::CvarRegister( "ui_ranked_seen", "", FCVAR_ARCHIVE ); // CS:OPS: newest ranked match already recapped
 +	EngFuncs::CvarRegister( "ui_favs_imported", "0", FCVAR_ARCHIVE ); // CS:OPS: Steam favorite servers already imported once
@@ -5299,10 +5300,10 @@ index 0000000..719989f
 +
 +ADD_MENU( menu_hud, CMenuHud, UI_Hud_Menu );
 diff --git a/menus/Main.cpp b/menus/Main.cpp
-index 3f1fa58..c070c69 100644
+index 3f1fa58..5b78a47 100644
 --- a/menus/Main.cpp
 +++ b/menus/Main.cpp
-@@ -38,6 +38,289 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -38,6 +38,292 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  #define ART_CLOSEBTN_F	"gfx/shell/cls_f"
  #define ART_CLOSEBTN_D	"gfx/shell/cls_d"
  
@@ -5315,6 +5316,9 @@ index 3f1fa58..c070c69 100644
 +per line); the version seen last is kept in ui_whatsnew_seen.
 +*/
 +bool UI_Ranked_NewResult( char *title, size_t tlen, char *body, size_t blen );
++void UI_Onboarding_Menu( void );   // Onboarding.cpp
++bool UI_Onboarding_Wanted( void );
++bool UI_Onboarding_Visible( void );
 +
 +class CMenuWhatsNew : public CMenuBaseWindow
 +{
@@ -5592,7 +5596,7 @@ index 3f1fa58..c070c69 100644
  class CMenuMain: public CMenuFramework
  {
  public:
-@@ -63,6 +346,13 @@ private:
+@@ -63,6 +349,13 @@ private:
  	CMenuMovieBanner movieBanner;
  
  	CMenuPicButton	console;
@@ -5606,7 +5610,7 @@ index 3f1fa58..c070c69 100644
  	CMenuPicButton	resumeGame;
  	CMenuPicButton	disconnect;
  	CMenuPicButton	newGame;
-@@ -82,6 +372,9 @@ private:
+@@ -82,6 +375,9 @@ private:
  
  	// quit dialog
  	CMenuYesNoMessageBox dialog;
@@ -5616,7 +5620,7 @@ index 3f1fa58..c070c69 100644
  
  	bool bTrainMap;
  	bool bCustomGame;
-@@ -182,6 +475,73 @@ void CMenuMain::_Init( void )
+@@ -182,6 +478,73 @@ void CMenuMain::_Init( void )
  		EngFuncs::KEY_SetDest( KEY_CONSOLE );
  	});
  
@@ -5690,7 +5694,7 @@ index 3f1fa58..c070c69 100644
  	resumeGame.SetNameAndStatus( L( "GameUI_GameMenu_ResumeGame" ), L( "StringsList_188" ) );
  	resumeGame.SetPicture( PC_RESUME_GAME );
  	resumeGame.iFlags |= QMF_NOTIFY;
-@@ -291,36 +651,63 @@ void CMenuMain::_Init( void )
+@@ -291,36 +654,63 @@ void CMenuMain::_Init( void )
  	}
  
  	dialog.Link( this );
@@ -5783,7 +5787,7 @@ index 3f1fa58..c070c69 100644
  }
  
  /*
-@@ -330,6 +717,8 @@ UI_Main_Init
+@@ -330,6 +720,8 @@ UI_Main_Init
  */
  void CMenuMain::VidInit( bool connected )
  {
@@ -5792,10 +5796,18 @@ index 3f1fa58..c070c69 100644
  	int hoffset = ( 70 / 640.0 ) * 1024.0;
  
  	// in original menu Previews is located at specific point
-@@ -432,15 +821,38 @@ void CMenuMain::_VidInit()
+@@ -432,15 +824,46 @@ void CMenuMain::_VidInit()
  
  void CMenuMain::Think()
  {
++	// CS:OPS: first launch tour (also for the players who had the client before), instead of the notes
++	if( !whatsNewChecked && !CL_IsActive( ) && UI_Onboarding_Wanted( ))
++	{
++		whatsNewChecked = true;
++		if( whatsNew.Load( ))
++			EngFuncs::CvarSetString( "ui_whatsnew_seen", whatsNew.version ); // the tour covers what's new
++		UI_Onboarding_Menu();
++	}
 +	// CS:OPS: once per session, on the main menu out of a game
 +	if( !whatsNewChecked && !CL_IsActive( ))
 +	{
@@ -5808,7 +5820,7 @@ index 3f1fa58..c070c69 100644
 +		}
 +	}
 +	// CS:OPS: recap of a ranked match that just ended (back on the menu, disconnected)
-+	if( !CL_IsActive( ) && !whatsNew.IsVisible( ) && uiStatic.realTime >= nextRecapCheck )
++	if( !CL_IsActive( ) && !whatsNew.IsVisible( ) && !UI_Onboarding_Visible( ) && uiStatic.realTime >= nextRecapCheck )
 +	{
 +		nextRecapCheck = uiStatic.realTime + 3000;
 +		if( UI_Ranked_NewResult( whatsNew.title, sizeof( whatsNew.title ), whatsNew.text, sizeof( whatsNew.text )))

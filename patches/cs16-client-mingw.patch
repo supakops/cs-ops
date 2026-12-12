@@ -3209,7 +3209,7 @@ index 0000000..429a480
 +	}
 +}
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..4d84570 100644
+index 9901bba..9e0d615 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
 @@ -17,12 +17,45 @@
@@ -3352,7 +3352,7 @@ index 9901bba..4d84570 100644
 +
 +void CHud::EditorDemoBegin( void )
 +{
-+	g_bHudDemo = m_pCvarHudEditor && m_pCvarHudEditor->value >= 2.0f;
++	g_bHudDemo = m_pCvarHudEditor && m_pCvarHudEditor->value == 2.0f; // 3: the menu shows the map behind it, no HUD
 +	if( !g_bHudDemo )
 +		return;
 +
