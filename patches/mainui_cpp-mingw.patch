@@ -6280,6 +6280,452 @@ index 0000000..e44d56c
 +}
 +
 +#endif // MODERNUI_H
+diff --git a/menus/Onboarding.cpp b/menus/Onboarding.cpp
+new file mode 100644
+index 0000000..04d84d8
+--- /dev/null
++++ b/menus/Onboarding.cpp
+@@ -0,0 +1,440 @@
++/*
++Onboarding.cpp -- CS:OPS first launch: a short tour of what the client brings, and the first choices
++(HUD Classic or CS:OPS, buy menu Classic or Custom), each one shown with a carousel of real screenshots.
++
++Shown once on the main menu out of a game, also to the players who had the client before
++(ui_onboarding < ONBOARDING_VERSION). The map kept running behind the menu (engine cl_menumap)
++is shown dimmed behind it when it is there.
++*/
++
++#include "Framework.h"
++#include "BaseWindow.h"
++#include "Utils.h"
++#include "ModernUI.h"
++#include "FontManager.h"
++
++#define ONBOARDING_VERSION 1
++
++class CMenuOnboarding : public CMenuBaseWindow
++{
++public:
++	CMenuOnboarding() : CMenuBaseWindow( "CMenuOnboarding" ) { }
++	bool IsRoot() const override { return true; }
++	void Draw() override;
++	bool KeyDown( int key ) override;
++	void Show() override;
++	void Hide() override;
++
++	static bool Wanted() { return EngFuncs::GetCvarFloat( "ui_onboarding" ) < ONBOARDING_VERSION; }
++
++private:
++	void _Init() override;
++	void _VidInit() override;
++
++	enum { STEP_WELCOME, STEP_HUD, STEP_BUY, STEP_DONE, STEP_COUNT };
++	enum { IMG_HUD_CSOPS, IMG_SB_CSOPS, IMG_BUY_CUSTOM, IMG_EDITOR, IMG_HUD_CLASSIC, IMG_SB_CLASSIC, IMG_BUY_CLASSIC, IMG_COUNT };
++
++	int step = STEP_WELCOME;
++	int choice[STEP_COUNT] = { 0, 1, 1, 0 };  // HUD: 0 Classic, 1 CS:OPS; buy menu: 0 Classic, 1 Custom
++	int slide = 0, prevSlide = -1;
++	int slideStart = 0, fadeStart = 0;
++	bool open = false, mapBehind = false;
++	HIMAGE img[IMG_COUNT] = {};
++
++	// the slides of the current step / choice
++	int Slides( const int **list ) const;
++	void GoSlide( int s );
++	void GoStep( int s );
++	void Finish( bool apply, bool openEditor );
++	void SetBehind( bool on );
++
++	// hit rectangles, screen pixels, set while drawing
++	struct HitRect { int x, y, w, h; bool In() const { return w > 0 && UI_CursorInRect( x, y, w, h ); } };
++	HitRect hitPrev, hitNext, hitCard[2], hitBack, hitSkip, hitMain, hitEditor, hitDot[8];
++	void Button( HitRect &r, int vx, int vy, int vw, int vh, const char *label, bool primary );
++};
++
++// layout: virtual 1024 x 768 units, one uniform scale (from the screen height) and centered on the
++// screen whatever its width, so the window keeps its shape and stays in the middle at any resolution
++static float s_k = 1.0f;
++static int s_cx = 0, s_y0 = 0;
++static inline int X( float v ) { return s_cx + (int)(( v - 512.0f ) * s_k ); }
++static inline int Y( float v ) { return s_y0 + (int)( v * s_k ); }
++static inline int S( float v ) { return (int)( v * s_k ); }
++
++// a text height that keeps the text within maxW pixels (fonts may also round their size up)
++static int FitH( HFont font, const char *text, int maxW, int charH )
++{
++	while( charH > 8 && g_FontMgr->GetTextWideScaled( font, text, charH ) > maxW )
++		charH--;
++	return charH;
++}
++
++// one line, made smaller if needed so that it fits
++static void DrawFit( HFont font, int x, int y, int w, int h, const char *text, unsigned int col, int charH, int justify )
++{
++	UI_DrawString( font, x, y, w, h, text, col, FitH( font, text, w, charH ), justify, ETF_NOSIZELIMIT | ETF_NO_WRAP );
++}
++
++static const char *s_imgNames[] = { "onb_hud_csops", "onb_sb_csops", "onb_buy_custom", "onb_editor",
++	"onb_hud_classic", "onb_sb_classic", "onb_buy_classic" };
++
++static const char *s_imgCaptions[] = { "HUD", "Scoreboard", "Buy menu", "HUD editor", "HUD", "Scoreboard", "Buy menu" };
++
++void CMenuOnboarding::_Init()
++{
++	for( int i = 0; i < IMG_COUNT; i++ )
++	{
++		char path[64];
++		snprintf( path, sizeof( path ), "gfx/csops/%s.png", s_imgNames[i] );
++		img[i] = EngFuncs::PIC_Load( path, PIC_NOMIPMAP );
++	}
++}
++
++void CMenuOnboarding::_VidInit()
++{
++	SetRect( 0, 0, ScreenWidth, ScreenHeight );
++	iFlags |= QMF_DISABLESCAILING;
++	CalcPosition();
++	CalcSizes();
++}
++
++int CMenuOnboarding::Slides( const int **list ) const
++{
++	static const int welcome[] = { IMG_HUD_CSOPS, IMG_SB_CSOPS, IMG_BUY_CUSTOM, IMG_EDITOR };
++	static const int hud[2][2] = { { IMG_HUD_CLASSIC, IMG_SB_CLASSIC }, { IMG_HUD_CSOPS, IMG_SB_CSOPS } };
++	static const int buy[2][1] = { { IMG_BUY_CLASSIC }, { IMG_BUY_CUSTOM } };
++	static const int done[] = { IMG_EDITOR };
++
++	switch( step )
++	{
++	case STEP_WELCOME: *list = welcome; return 4;
++	case STEP_HUD: *list = hud[choice[STEP_HUD]]; return 2;
++	case STEP_BUY: *list = buy[choice[STEP_BUY]]; return 1;
++	default: *list = done; return 1;
++	}
++}
++
++void CMenuOnboarding::GoSlide( int s )
++{
++	const int *list;
++	const int n = Slides( &list );
++	s = ( s % n + n ) % n;
++	if( s == slide )
++		return;
++	prevSlide = list[slide < n ? slide : 0];
++	slide = s;
++	fadeStart = slideStart = uiStatic.realTime;
++}
++
++void CMenuOnboarding::GoStep( int s )
++{
++	const int *list;
++	const int n = Slides( &list );
++	prevSlide = list[slide < n ? slide : 0];
++	step = bound( 0, s, STEP_COUNT - 1 );
++	slide = 0;
++	fadeStart = slideStart = uiStatic.realTime;
++}
++
++void CMenuOnboarding::SetBehind( bool on )
++{
++	// the menu map, dimmed, behind the window (hud_editor 3: the engine renders the world, the client draws no HUD)
++	const bool map = on && EngFuncs::ClientInGame() && EngFuncs::GetCvarFloat( "cl_background" ) != 0.0f;
++	if( map != mapBehind || !on )
++	{
++		g_uiSeeThrough = map;
++		if( map )
++			EngFuncs::CvarSetValue( "hud_editor", 3.0f );
++		else if( EngFuncs::GetCvarFloat( "hud_editor" ) == 3.0f )
++			EngFuncs::CvarSetValue( "hud_editor", 0.0f );
++		mapBehind = map;
++	}
++}
++
++void CMenuOnboarding::Show()
++{
++	// the current settings are the starting choices (players who had the client before keep theirs)
++	choice[STEP_HUD] = EngFuncs::GetCvarFloat( "hud_style" ) == 0.0f ? 0 : 1;
++	choice[STEP_BUY] = EngFuncs::GetCvarFloat( "_vgui_menus" ) == 2.0f ? 1 : 0;
++	step = STEP_WELCOME;
++	slide = 0; prevSlide = -1;
++	fadeStart = slideStart = uiStatic.realTime;
++	CMenuBaseWindow::Show();
++	open = true;
++	SetBehind( true );
++}
++
++void CMenuOnboarding::Hide()
++{
++	open = false;
++	SetBehind( false );
++	CMenuBaseWindow::Hide();
++}
++
++void CMenuOnboarding::Finish( bool apply, bool openEditor )
++{
++	if( apply )
++	{
++		if( choice[STEP_HUD] == 0 )
++			EngFuncs::ClientCmd( false, "hud_style 0; hud_color \"255 160 0\"; hud_ui_hudpreset 0; hud_show_alive 0; hud_show_score 0; hud_radar_style 0\n" );
++		else
++			EngFuncs::ClientCmd( false, "hud_style 2; hud_show_alive 1; hud_show_score 1; hud_radar_style 1\n" );
++		EngFuncs::CvarSetValue( "_vgui_menus", choice[STEP_BUY] ? 2.0f : 1.0f );
++	}
++	EngFuncs::CvarSetValue( "ui_onboarding", ONBOARDING_VERSION );
++	EngFuncs::ClientCmd( false, "host_writeconfig\n" );
++	Hide();
++	if( openEditor )
++		EngFuncs::ClientCmd( false, "menu_hud\n" );
++}
++
++// ---------------------------------------------------------------------------
++// drawing
++// ---------------------------------------------------------------------------
++void CMenuOnboarding::Button( HitRect &r, int vx, int vy, int vw, int vh, const char *label, bool primary )
++{
++	r.x = X( vx ); r.y = Y( vy ); r.w = S( vw ); r.h = S( vh );
++	const bool hot = r.In();
++	char text[96];
++	MM_Upper( L( label ), text, sizeof( text ));
++	if( primary )
++		UI_FillRect( r.x, r.y, r.w, r.h, hot ? MM_ACCENT_HOT : MM_ACCENT );
++	else
++	{
++		UI_FillRect( r.x, r.y, r.w, r.h, hot ? MM_PANEL_HOT : 0xD0202A35U );
++		if( hot )
++			UI_FillRect( r.x, r.y + r.h - 2, r.w, 2, MM_ACCENT );
++	}
++	DrawFit( uiStatic.hBoldFont, r.x + S( 8 ), r.y, r.w - S( 16 ), r.h, text, primary ? 0xFF101318U : MM_TEXT, S( 18 ), QM_CENTER );
++}
++
++static void DrawImageFit( HIMAGE h, int x, int y, int w, int hgt, int alpha )
++{
++	if( !h )
++	{
++		UI_FillRect( x, y, w, hgt, ( (unsigned)alpha << 24 ) | 0x00202A35U );
++		return;
++	}
++	CImage pic( h );
++	UI_DrawPic( x, y, w, hgt, ( (unsigned)alpha << 24 ) | 0x00FFFFFFU, pic, QM_DRAWTRANS );
++}
++
++void CMenuOnboarding::Draw()
++{
++	if( open )
++		SetBehind( true ); // the menu map may come or go while the window is open
++
++	const int W = ScreenWidth, H = ScreenHeight;
++	s_k = Q_min( H / 768.0f, W / 1024.0f );
++	s_cx = W / 2;
++	s_y0 = ( H - (int)( 768 * s_k )) / 2;
++
++	// background: the menu map dimmed, or a plain dark one
++	UI_FillRect( 0, 0, W, H, mapBehind ? 0xB8060A0FU : 0xFF0B1119U );
++	MM_GradientH( 0, 0, W, H, 0x04070A, 0x60, 0x20 );
++
++	// the window
++	const int px = X( 112 ), py = Y( 28 ), pw = S( 800 ), ph = Y( 740 ) - py;
++	UI_FillRect( px, py, pw, ph, 0xF00E151DU );
++	UI_FillRect( px, py, pw, S( 3 ), MM_ACCENT );
++	UI_DrawRectangle( px, py, pw, ph, MM_BORDER );
++
++	// steps
++	for( int i = 0; i < STEP_COUNT; i++ )
++	{
++		const int dx = X( 512 - ( STEP_COUNT * 34 ) / 2 + i * 34 ), dy = Y( 50 );
++		UI_FillRect( dx, dy, S( 26 ), S( 4 ), i == step ? MM_ACCENT : ( i < step ? 0xFF8A6A2EU : MM_SEP ));
++	}
++
++	static const char *titles[STEP_COUNT] = { "Welcome to Counter-Strike: ONE POINT SIX", "Choose your HUD", "Choose your buy menu", "You're all set" };
++	static const char *subtitles[STEP_COUNT] = {
++		"CS 1.6 as you know it, with a modern client around it. A quick look before you play.",
++		"Both can be fine-tuned later in Settings > HUD.",
++		"Change it any time in Settings > HUD > In-game menus.",
++		"Everything can be changed later in Settings. The HUD editor shows every change live, over the game." };
++	DrawFit( uiStatic.hBoldFont, px + S( 40 ), Y( 64 ), pw - S( 80 ), S( 40 ), L( titles[step] ), MM_TEXT, S( 28 ), QM_CENTER );
++	DrawFit( uiStatic.hDefaultFont, px + S( 40 ), Y( 104 ), pw - S( 80 ), S( 26 ), L( subtitles[step] ), MM_MUTED, S( 16 ), QM_CENTER );
++
++	// carousel: 16:9, crossfade, a new slide every 4.5 s
++	const int *list;
++	const int n = Slides( &list );
++	if( slide >= n ) slide = 0;
++	if( n > 1 && uiStatic.realTime - slideStart > 4500 )
++		GoSlide( slide + 1 );
++
++	const int ix = X( 208 ), iy = Y( 142 ), iw = S( 608 ), ih = S( 342 );
++	UI_FillRect( ix - 1, iy - 1, iw + 2, ih + 2, MM_BORDER );
++	const int fade = uiStatic.realTime - fadeStart;
++	if( prevSlide >= 0 && fade < 350 )
++	{
++		DrawImageFit( img[prevSlide], ix, iy, iw, ih, 255 );
++		DrawImageFit( img[list[slide]], ix, iy, iw, ih, bound( 0, fade * 255 / 350, 255 ));
++	}
++	else
++		DrawImageFit( img[list[slide]], ix, iy, iw, ih, 255 );
++
++	// caption, arrows and dots
++	{
++		char cap[64];
++		MM_Upper( L( s_imgCaptions[list[slide]] ), cap, sizeof( cap ));
++		const int chh = S( 26 ), ch = FitH( uiStatic.hBoldFont, cap, S( 200 ), S( 15 ));
++		const int cw = g_FontMgr->GetTextWideScaled( uiStatic.hBoldFont, cap, ch ) + S( 24 );
++		UI_FillRect( ix, iy + ih - chh, cw, chh, 0xD00B1119U );
++		UI_DrawString( uiStatic.hBoldFont, ix + S( 12 ), iy + ih - chh, cw - S( 12 ), chh, cap, MM_ACCENT, ch, QM_LEFT, ETF_NOSIZELIMIT | ETF_NO_WRAP );
++	}
++	memset( hitDot, 0, sizeof( hitDot ));
++	hitPrev.w = hitNext.w = 0;
++	if( n > 1 )
++	{
++		const int aw = S( 34 ), ah = S( 60 ), ay = iy + ( ih - ah ) / 2;
++		hitPrev.x = ix - aw - S( 10 ); hitPrev.y = ay; hitPrev.w = aw; hitPrev.h = ah;
++		hitNext.x = ix + iw + S( 10 ); hitNext.y = ay; hitNext.w = aw; hitNext.h = ah;
++		UI_FillRect( hitPrev.x, hitPrev.y, aw, ah, hitPrev.In() ? MM_PANEL_HOT : 0x90202A35U );
++		UI_FillRect( hitNext.x, hitNext.y, aw, ah, hitNext.In() ? MM_PANEL_HOT : 0x90202A35U );
++		UI_DrawString( uiStatic.hBoldFont, hitPrev.x, ay, aw, ah, "<", MM_TEXT, S( 26 ), QM_CENTER, ETF_NOSIZELIMIT );
++		UI_DrawString( uiStatic.hBoldFont, hitNext.x, ay, aw, ah, ">", MM_TEXT, S( 26 ), QM_CENTER, ETF_NOSIZELIMIT );
++
++		const int dw = S( 22 ), gap = S( 8 ), dh = S( 4 );
++		int dx = ix + ( iw - ( n * dw + ( n - 1 ) * gap )) / 2;
++		const int dy = iy + ih + S( 10 );
++		for( int i = 0; i < n && i < 8; i++, dx += dw + gap )
++		{
++			hitDot[i].x = dx; hitDot[i].y = dy - S( 6 ); hitDot[i].w = dw; hitDot[i].h = dh + S( 12 );
++			UI_FillRect( dx, dy, dw, dh, i == slide ? MM_ACCENT : MM_SEP );
++		}
++	}
++
++	// the step's content under the carousel
++	hitCard[0].w = hitCard[1].w = 0;
++	hitEditor.w = 0;
++	const int cy = Y( 506 );
++	if( step == STEP_WELCOME )
++	{
++		static const char *points[] = {
++			"Modern menus and server browser, Steam favorites",
++			"Ranked matchmaking with your Steam friends",
++			"Custom HUD and a live HUD editor",
++			"Settings applied at once, no restart",
++			"Steam avatars in the scoreboard",
++			"100 FPS set by itself on KZ / Bhop servers" };
++		for( int i = 0; i < 6; i++ )
++		{
++			const int col = i % 2, row = i / 2;
++			// two columns of 340 units inside the window, each line made smaller if it would not fit
++			const int bx = X( 156 + col * 372 ), by = cy + S( row * 38 );
++			UI_FillRect( bx, by + S( 11 ), S( 6 ), S( 6 ), MM_ACCENT );
++			DrawFit( uiStatic.hDefaultFont, bx + S( 16 ), by, S( 324 ), S( 28 ), L( points[i] ), MM_TEXT, S( 15 ), QM_LEFT );
++		}
++	}
++	else if( step == STEP_HUD || step == STEP_BUY )
++	{
++		static const char *names[2][2] = { { "Classic", "CS:OPS" }, { "Classic", "Custom" } };
++		static const char *descs[2][2] = {
++			{ "The original look of CS 1.6: digits and icons, nothing more.", "Panels, team score, players alive, a cleaner radar and scoreboard." },
++			{ "The pages of the original buy menu, one category at a time.", "Every weapon on one page, with prices and a preview." } };
++		const int k = step == STEP_HUD ? 0 : 1;
++		for( int c = 0; c < 2; c++ )
++		{
++			HitRect &r = hitCard[c];
++			r.x = X( 208 + c * 312 ); r.y = cy; r.w = S( 296 ); r.h = S( 112 );
++			const bool sel = choice[step] == c, hot = r.In();
++			UI_FillRect( r.x, r.y, r.w, r.h, sel ? 0xFF1E2A36U : ( hot ? MM_PANEL_HOT : 0xD0182029U ));
++			UI_DrawRectangle( r.x, r.y, r.w, r.h, sel ? MM_ACCENT : MM_BORDER );
++			if( sel )
++				UI_FillRect( r.x, r.y, r.w, S( 3 ), MM_ACCENT );
++
++			// radio mark
++			const int rx = r.x + S( 16 ), ry = r.y + S( 18 ), rs = S( 16 );
++			UI_DrawRectangle( rx, ry, rs, rs, sel ? MM_ACCENT : MM_MUTED );
++			if( sel )
++				UI_FillRect( rx + rs / 4, ry + rs / 4, rs - rs / 2, rs - rs / 2, MM_ACCENT );
++
++			char nm[48];
++			MM_Upper( L( names[k][c] ), nm, sizeof( nm ));
++			DrawFit( uiStatic.hBoldFont, rx + rs + S( 12 ), r.y + S( 10 ), r.w - rs - S( 40 ), S( 32 ), nm, sel ? MM_ACCENT : MM_TEXT, S( 20 ), QM_LEFT );
++			UI_DrawString( uiStatic.hDefaultFont, r.x + S( 16 ), r.y + S( 48 ), r.w - S( 32 ), S( 58 ), L( descs[k][c] ), MM_MUTED, S( 14 ), QM_LEFT, ETF_NOSIZELIMIT );
++		}
++	}
++	else // done
++	{
++		char sum[192];
++		snprintf( sum, sizeof( sum ), "%s: %s     %s: %s", L( "HUD" ), L( choice[STEP_HUD] ? "CS:OPS" : "Classic" ),
++			L( "Buy menu" ), L( choice[STEP_BUY] ? "Custom" : "Classic" ));
++		DrawFit( uiStatic.hDefaultFont, px + S( 40 ), cy, pw - S( 80 ), S( 28 ), sum, MM_TEXT, S( 17 ), QM_CENTER );
++		Button( hitEditor, 372, 552, 280, 48, "Open the HUD editor", false );
++	}
++
++	// footer
++	const int fy = 680;
++	Button( hitSkip, 140, fy, 150, 44, "Skip", false );
++	hitBack.w = 0;
++	if( step > 0 )
++		Button( hitBack, 568, fy, 150, 44, "Back", false );
++	Button( hitMain, 730, fy, 154, 44, step == STEP_DONE ? "Let's play" : "Next", true );
++}
++
++bool CMenuOnboarding::KeyDown( int key )
++{
++	if( UI::Key::IsEscape( key ))
++	{
++		Finish( false, false ); // skip: keep the current settings, never shown again
++		return true;
++	}
++	if( UI::Key::IsEnter( key ))
++	{
++		if( step == STEP_DONE ) Finish( true, false );
++		else GoStep( step + 1 );
++		return true;
++	}
++	if( key == K_LEFTARROW ) { GoSlide( slide - 1 ); return true; }
++	if( key == K_RIGHTARROW ) { GoSlide( slide + 1 ); return true; }
++
++	if( key != K_MOUSE1 )
++		return true;
++
++	if( hitPrev.In( )) { GoSlide( slide - 1 ); return true; }
++	if( hitNext.In( )) { GoSlide( slide + 1 ); return true; }
++	for( int i = 0; i < 8; i++ )
++		if( hitDot[i].In( )) { GoSlide( i ); return true; }
++	for( int c = 0; c < 2; c++ )
++	{
++		if( hitCard[c].In( ) && choice[step] != c )
++		{
++			const int *list;
++			const int n = Slides( &list );
++			prevSlide = list[slide < n ? slide : 0];
++			choice[step] = c;
++			slide = 0;
++			fadeStart = slideStart = uiStatic.realTime;
++			EngFuncs::PlayLocalSound( uiStatic.sounds[SND_KEY] );
++			return true;
++		}
++	}
++	if( hitSkip.In( )) { Finish( false, false ); return true; }
++	if( hitBack.In( )) { GoStep( step - 1 ); return true; }
++	if( hitEditor.In( )) { Finish( true, true ); return true; }
++	if( hitMain.In( ))
++	{
++		EngFuncs::PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
++		if( step == STEP_DONE ) Finish( true, false );
++		else GoStep( step + 1 );
++		return true;
++	}
++	return true;
++}
++
++static CMenuOnboarding *s_onboarding;
++
++void UI_Onboarding_Menu( void )
++{
++	if( !s_onboarding )
++		s_onboarding = new CMenuOnboarding();
++	s_onboarding->Show();
++}
++
++bool UI_Onboarding_Wanted( void ) { return CMenuOnboarding::Wanted(); }
++
++bool UI_Onboarding_Visible( void ) { return s_onboarding && uiStatic.menu.Current() == s_onboarding; } // on top
++
++ADD_COMMAND( menu_onboarding, UI_Onboarding_Menu );
 diff --git a/menus/PlayerSetup.cpp b/menus/PlayerSetup.cpp
 index 616065d..d99763a 100644
 --- a/menus/PlayerSetup.cpp
