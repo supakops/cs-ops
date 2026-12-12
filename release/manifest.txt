@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.12.5b
+version 0.13.0
 base files/
 launcher 88aa8bc96b00fbf82bb632e1a0da662a500dada96fa4c10dd1a6f6db55c66902 258048 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,15 +46,22 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file ffbf1d65d43cc397f315efabe7ea28705fb2b1d5a650cda6a5da9b219b8bcb90 1547736 cstrike/cl_dlls/client.dll
-file fdfb40d7ac40f63d6f180c58a1ec5d6a7195588322a148e75156975fca273bf7 1754327 cstrike/cl_dlls/menu.dll
+file da590866f88a7b551cdcefa3986e0da26480ba4d21188ffb8d0d6654a7e5657c 1554061 cstrike/cl_dlls/client.dll
+file 299418a6396212c1875a4ae381d6933292d63d5a4a0ff3a831a01157566e6bbc 1810874 cstrike/cl_dlls/menu.dll
 file f81159ffecb40699c193ab9e1662ace71a9a7cd8eb21aa1b5a56325bef5e96ed 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
 file 28dfb7d608808ef3fc2ce682fac579fc1b4d6b522c73363120874db7ca153cf6 25586240 cstrike/extras.pk3
+file ff91e6456733455bff9a37b06d37aa52192d59bcf7e112fc49f5434cdb16ec3a 761350 cstrike/gfx/csops/onb_buy_classic.png
+file 06f47f3256ea5cffa0cd4e0c930821c034c9a3be865c95633c007874db02596d 686330 cstrike/gfx/csops/onb_buy_custom.png
+file eab6494f57be8adc020ac5d9ba23a91cf57963e0b0394fcbd64def7cdccdd4f6 750538 cstrike/gfx/csops/onb_editor.png
+file 7cfb89d580c3a60675df26c87deb155b387c38f2b9f43f2535b6b01fedf6df53 804120 cstrike/gfx/csops/onb_hud_classic.png
+file 695e57f46593719e9cd278fb0e8455d67657006573615feb72887b029fbcf094 882668 cstrike/gfx/csops/onb_hud_csops.png
+file 0e96c142480018e57877ed17e55728cbc3c8f8ecba0c441ed9d61bd7de1e6c7a 769841 cstrike/gfx/csops/onb_sb_classic.png
+file 4e52da9a28fbf07c81bf20588d04fa0e81fccfed484c7e33a1ab16db8d76a20b 766948 cstrike/gfx/csops/onb_sb_csops.png
 file 23d419f6371a42392a9ffca59ce724bf7f74b428ba20c90a8164be5c50d87e11 855 cstrike/mm_server.cfg
 file 410aece43892944f36b8afbaa217f0681e68bf0f4db58671b56826e6599dfa9e 305 cstrike/mm_warmup.cfg
-file c918c61662b62beb81d3a1c7aba8e10b909c153e93316fc1b0bbe6388a510927 19487 cstrike/resource/csops_french.txt
+file ca233aaa67f569765693ee4ee726c9e33175acdc75784893a09f6dafb3925636 24024 cstrike/resource/csops_french.txt
 file 0ae6da43d6ae51b5ac5f1a4ff8109987423530f0eb7d9fccda55c31a259c5c81 261268 filesystem_stdio.dll
 file 385f505be71c0127d12b8fbd0cdc14541becbe513102a603e313b5b37ab56da5 211951 libgcc_s_dw2-1.dll
 file 947039d528d9684a4ba08e601a9ef98a6a58b1f0e7bd568ff749adf0332ac116 4170878 libstdc++-6.dll
@@ -65,5 +72,15 @@ file 993403911f086dc6e9da5b2ef2cb156c109c943947cdfd86711a515fc9f0c844 481563 ste
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 valve/extras.pk3
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
-file 11a0dd097d746d2f19b863e3d8251b33848cd5f51681772bca46f4248c5d4ffa 4000815 xash.dll
+file 5583a3154cd67a63d9b901123530d7f30f6413addfcbd60e634042d7c2b0d506 4006138 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
+note First launch tour: a quick look at what the client brings, then your first choices (HUD Classic or CS:OPS, HUD and radar colors, crosshair, buy menu), with screenshots and live previews. Shown once, also if you already had the client.
+note New HUD editor (Settings > HUD): full screen, the options in the middle and your real HUD around them. Every change is seen live; click a part of the HUD to jump to its options.
+note Out of a game, a map runs hidden behind the menu, so the HUD editor shows the real HUD over the real game.
+note Settings applied at once: the HUD size no longer needs a restart. Options that still do (renderer, anti-aliasing) offer to restart the game for you.
+note KZ / Bhop servers: the game limits itself to 100 FPS while you play there (detected from the server name or the map), with a notice on screen, to avoid being kicked. Your own limit comes back when you leave. Option in Settings > Game.
+notefr Visite du premier lancement : un aperçu de ce qu'apporte le client, puis vos premiers choix (HUD Classique ou CS:OPS, couleurs du HUD et du radar, viseur, menu d'achat), avec captures et aperçus en direct. Affichée une fois, même si vous aviez déjà le client.
+notefr Nouvel éditeur de HUD (Paramètres > HUD) : en plein écran, les options au centre et votre vrai HUD autour. Chaque changement se voit en direct ; cliquez sur un élément du HUD pour aller à ses options.
+notefr Hors partie, une map tourne cachée derrière le menu : l'éditeur de HUD montre le vrai HUD sur le vrai jeu.
+notefr Paramètres appliqués tout de suite : la taille du HUD ne demande plus de redémarrage. Les options qui en demandent encore (moteur de rendu, anticrénelage) proposent de redémarrer le jeu pour vous.
+notefr Serveurs KZ / Bhop : le jeu se limite à 100 FPS quand vous y jouez (détecté par le nom du serveur ou la map), avec un message à l'écran, pour éviter d'être expulsé. Votre limite revient quand vous partez. Option dans Paramètres > Jeu.
