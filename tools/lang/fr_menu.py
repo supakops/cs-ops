@@ -148,4 +148,6 @@ FR = {
 "Performance display": "Affichage des performances", "FPS": "FPS", "Full": "Complet",
 "Next round...": "Manche suivante...", "Paused": "En pause", "Playing": "Lecture",
 "Space: pause    Left / Right: 10 s    Down / Up: speed    N: next round    H: hide": "Espace : pause    Gauche / Droite : 10 s    Bas / Haut : vitesse    N : manche suivante    H : masquer",
+# HUD editor (0.13)
+"Click a part of the HUD to see its options": "Cliquez sur un élément du HUD pour voir ses options", "Health": "Santé", "Armor": "Armure", "Money": "Argent", "Ammo": "Munitions", "Kill feed": "Fil des éliminations",
 }

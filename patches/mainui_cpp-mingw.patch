@@ -4375,10 +4375,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..423d38e
+index 0000000..64c57bc
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,537 @@
+@@ -0,0 +1,806 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4543,6 +4543,13 @@ index 0000000..423d38e
 +	int idx[I_COUNT];
 +	HIMAGE hImage;
 +
++	// CS:OPS HUD editor: modules of the HUD (same ids as the client, CHud::HE_*) and where they are on screen
++	enum { M_RADAR = 0, M_TIMER, M_SCORE, M_ALIVE, M_HEALTH, M_ARMOR, M_MONEY, M_AMMO, M_KILLFEED, M_COUNT };
++	int mrect[M_COUNT][4];   // screen pixels, w = 0: not shown
++	bool mock = false;       // not in a game: a full screen HUD drawn here, at the places of the real one
++	void DrawMock();
++	void MockText( int m, int x, int y, int w, int h, const char *text, unsigned int color, int charH, int align );
++
 +private:
 +	const CMenuSettingsList::Row &Row( int i ) const { return list->rows[idx[i]]; }
 +	float V( int i ) const { return Row( i ).cur; }
@@ -4628,9 +4635,88 @@ index 0000000..423d38e
 +	UI_FillRect( cx - ds / 2, cy - ds / 2, ds, ds, ARGB( 255, mates[0], mates[1], mates[2] )); // the player
 +}
 +
++void CMenuHudPreview::MockText( int m, int x, int y, int w, int h, const char *text, unsigned int color, int charH, int align )
++{
++	UI_DrawString( uiStatic.hBoldFont, x, y, w, h, text, color, charH, align, ETF_NOSIZELIMIT );
++	int *r = mrect[m];
++	if( r[2] <= 0 ) { r[0] = x; r[1] = y; r[2] = w; r[3] = h; return; }
++	const int x1 = Q_max( r[0] + r[2], x + w ), y1 = Q_max( r[1] + r[3], y + h );
++	r[0] = Q_min( r[0], x ); r[1] = Q_min( r[1], y ); r[2] = x1 - r[0]; r[3] = y1 - r[1];
++}
++
++// not in a game: the HUD drawn by the menu over the whole screen, at the places of the real one
++// (client: radar top left, health / armor / timer / ammo at the bottom, money above the ammo)
++void CMenuHudPreview::DrawMock()
++{
++	const int W = (int)ScreenWidth, H = (int)ScreenHeight;
++	memset( mrect, 0, sizeof( mrect ));
++
++	// the virtual HUD screen of the client (hud_scale = its width, 0 = native)
++	const float hs = EngFuncs::GetCvarFloat( "hud_scale" );
++	const float s = ( hs >= 320.0f && W > hs ) ? W / hs : 1.0f;
++	const int fh = (int)( 24 * s ), margin = (int)( W / s * bound( 0.0f, EngFuncs::GetCvarFloat( "hud_safezone" ), 15.0f ) / 100.0f * s );
++	const int ch = (int)( fh * 0.95f );
++
++	int r, g, b;
++	HudColor( r, g, b );
++	const float k = bound( 0.2f, V( I_ALPHA ), 1.0f );
++	const unsigned int col = ARGB( (int)( 255 * k ), r, g, b );
++
++	// radar
++	if( V( I_SHOWRADAR ) != 0.0f )
++	{
++		const float size = V( I_RSTYLE ) != 0.0f ? bound( 50.0f, V( I_RSIZE ), 150.0f ) / 100.0f : 1.0f;
++		const int R = (int)( 64 * s * size );
++		DrawRadar( R, R, R );
++		mrect[M_RADAR][0] = 0; mrect[M_RADAR][1] = 0; mrect[M_RADAR][2] = R * 2; mrect[M_RADAR][3] = R * 2;
++	}
++
++	const int y = H - fh - fh / 2 - margin;
++	// health and armor
++	MockText( M_HEALTH, margin + fh / 2, y, fh * 4, fh, "+ 100", col, ch, QM_LEFT );
++	MockText( M_ARMOR, W / 5 + margin, y, fh * 4, fh, "[] 100", col, ch, QM_LEFT );
++
++	// round timer, team score above it, players alive on its sides (list rows: see _Init)
++	const int el = idx[I_SHOWRADAR];
++	const bool showTimer = list->rows[el + 1].cur != 0.0f, showScore = list->rows[el + 2].cur != 0.0f;
++	const bool scoreTop = list->rows[el + 3].cur != 0.0f, teamCol = list->rows[el + 4].cur != 0.0f, showAlive = list->rows[el + 5].cur != 0.0f;
++	const int tw = fh * 3;
++	if( showTimer )
++		MockText( M_TIMER, ( W - tw ) / 2, y, tw, fh, "1:45", col, ch, QM_CENTER );
++	if( showScore )
++	{
++		const int sy2 = scoreTop ? margin + fh / 2 : y - fh - fh / 2;
++		const unsigned int tc = teamCol ? ARGB( (int)( 255 * k ), 235, 70, 70 ) : col, cc = teamCol ? ARGB( (int)( 255 * k ), 90, 150, 255 ) : col;
++		MockText( M_SCORE, W / 2 - fh * 2, sy2, fh * 2 - fh / 4, fh, "3", tc, ch, QM_RIGHT );
++		MockText( M_SCORE, W / 2 - fh / 4, sy2, fh / 2, fh, "-", col, ch, QM_CENTER );
++		MockText( M_SCORE, W / 2 + fh / 4, sy2, fh * 2 - fh / 4, fh, "2", cc, ch, QM_LEFT );
++	}
++	if( showAlive )
++	{
++		MockText( M_ALIVE, ( W - tw ) / 2 - fh * 3, y, fh * 2, fh, "5", ARGB( (int)( 255 * k ), 235, 70, 70 ), ch, QM_RIGHT );
++		MockText( M_ALIVE, ( W + tw ) / 2 + fh, y, fh * 2, fh, "4", ARGB( (int)( 255 * k ), 90, 150, 255 ), ch, QM_LEFT );
++	}
++
++	// money above the ammo, on the right
++	MockText( M_MONEY, W - margin - fh * 6, y - fh * 2, fh * 6 - fh / 2, fh, "$ 4250", col, ch, QM_RIGHT );
++	MockText( M_AMMO, W - margin - fh * 7, y, fh * 7 - fh / 2, fh, "30  |  90", col, ch, QM_RIGHT );
++
++	// a line of kill feed, top right
++	const int kh = (int)( 20 * s ), kw = (int)( 260 * s );
++	UI_FillRect( W - margin - kw - (int)( 10 * s ), H / 5, kw, kh, 0x60000000U );
++	MockText( M_KILLFEED, W - margin - kw - (int)( 10 * s ), H / 5, kw, kh, "Player  [AK-47]  Bot", 0xFFE0E0E0U, (int)( 14 * s ), QM_CENTER );
++}
++
 +void CMenuHudPreview::Draw()
 +{
 +	const float sx = uiStatic.scaleX, sy = uiStatic.scaleY;
++
++	// HUD editor: in a game the real HUD is behind the page, otherwise one drawn here
++	if( mock )
++		DrawMock();
++	else
++		memset( mrect, 0, sizeof( mrect ));
++	return;
 +
 +	UI_DrawString( uiStatic.hBoldFont, m_scPos.x, m_scPos.y - (int)( 36 * sy ), m_scSize.w, (int)( 30 * sy ), "PREVIEW", MM_MUTED, (int)( 19 * sy ), QM_LEFT, ETF_NOSIZELIMIT );
 +
@@ -4671,15 +4757,31 @@ index 0000000..423d38e
 +	return v == 1.0f ? 2.0f : v;
 +}
 +
++// CS:OPS HUD editor: drawn under the list: the frames of the HUD modules (hover = accent) and the
++// translucent panel behind the options; the game (or the drawn HUD) stays visible around it
++class CMenuHud;
++class CMenuHudPanel : public CMenuBaseItem
++{
++public:
++	CMenuHudPanel() { iFlags = QMF_INACTIVE | QMF_MOUSEONLY; }
++	CMenuHud *owner = NULL;
++	void Draw() override;
++};
++
 +class CMenuHud : public CMenuSettingsPage
 +{
 +public:
 +	CMenuHud() : CMenuSettingsPage( "CMenuHud" ) { }
 +
 +	CMenuHudPreview preview;
++	CMenuHudPanel panel;
 +	CMenuColorPickerDialog picker;
++	void DrawEditor();
 +
 +	void Draw() override;
++	bool KeyDown( int key ) override;
++	void Show() override;
++	void Hide() override;
 +	void DoReset() override { list.Defaults(); Resync( false ); }
 +	void DoDiscard() override { list.Discard(); Resync( false ); }
 +	void DoApply() override { list.Apply(); Resync( true ); }
@@ -4691,6 +4793,14 @@ index 0000000..423d38e
 +	void _Init() override;
 +	void Resync( bool loaded );
 +	int Row( int i ) const { return preview.idx[i]; }
++
++	// HUD editor
++	bool inGame = false;
++	int hot = -1;                       // module under the cursor
++	void ModuleRects( int out[][4] ) const;
++	bool InPanel( int x, int y ) const;
++	void ModuleRows( int m, int &first, int &last ) const;
++	void DrawEditorAndPage();
 +
 +	float prevHudChoice = -1.0f, prevRadarChoice = -1.0f;
 +	char prevHudText[48] = "", prevRadarText[RC_COUNT][48] = {};
@@ -4754,6 +4864,14 @@ index 0000000..423d38e
 +
 +void CMenuHud::Draw()
 +{
++	inGame = CL_IsActive();
++	MM_BackdropSeeThrough() = inGame;
++	preview.mock = !inGame;
++	DrawEditorAndPage();
++}
++
++void CMenuHud::DrawEditorAndPage()
++{
 +	CMenuSettingsList::Row &hc = list.rows[Row( CMenuHudPreview::I_COLOR )];
 +	CMenuSettingsList::Row &hx = list.rows[Row( CMenuHudPreview::I_EXACT )];
 +	CMenuSettingsList::Row &rp = list.rows[Row( CMenuHudPreview::I_RPRESET )];
@@ -4812,6 +4930,150 @@ index 0000000..423d38e
 +	CMenuSettingsPage::Draw();
 +}
 +
++// ---------------------------------------------------------------------------
++// CS:OPS HUD editor: the options in the middle of the screen, the HUD behind them
++// (the real one in a game, a drawn one otherwise); a click on a module scrolls to
++// its options and makes them flash.
++// ---------------------------------------------------------------------------
++
++static const char *s_moduleNames[CMenuHudPreview::M_COUNT] = { "Radar", "Round timer", "Team score", "Players alive", "Health", "Armor", "Money", "Ammo", "Kill feed" };
++
++void CMenuHud::ModuleRects( int out[][4] ) const
++{
++	memset( out, 0, sizeof( int ) * 4 * CMenuHudPreview::M_COUNT );
++	if( !inGame )
++	{
++		memcpy( out, preview.mrect, sizeof( preview.mrect ));
++		return;
++	}
++	// sent by the client while hud_editor is 1: "id x y w h;..."
++	const char *p = EngFuncs::GetCvarString( "_hudrects" );
++	while( p && *p )
++	{
++		int id, x, y, w, h;
++		if( sscanf( p, "%d %d %d %d %d", &id, &x, &y, &w, &h ) == 5 && id >= 0 && id < CMenuHudPreview::M_COUNT )
++		{
++			out[id][0] = x; out[id][1] = y; out[id][2] = w; out[id][3] = h;
++		}
++		p = strchr( p, ';' );
++		if( p ) p++;
++	}
++}
++
++bool CMenuHud::InPanel( int x, int y ) const
++{
++	const int px = MM_X( list.LX - 20 ), pw = (int)( ( list.LW + 40 ) * uiStatic.scaleX );
++	return x >= px && x < px + pw && y >= MM_Y( 100 ) && y < MM_Y( 696 );
++}
++
++void CMenuHud::ModuleRows( int m, int &first, int &last ) const
++{
++	const int el = Row( CMenuHudPreview::I_SHOWRADAR ); // Elements: Radar, timer, score, position, colors, alive
++	switch( m )
++	{
++	case CMenuHudPreview::M_RADAR: first = Row( CMenuHudPreview::I_RSTYLE ); last = Row( CMenuHudPreview::I_RCOL_LAST ); break;
++	case CMenuHudPreview::M_TIMER: first = last = el + 1; break;
++	case CMenuHudPreview::M_SCORE: first = el + 2; last = el + 4; break;
++	case CMenuHudPreview::M_ALIVE: first = last = el + 5; break;
++	default: first = Row( CMenuHudPreview::I_STYLE ); last = Row( CMenuHudPreview::I_ALPHA ) + 2; break; // style, colors, opacity, size
++	}
++}
++
++void CMenuHudPanel::Draw() { owner->DrawEditor(); }
++
++void CMenuHud::DrawEditor()
++{
++	int rects[CMenuHudPreview::M_COUNT][4];
++	ModuleRects( rects );
++	const bool overPanel = InPanel( uiStatic.cursorX, uiStatic.cursorY );
++	hot = -1;
++	for( int m = 0; m < CMenuHudPreview::M_COUNT && !overPanel; m++ )
++	{
++		const int *r = rects[m];
++		if( r[2] > 0 && UI_CursorInRect( r[0] - 6, r[1] - 6, r[2] + 12, r[3] + 12 ))
++			hot = m; // the last one wins: the smaller modules are drawn after the radar
++	}
++
++	const int pad = (int)( 6 * uiStatic.scaleY );
++	for( int m = 0; m < CMenuHudPreview::M_COUNT; m++ )
++	{
++		const int *r = rects[m];
++		if( r[2] <= 0 )
++			continue;
++		const int x = r[0] - pad, y = r[1] - pad, w = r[2] + pad * 2, h = r[3] + pad * 2;
++		const bool on = m == hot;
++		const unsigned int c = on ? MM_ACCENT : 0x50FFFFFFU;
++		const int t = on ? 2 : 1;
++		if( on )
++			UI_FillRect( x, y, w, h, 0x20E5A32BU );
++		UI_FillRect( x, y, w, t, c );
++		UI_FillRect( x, y + h - t, w, t, c );
++		UI_FillRect( x, y, t, h, c );
++		UI_FillRect( x + w - t, y, t, h, c );
++		if( on )
++		{
++			const int lh = (int)( 22 * uiStatic.scaleY ), ly = y > lh + 2 ? y - lh - 2 : y + h + 2;
++			const int lw = (int)( 160 * uiStatic.scaleX );
++			UI_FillRect( x, ly, lw, lh, 0xE00C1117U );
++			UI_DrawString( uiStatic.hDefaultFont, x + (int)( 8 * uiStatic.scaleX ), ly, lw, lh, L( s_moduleNames[m] ),
++				MM_ACCENT, (int)( 16 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
++		}
++	}
++
++	// behind the options
++	const int x = MM_X( list.LX - 20 ), w = (int)( ( list.LW + 40 ) * uiStatic.scaleX );
++	const int y = MM_Y( 100 ), h = MM_Y( 696 ) - y;
++	UI_FillRect( x, y, w, h, 0xD80C1117U );
++	UI_FillRect( x, y, 1, h, 0x30FFFFFFU );
++	UI_FillRect( x + w - 1, y, 1, h, 0x30FFFFFFU );
++
++	// hint under the title
++	UI_DrawString( uiStatic.hDefaultFont, x, y - (int)( 2 * uiStatic.scaleY ) - (int)( 20 * uiStatic.scaleY ), w, (int)( 20 * uiStatic.scaleY ),
++		L( "Click a part of the HUD to see its options" ), 0xA0FFFFFFU, (int)( 15 * uiStatic.scaleY ), QM_CENTER, ETF_NOSIZELIMIT );
++}
++
++void CMenuHud::Show()
++{
++	CMenuSettingsPage::Show();
++	inGame = CL_IsActive();
++	MM_BackdropSeeThrough() = inGame;
++	EngFuncs::CvarSetValue( "hud_editor", inGame ? 1.0f : 0.0f );
++}
++
++void CMenuHud::Hide()
++{
++	// changes are seen live: leaving without applying puts the old values back
++	if( list.Dirty( ))
++	{
++		list.Discard();
++		Resync( false );
++	}
++	MM_BackdropSeeThrough() = false;
++	EngFuncs::CvarSetValue( "hud_editor", 0.0f );
++	CMenuSettingsPage::Hide();
++}
++
++bool CMenuHud::KeyDown( int key )
++{
++	if( key == K_MOUSE1 && list.openRow < 0 && !InPanel( uiStatic.cursorX, uiStatic.cursorY ) && uiStatic.cursorY < MM_Y( 696 ) && uiStatic.cursorY > MM_Y( 96 ))
++	{
++		int rects[CMenuHudPreview::M_COUNT][4];
++		ModuleRects( rects );
++		for( int m = 0; m < CMenuHudPreview::M_COUNT; m++ )
++		{
++			const int *r = rects[m];
++			if( r[2] > 0 && UI_CursorInRect( r[0] - 6, r[1] - 6, r[2] + 12, r[3] + 12 ))
++			{
++				int first, last;
++				ModuleRows( m, first, last );
++				list.FocusRows( first, last );
++				return true;
++			}
++		}
++	}
++	return CMenuSettingsPage::KeyDown( key );
++}
++
 +void CMenuHud::_Init()
 +{
 +	typedef CMenuSettingsList L;
@@ -4819,8 +5081,10 @@ index 0000000..423d38e
 +	int *id = preview.idx;
 +
 +	BeginPage( MMTAB_HUD );
-+	list.LX = 40;
-+	list.LW = 540;
++	// CS:OPS HUD editor: the options in the middle, the HUD around them, changes seen at once
++	list.LX = 262;
++	list.LW = 500;
++	list.live = true;
 +	list.colorFn = HudColorClicked;
 +	list.colorOwner = this;
 +
@@ -4903,13 +5167,18 @@ index 0000000..423d38e
 +	L::AddOption( r, "Custom", 2 ); // single page buy menu
 +	list.AddSlider( "Custom menus: background (%)", "gui_bg_alpha", 0, 100, 5, 0, 50 ); // buy/team menus, scoreboard
 +
-+	EndPage();
-+	Resync( true );
-+
++	// drawn before the list: the HUD drawn by the menu (not in a game), then the module frames and the panel
 +	preview.list = &list;
 +	preview.hImage = EngFuncs::PIC_Load( "gfx/vgui/crosshair.tga", 0 );
-+	preview.SetRect( 640, 160, 330, 300 );
++	preview.SetRect( 0, 0, 1, 1 );
++	preview.iFlags |= QMF_INACTIVE;
 +	AddItem( preview );
++	panel.owner = this;
++	panel.SetRect( 0, 0, 1, 1 );
++	AddItem( panel );
++
++	EndPage();
++	Resync( true );
 +
 +	picker.Link( this );
 +	picker.onOk = VoidCb( &CMenuHud::PickerOk );
@@ -5455,10 +5724,10 @@ index 3f1fa58..c070c69 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..8d9da22
+index 0000000..b76df9f
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,410 @@
+@@ -0,0 +1,416 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -5559,6 +5828,9 @@ index 0000000..8d9da22
 +	UI_DrawString( uiStatic.hSmallFont, x, y, w, h, badge, MM_ACCENT, (int)( 15 * uiStatic.scaleY ), QM_CENTER, ETF_NOSIZELIMIT );
 +}
 +
++// CS:OPS: the HUD editor (HUD settings page in a game) shows the real game behind the page
++inline bool &MM_BackdropSeeThrough() { static bool b = false; return b; }
++
 +class CMenuModernBackdrop : public CMenuBaseItem
 +{
 +public:
@@ -5577,8 +5849,11 @@ index 0000000..8d9da22
 +
 +	if( mode == 1 || mode == 2 )
 +	{
-+		UI_FillRect( 0, 0, W, H, 0xC806090EU );
-+		MM_GradientH( 0, 0, W * 7 / 10, H, 0x04070A, 0x60, 0x00 );
++		if( !MM_BackdropSeeThrough( ))
++		{
++			UI_FillRect( 0, 0, W, H, 0xC806090EU );
++			MM_GradientH( 0, 0, W * 7 / 10, H, 0x04070A, 0x60, 0x00 );
++		}
 +		UI_FillRect( 0, 0, W, barH, MM_BAR );
 +		UI_DrawString( uiStatic.hBoldFont, MM_X( 36 ), 0, W / 3, barH, "COUNTER-STRIKE", MM_TEXT, (int)( 26 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
 +		MM_DrawRankedBadge( barH ); // the top nav shows where we are (no page title)
@@ -8593,10 +8868,10 @@ index 4115084..f461bc5 100644
  
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..d2d2a2a
+index 0000000..47d7a44
 --- /dev/null
 +++ b/menus/SettingsList.h
-@@ -0,0 +1,895 @@
+@@ -0,0 +1,962 @@
 +#ifndef SETTINGSLIST_H
 +#define SETTINGSLIST_H
 +
@@ -8643,6 +8918,8 @@ index 0000000..d2d2a2a
 +		char keyText[2][24];    // T_BIND: the two keys bound to the action (cvar = the command)
 +		float ( *get )();
 +		void ( *set )( float );
++		float liveCur;          // CS:OPS live mode: value last written to the cvar
++		char liveText[48];
 +	};
 +
 +	CMenuSettingsList()
@@ -8885,7 +9162,51 @@ index 0000000..d2d2a2a
 +		else r.cur = r.def;
 +	}
 +
-+	void Load() { for( int i = 0; i < nrows; i++ ) LoadRow( rows[i] ); }
++	void Load() { for( int i = 0; i < nrows; i++ ) LoadRow( rows[i] ); SyncLive(); }
++
++	// ---- CS:OPS live mode: every change is written to its cvar at once (seen in the game),
++	// Discard puts the loaded values back, Apply keeps them ----
++	bool live = false;
++	void SyncLive()
++	{
++		for( int i = 0; i < nrows; i++ )
++		{
++			rows[i].liveCur = rows[i].cur;
++			memcpy( rows[i].liveText, rows[i].text, sizeof( rows[i].liveText ));
++		}
++	}
++	void LiveWrite()
++	{
++		if( !live )
++			return;
++		for( int i = 0; i < nrows; i++ )
++		{
++			Row &r = rows[i];
++			if( !IsValueRow( r ))
++				continue;
++			const bool textRow = r.type == T_TEXT || r.type == T_COLOR;
++			if( textRow ? !strcmp( r.text, r.liveText ) : r.cur == r.liveCur )
++				continue;
++			WriteRow( r );
++			r.liveCur = r.cur;
++			memcpy( r.liveText, r.text, sizeof( r.liveText ));
++		}
++	}
++
++	// ---- CS:OPS: show some rows (HUD editor: the rows of a clicked module): scroll to them
++	// smoothly and make them flash for a moment ----
++	float scrollTarget = -1.0f;
++	int flashFirst = -1, flashLast = -1, flashStart = 0;
++	void FocusRows( int first, int last )
++	{
++		if( first < 0 || first >= nrows )
++			return;
++		if( last < first ) last = first;
++		scrollTarget = RowTop( first > 0 && rows[first - 1].type == T_HEADER ? first - 1 : first ) - 8.0f;
++		flashFirst = first;
++		flashLast = Q_min( last, nrows - 1 );
++		flashStart = uiStatic.realTime;
++	}
 +
 +	bool Dirty() const
 +	{
@@ -8927,6 +9248,7 @@ index 0000000..d2d2a2a
 +			if( rows[i].type == T_COLOR )
 +				strncpy( rows[i].text, rows[i].origText, sizeof( rows[i].text ) - 1 );
 +		}
++		LiveWrite(); // live mode: the cvars get their loaded values back
 +	}
 +	void Defaults() { for( int i = 0; i < nrows; i++ ) SetToDefault( rows[i] ); }
 +
@@ -9219,7 +9541,15 @@ index 0000000..d2d2a2a
 +
 +		if( dragRow >= 0 )
 +			UpdateDrag();
++		if( scrollTarget >= 0.0f )
++		{
++			const float maxs = Q_max( 0.0f, ContentHeight() - m_scSize.h / uiStatic.scaleY );
++			const float t = bound( 0.0f, scrollTarget, maxs );
++			scroll += ( t - scroll ) * 0.22f;
++			if( fabsf( t - scroll ) < 1.0f ) { scroll = t; scrollTarget = -1.0f; }
++		}
 +		ClampScroll();
++		LiveWrite();
 +
 +		const int cl = ColLeft(), cw = ColWidth(), cr = CtrlRight();
 +		const int hovered = openRow >= 0 ? -1 : RowAtCursor();
@@ -9247,6 +9577,18 @@ index 0000000..d2d2a2a
 +			const bool dirty = r.cur != r.orig;
 +			if( i == hovered )
 +				UI_FillRect( cl, y, cw, h, 0xA02D3C4BU );
++			// rows of the HUD module clicked in the editor: two soft amber pulses
++			if( i >= flashFirst && i <= flashLast )
++			{
++				const int t = uiStatic.realTime - flashStart;
++				if( t >= 0 && t < 1400 )
++				{
++					const float k = 0.5f - 0.5f * cosf( t / 700.0f * 2.0f * (float)M_PI );
++					UI_FillRect( cl, y, cw, h, ( (unsigned)( 90 * k ) << 24 ) | ( MM_ACCENT & 0x00FFFFFFU ));
++				}
++				else
++					flashFirst = flashLast = -1;
++			}
 +			if( dirty )
 +				UI_FillRect( cl, y + (int)( 8 * sy ), (int)( 3 * sx ), h - (int)( 16 * sy ), MM_ACCENT );
 +			UI_FillRect( cl, y + h - 1, cw, 1, 0x80303C48U );

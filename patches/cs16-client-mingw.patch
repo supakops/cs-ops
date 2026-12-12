@@ -18,7 +18,7 @@ index b0af818..53c459f 100644
  	add_definitions(-D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_DEPRECATE)
  endif()
 diff --git a/cl_dll/ammo.cpp b/cl_dll/ammo.cpp
-index 0dd4503..bbb01bd 100644
+index 0dd4503..2a13292 100644
 --- a/cl_dll/ammo.cpp
 +++ b/cl_dll/ammo.cpp
 @@ -307,6 +307,7 @@ int CHudAmmo::Init(void)
@@ -116,7 +116,7 @@ index 0dd4503..bbb01bd 100644
  					return;
  				}
  			}
-@@ -1103,7 +1156,22 @@ int CHudAmmo::Draw(float flTime)
+@@ -1103,7 +1156,23 @@ int CHudAmmo::Draw(float flTime)
  	DrawUtils::ScaleColors(r, g, b, a );
  
  	// Does this weapon have a clip?
@@ -136,11 +136,12 @@ index 0dd4503..bbb01bd 100644
 +			panelH += extra;
 +		}
 +		gHUD.DrawHudPanel( left, panelY, ScreenWidth - gHUD.SafeMargin() - left + pad, panelH );
++		gHUD.EditorMark( CHud::HE_AMMO, left, panelY, ScreenWidth - gHUD.SafeMargin() - left + pad, panelH );
 +	}
  
  	// Does weapon have any ammo at all?
  	if (m_pWeapon->iAmmoType > 0)
-@@ -1114,7 +1182,7 @@ int CHudAmmo::Draw(float flTime)
+@@ -1114,7 +1183,7 @@ int CHudAmmo::Draw(float flTime)
  		{
  			// room for the number and the '|' and the current ammo
  			
@@ -149,7 +150,7 @@ index 0dd4503..bbb01bd 100644
  			x = DrawUtils::DrawHudNumber(x, y, iFlags | DHN_3DIGITS, pw->iClip, r, g, b);
  
  			int iBarWidth =  AmmoWidth/10;
-@@ -1137,7 +1205,7 @@ int CHudAmmo::Draw(float flTime)
+@@ -1137,7 +1206,7 @@ int CHudAmmo::Draw(float flTime)
  		else
  		{
  			// SPR_Draw a bullets only line
@@ -158,7 +159,7 @@ index 0dd4503..bbb01bd 100644
  			x = DrawUtils::DrawHudNumber(x, y, iFlags | DHN_3DIGITS, gWR.CountAmmo(pw->iAmmoType), r, g, b);
  		}
  
-@@ -1156,7 +1224,7 @@ int CHudAmmo::Draw(float flTime)
+@@ -1156,7 +1225,7 @@ int CHudAmmo::Draw(float flTime)
  		if ((pw->iAmmo2Type != 0) && (gWR.CountAmmo(pw->iAmmo2Type) > 0))
  		{
  			y -= gHUD.m_iFontHeight + gHUD.m_iFontHeight/4;
@@ -167,7 +168,7 @@ index 0dd4503..bbb01bd 100644
  			x = DrawUtils::DrawHudNumber(x, y, iFlags|DHN_3DIGITS, gWR.CountAmmo(pw->iAmmo2Type), r, g, b);
  
  			// Draw the ammo Icon
-@@ -1497,7 +1565,7 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
+@@ -1497,7 +1566,7 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
  	float y0 = (float)_y0;
  	float x1 = (float)_x1;
  	float y1 = (float)_y1;
@@ -176,7 +177,7 @@ index 0dd4503..bbb01bd 100644
  
  	// float out_top_left[2] = { x0 - pad, y0 - pad };
  	// float out_top_right[2] = { x1 + pad, y0 - pad };
-@@ -1508,11 +1576,23 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
+@@ -1508,11 +1577,23 @@ void CHudAmmo::DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y
  	// float in_bottom_right[2] = { x1, y1 };
  	// float in_bottom_left[2] = { x0, y1 };
  
@@ -219,10 +220,10 @@ index b1b6d1d..38f924b 100644
  	if ( m_HUD_ammoicon )
  	{
 diff --git a/cl_dll/battery.cpp b/cl_dll/battery.cpp
-index 71f79ee..47f4499 100644
+index 71f79ee..7dc0f72 100644
 --- a/cl_dll/battery.cpp
 +++ b/cl_dll/battery.cpp
-@@ -110,8 +110,14 @@ int CHudBattery::Draw( float flTime )
+@@ -110,8 +110,15 @@ int CHudBattery::Draw( float flTime )
  
  	DrawUtils::ScaleColors( r, g, b, a );
  	
@@ -235,6 +236,7 @@ index 71f79ee..47f4499 100644
 +		int pad = gHUD.m_iFontHeight / 4;
 +		int dw = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).Width();
 +		gHUD.DrawHudPanel( x - pad, y - pad, m_hEmpty[m_enArmorType].rect.Width() + 3 * dw + pad * 2, gHUD.m_iFontHeight + pad * 2 );
++		gHUD.EditorMark( CHud::HE_ARMOR, x - pad, y - pad, m_hEmpty[m_enArmorType].rect.Width() + 3 * dw + pad * 2, gHUD.m_iFontHeight + pad * 2 );
 +	}
  
  	// make sure we have the right sprite handles
@@ -300,10 +302,10 @@ index 39ae6c6..e993ca2 100644
  {
  	r = 255;
 diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
-index 4a47e75..fcf7516 100644
+index 4a47e75..037ee6b 100644
 --- a/cl_dll/death.cpp
 +++ b/cl_dll/death.cpp
-@@ -112,7 +112,8 @@ int CHudDeathNotice :: Draw( float flTime )
+@@ -112,9 +112,11 @@ int CHudDeathNotice :: Draw( float flTime )
  			}
  
  			int id = (rgDeathNoticeList[i].iId == -1) ? m_HUD_d_skull : rgDeathNoticeList[i].iId;
@@ -312,8 +314,11 @@ index 4a47e75..fcf7516 100644
 +			x = ScreenWidth - 10 - gHUD.SafeMargin() - DrawUtils::ConsoleStringLen(rgDeathNoticeList[i].szVictim) - (gHUD.GetSpriteRect(id).Width());
  			if( rgDeathNoticeList[i].iHeadShotId )
  				x -= gHUD.GetSpriteRect(m_HUD_d_headshot).Width();
++			gHUD.EditorMark( CHud::HE_KILLFEED, x - 5, y, ScreenWidth - gHUD.SafeMargin() - x + 5, 20 );
  
-@@ -162,6 +163,8 @@ int CHudDeathNotice :: Draw( float flTime )
+ 			if ( !rgDeathNoticeList[i].bSuicide )
+ 			{
+@@ -162,6 +164,8 @@ int CHudDeathNotice :: Draw( float flTime )
  }
  
  // This message handler may be better off elsewhere
@@ -322,7 +327,7 @@ index 4a47e75..fcf7516 100644
  int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbuf )
  {
  	m_iFlags |= HUD_DRAW;
-@@ -179,6 +182,7 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
+@@ -179,6 +183,7 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
  	//if (gViewPort)
  	//	gViewPort->DeathMsg( killer, victim );
  	gHUD.m_Scoreboard.DeathMsg( killer, victim );
@@ -1057,10 +1062,10 @@ index aafc9d1..19cd33c 100644
  	EV_GetGunPosition( args, vecSrc, origin );
  	VectorCopy( forward, vecAiming );
 diff --git a/cl_dll/health.cpp b/cl_dll/health.cpp
-index 117e099..fb87913 100644
+index 117e099..5e10301 100644
 --- a/cl_dll/health.cpp
 +++ b/cl_dll/health.cpp
-@@ -273,8 +273,13 @@ void CHudHealth::DrawHealthBar( float flTime )
+@@ -273,8 +273,14 @@ void CHudHealth::DrawHealthBar( float flTime )
  		HealthWidth = gHUD.GetSpriteRect(gHUD.m_HUD_number_0).Width();
  		int CrossWidth = gHUD.GetSpriteRect(m_HUD_cross).Width();
  
@@ -1072,12 +1077,13 @@ index 117e099..fb87913 100644
 +		{
 +			int pad = gHUD.m_iFontHeight / 4;
 +			gHUD.DrawHudPanel( x - pad, y - pad, CrossWidth + HealthWidth / 2 + 3 * HealthWidth - CrossWidth / 2 + pad * 2, gHUD.m_iFontHeight + pad * 2 );
++			gHUD.EditorMark( CHud::HE_HEALTH, x - pad, y - pad, CrossWidth + HealthWidth / 2 + 3 * HealthWidth - CrossWidth / 2 + pad * 2, gHUD.m_iFontHeight + pad * 2 );
 +		}
  
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..5320bda 100644
+index 9ae956c..b4333d4 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -281,6 +281,9 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
@@ -1100,7 +1106,7 @@ index 9ae956c..5320bda 100644
  	CVAR_CREATE( "_cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
  	CVAR_CREATE( "_ah", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
  
-@@ -354,6 +360,20 @@ void CHud :: Init( void )
+@@ -354,6 +360,22 @@ void CHud :: Init( void )
  
  	// The cvar was taken from the OpenAG client
  	m_pCvarColor = CVAR_CREATE( "hud_color", "255 160 0", FCVAR_ARCHIVE );
@@ -1113,6 +1119,8 @@ index 9ae956c..5320bda 100644
 +	CVAR_CREATE( "hud_show_score", "1", FCVAR_ARCHIVE );
 +	CVAR_CREATE( "hud_score_pos", "0", FCVAR_ARCHIVE );       // 0 = above the round timer, 1 = top of the screen
 +	CVAR_CREATE( "hud_score_teamcolor", "0", FCVAR_ARCHIVE ); // 1 = scores in the team colors
++	m_pCvarHudEditor = CVAR_CREATE( "hud_editor", "0", 0 ); // CS:OPS: set by the HUD settings page (module rects in _hudrects)
++	CVAR_CREATE( "_hudrects", "", 0 );
 +	CVAR_CREATE( "hud_show_alive", "1", FCVAR_ARCHIVE );
 +	CVAR_CREATE( "hud_show_scenario", "1", FCVAR_ARCHIVE );
 +	CVAR_CREATE( "hud_ui_hudpreset", "0", FCVAR_ARCHIVE ); // Settings > HUD: preset shown for hud_color // CS:OPS: background opacity of the Custom menus and scoreboard (percent)
@@ -1121,7 +1129,7 @@ index 9ae956c..5320bda 100644
  
  	if ( gEngfuncs.pfnGetCvarFloat( "developer" ) > 0.0f )
  	{
-@@ -470,6 +490,7 @@ void CHud :: VidInit( void )
+@@ -470,6 +492,7 @@ void CHud :: VidInit( void )
  	m_hsprLogo = 0;
  
  	m_flScale = (float)TrueWidth / (float)ScreenWidth;
@@ -1130,7 +1138,7 @@ index 9ae956c..5320bda 100644
  	m_iRes = 640;
  
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 0047462..747fad3 100644
+index 0047462..152b695 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -38,6 +38,19 @@
@@ -1228,7 +1236,7 @@ index 0047462..747fad3 100644
  		return m_scrinfo.iCharHeight;
  	}
  
-@@ -1059,9 +1093,22 @@ public:
+@@ -1059,9 +1093,30 @@ public:
  	cvar_t *cl_viewbob;
  
  	cvar_t* m_pCvarColor;
@@ -1247,6 +1255,14 @@ index 0047462..747fad3 100644
 +	int HudStyle() const { const int s = m_pCvarStyle ? (int)m_pCvarStyle->value : 0; return s == 1 ? 2 : s; }
 +	void DrawHudPanel( int x, int y, int w, int h ) const; // does nothing in Classic style
 +	void DrawFpsLimitNotice( float flTime ); // CS:OPS: 100 FPS on KZ / Bhop servers
++	// CS:OPS: HUD editor of the settings: each module tells where it is drawn (HUD units),
++	// exported to the menu in "_hudrects" while hud_editor is 1
++	enum { HE_RADAR = 0, HE_TIMER, HE_SCORE, HE_ALIVE, HE_HEALTH, HE_ARMOR, HE_MONEY, HE_AMMO, HE_KILLFEED, HE_COUNT };
++	void EditorMark( int id, int x, int y, int w, int h );
++	void EditorBeginFrame( void );
++	void EditorExport( void );
++	int m_editorRect[HE_COUNT][4];
++	cvar_t *m_pCvarHudEditor;
 +
  	HSPRITE m_hGasPuff;
  
@@ -1294,7 +1310,7 @@ index 83208f5..8b4667c 100644
  
  	if ( is_finished )
 diff --git a/cl_dll/hud/money.cpp b/cl_dll/hud/money.cpp
-index c4acdf3..477ee13 100644
+index c4acdf3..a326c0c 100644
 --- a/cl_dll/hud/money.cpp
 +++ b/cl_dll/hud/money.cpp
 @@ -62,6 +62,15 @@ int CHudMoney::VidInit()
@@ -1348,20 +1364,21 @@ index c4acdf3..477ee13 100644
  
  				SPR_Set(m_hMinus.spr, iDeltaR, iDeltaG, iDeltaB );
  				SPR_DrawAdditive(0, xDelta, y - iDollarHeight * 1.5, &m_hMinus.rect );
-@@ -155,6 +162,11 @@ int CHudMoney::Draw(float flTime)
+@@ -155,6 +162,12 @@ int CHudMoney::Draw(float flTime)
  		iDigits++;
  	x -= ( iDigits - 5 ) * gHUD.m_iFontWidth;
  
 +	{
 +		int pad = gHUD.m_iFontHeight / 4;
 +		gHUD.DrawHudPanel( x - pad, y - pad, ScreenWidth - gHUD.SafeMargin() - x + pad * 2, gHUD.m_iFontHeight + pad * 2 );
++		gHUD.EditorMark( CHud::HE_MONEY, x - pad, y - pad, ScreenWidth - gHUD.SafeMargin() - x + pad * 2, gHUD.m_iFontHeight + pad * 2 );
 +	}
 +
  	SPR_Set(m_hDollar.spr, r, g, b);
  	SPR_DrawAdditive(0, x, y, &m_hDollar.rect);
  
 diff --git a/cl_dll/hud/radar.cpp b/cl_dll/hud/radar.cpp
-index cb15a19..609e8ee 100644
+index cb15a19..e9c7264 100644
 --- a/cl_dll/hud/radar.cpp
 +++ b/cl_dll/hud/radar.cpp
 @@ -91,6 +91,23 @@ int CHudRadar::Init()
@@ -1443,7 +1460,7 @@ index cb15a19..609e8ee 100644
  	}
  }
  
-@@ -286,10 +344,23 @@ int CHudRadar::Draw(float flTime)
+@@ -286,10 +344,24 @@ int CHudRadar::Draw(float flTime)
  		 gHUD.m_fPlayerDead )
  		return 1;
  
@@ -1460,6 +1477,7 @@ index cb15a19..609e8ee 100644
 +	iMaxRadius = W / 2;
 +
 +	const bool custom = hud_radar_style->value != 0.0f;
++	gHUD.EditorMark( CHud::HE_RADAR, 0, 0, W, W );
 +	if( custom )
 +	{
 +		DrawCustomBase( W );
@@ -1468,7 +1486,7 @@ index cb15a19..609e8ee 100644
  	{
  		SPR_Set(m_hRadarOpaque.spr, 200, 200, 200);
  		SPR_DrawHoles(0, 0, 0, &m_hRadarOpaque.rect);
-@@ -326,11 +397,13 @@ int CHudRadar::Draw(float flTime)
+@@ -326,11 +398,13 @@ int CHudRadar::Draw(float flTime)
  		if( g_PlayerExtraInfo[i].has_c4 || g_PlayerExtraInfo[i].vip )
  		{
  			DrawUtils::UnpackRGB( r, g, b, RGB_REDISH );
@@ -1482,7 +1500,7 @@ index cb15a19..609e8ee 100644
  		}
  
  		// calc radar position
-@@ -347,13 +420,15 @@ int CHudRadar::Draw(float flTime)
+@@ -347,13 +421,15 @@ int CHudRadar::Draw(float flTime)
  			 FlashTime( flTime, &g_PlayerExtraInfo[33] ))
  		{
  			Vector pos = WorldToRadar(gHUD.m_vecOrigin, g_PlayerExtraInfo[33].origin, gHUD.m_vecAngles);
@@ -1500,7 +1518,7 @@ index cb15a19..609e8ee 100644
  			}
  		}
  	}
-@@ -380,11 +455,223 @@ int CHudRadar::Draw(float flTime)
+@@ -380,11 +456,223 @@ int CHudRadar::Draw(float flTime)
  		}
  	}
  
@@ -1725,7 +1743,7 @@ index cb15a19..609e8ee 100644
  void CHudRadar::DrawPlayerLocation( int y )
  {
  	const char *szLocation = g_PlayerExtraInfo[gHUD.m_Scoreboard.m_iPlayerNum].location;
-@@ -397,7 +684,7 @@ void CHudRadar::DrawPlayerLocation( int y )
+@@ -397,7 +685,7 @@ void CHudRadar::DrawPlayerLocation( int y )
  		if( szLocalizedLocation[0] == '#' )
  			return;
  
@@ -1734,7 +1752,7 @@ index cb15a19..609e8ee 100644
  		int len = DrawUtils::ConsoleStringLen( szLocalizedLocation );
  
  		x = x - len / 2;
-@@ -488,7 +775,11 @@ void CHudRadar::DrawFlippedT( int x, int y, int r, int g, int b, int a )
+@@ -488,7 +776,11 @@ void CHudRadar::DrawFlippedT( int x, int y, int r, int g, int b, int a )
  Vector CHudRadar::WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectOrigin, const Vector vAngles  )
  {
  	Vector2D diff = vObjectOrigin.Make2D() - vPlayerOrigin.Make2D();
@@ -1747,7 +1765,7 @@ index cb15a19..609e8ee 100644
  
  	// Supply epsilon values to avoid divide-by-zero
  	if( diff.x == 0 )
-@@ -496,7 +787,7 @@ Vector CHudRadar::WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectO
+@@ -496,7 +788,7 @@ Vector CHudRadar::WorldToRadar(const Vector vPlayerOrigin, const Vector vObjectO
  	if( diff.y == 0 )
  		diff.y = 0.00001f;
  
@@ -1756,7 +1774,7 @@ index cb15a19..609e8ee 100644
  
  	// this magic 32.0f just scales position on radar
  	float iRadius = min( diff.Length() / RADAR_SCALE, iMaxRadius );
-@@ -530,7 +821,7 @@ int CHudRadar::MsgFunc_BombDrop(const char *pszName, int iSize, void *pbuf)
+@@ -530,7 +822,7 @@ int CHudRadar::MsgFunc_BombDrop(const char *pszName, int iSize, void *pbuf)
  	if( Flag ) // bomb planted
  	{
  		gHUD.m_SpectatorGui.m_bBombPlanted = 0;
@@ -2504,7 +2522,7 @@ index 598f8ea..f4bd9a0 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..abf570e 100644
+index 31cdc06..45f129f 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -2516,7 +2534,7 @@ index 31cdc06..abf570e 100644
  int CHudTimer::Init()
  {
  	HOOK_MESSAGE( gHUD.m_Timer, RoundTime );
-@@ -88,52 +90,126 @@ int CHudTimer::Draw( float fTime )
+@@ -88,52 +90,128 @@ int CHudTimer::Draw( float fTime )
  
  	DrawUtils::ScaleColors( r, g, b, MIN_ALPHA );
  
@@ -2540,6 +2558,7 @@ index 31cdc06..abf570e 100644
 +	{
 +		int pad = gHUD.m_iFontHeight / 4;
 +		gHUD.DrawHudPanel( x - pad, y - pad, totalWidth + pad * 2, gHUD.m_iFontHeight + pad * 2 );
++		gHUD.EditorMark( CHud::HE_TIMER, x - pad, y - pad, totalWidth + pad * 2, gHUD.m_iFontHeight + pad * 2 );
 +	}
  
 -	if (minutes < 10)
@@ -2563,6 +2582,7 @@ index 31cdc06..abf570e 100644
 +		const int boxW = max( groupW, totalWidth );
 +		const int bx = ( ScreenWidth - boxW ) / 2;
 +		gHUD.DrawHudPanel( bx - pad, y - pad, boxW + pad * 2, fh + pad * 2 );
++		gHUD.EditorMark( CHud::HE_TIMER, bx - pad, y - pad, boxW + pad * 2, fh + pad * 2 );
 +
 +		int gx = ( ScreenWidth - groupW ) / 2;
 +		if( m_bBombTimer )
@@ -2661,7 +2681,7 @@ index 31cdc06..abf570e 100644
  #define UPDATE_BOTPROGRESS 0
  #define CREATE_BOTPROGRESS 1
  #define REMOVE_BOTPROGRESS 2
-@@ -266,3 +342,128 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+@@ -266,3 +344,130 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
@@ -2717,6 +2737,7 @@ index 31cdc06..abf570e 100644
 +	const int ix = leftSide ? x - gap - iw : x + digits * dw + gap;
 +	SPR_Set( gHUD.GetSprite( s_figure ), r, g, b );
 +	SPR_DrawAdditive( 0, ix, y + ( gHUD.m_iFontHeight - ih ) / 2, &rc );
++	gHUD.EditorMark( CHud::HE_ALIVE, min( x, ix ), y, digits * dw + gap + iw, gHUD.m_iFontHeight );
 +}
 +
 +// CS:OPS: rounds won above the round timer, "T - CT" (T on the left like the players alive),
@@ -2740,6 +2761,7 @@ index 31cdc06..abf570e 100644
 +	// the panel stays centered: both sides as wide as the widest number
 +	const int side = max( tDigits, ctDigits ) * dw + gap;
 +	gHUD.DrawHudPanel( cx - dashW / 2 - side - pad, y - pad, dashW + side * 2 + pad * 2, fh + pad * 2 );
++	gHUD.EditorMark( CHud::HE_SCORE, cx - dashW / 2 - side - pad, y - pad, dashW + side * 2 + pad * 2, fh + pad * 2 );
 +
 +	int r, g, b;
 +	DrawUtils::UnpackRGB( r, g, b, gHUD.m_iDefaultHUDColor );
@@ -3114,7 +3136,7 @@ index 0000000..429a480
 +	}
 +}
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..24d38da 100644
+index 9901bba..54edb39 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
 @@ -17,12 +17,44 @@
@@ -3162,7 +3184,11 @@ index 9901bba..24d38da 100644
  
  #define MAX_LOGO_FRAMES 56
  
-@@ -88,6 +120,9 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -85,9 +117,13 @@ int CHud :: Redraw( float flTime, int intermission )
+ {
+ 	m_fOldTime = m_flTime;	// save time of previous redraw
+ 	m_flTime = flTime;
++	EditorBeginFrame( );
  	m_flTimeDelta = (double)m_flTime - m_fOldTime;
  	static int m_flShotTime = 0;
  
@@ -3172,7 +3198,7 @@ index 9901bba..24d38da 100644
  	// Clock was reset, reset delta
  	if ( m_flTimeDelta < 0 )
  		m_flTimeDelta = 0;
-@@ -100,6 +135,8 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -100,6 +136,8 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	m_iIntermission = intermission;
  
@@ -3181,7 +3207,7 @@ index 9901bba..24d38da 100644
  	UpdateDefaultHUDColor();
  
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
-@@ -122,6 +159,12 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -122,6 +160,12 @@ int CHud :: Redraw( float flTime, int intermission )
  		m_Scoreboard.Draw( flTime );
  	}
  
@@ -3194,15 +3220,54 @@ index 9901bba..24d38da 100644
  	// are we in demo mode? do we need to draw the logo in the top corner?
  	if (m_iLogo)
  	{
-@@ -159,9 +202,46 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -159,9 +203,85 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	g_accept_utf8 = !stricmp( cl_charset->string, "utf-8" );
  
 +	DrawFpsLimitNotice( flTime );
++	EditorExport( );
 +
  	return 1;
  }
  
++void CHud::EditorBeginFrame( void )
++{
++	memset( m_editorRect, 0, sizeof( m_editorRect ));
++}
++
++void CHud::EditorMark( int id, int x, int y, int w, int h )
++{
++	if( id < 0 || id >= HE_COUNT || w <= 0 || h <= 0 || !m_pCvarHudEditor || !m_pCvarHudEditor->value )
++		return;
++	int *r = m_editorRect[id];
++	if( r[2] <= 0 ) { r[0] = x; r[1] = y; r[2] = w; r[3] = h; return; }
++	const int x1 = max( r[0] + r[2], x + w ), y1 = max( r[1] + r[3], y + h );
++	r[0] = min( r[0], x ); r[1] = min( r[1], y );
++	r[2] = x1 - r[0]; r[3] = y1 - r[1];
++}
++
++// "id x y w h;..." in screen pixels, for the menu (only while its HUD page is open)
++void CHud::EditorExport( void )
++{
++	if( !m_pCvarHudEditor || !m_pCvarHudEditor->value )
++		return;
++	static float next = 0.0f;
++	if( m_flTime < next && m_flTime > next - 1.0f )
++		return;
++	next = m_flTime + 0.1f;
++	char buf[512] = "";
++	const float s = m_flScale > 0.0f ? m_flScale : 1.0f;
++	for( int i = 0; i < HE_COUNT; i++ )
++	{
++		const int *r = m_editorRect[i];
++		if( r[2] <= 0 ) continue;
++		char one[64];
++		snprintf( one, sizeof( one ), "%d %d %d %d %d;", i, (int)( r[0] * s ), (int)( r[1] * s ), (int)( r[2] * s ), (int)( r[3] * s ));
++		strncat( buf, one, sizeof( buf ) - strlen( buf ) - 1 );
++	}
++	gEngfuncs.Cvar_Set( "_hudrects", buf );
++}
++
 +/*
 +CS:OPS: the engine limits fps_max to 100 on KZ / Bhop servers (cl_kzmode 1):
 +a short notice tells the player why, for a few seconds after joining.
@@ -3241,7 +3306,7 @@ index 9901bba..24d38da 100644
  void CHud::UpdateDefaultHUDColor()
  {
  	int r, g, b;
-@@ -175,8 +255,26 @@ void CHud::UpdateDefaultHUDColor()
+@@ -175,8 +295,26 @@ void CHud::UpdateDefaultHUDColor()
  		g = min(g, 255);
  		b = min(b, 255);
  
