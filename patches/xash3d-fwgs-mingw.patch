@@ -497,7 +497,7 @@ index ec7fdeb..f1b7fd2 100644
  		if( pent->visframe != framecount )
  		{
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
-index 48a7c27..36b102a 100644
+index 48a7c27..e483914 100644
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
 @@ -55,6 +55,8 @@ static CVAR_DEFINE_AUTO( cl_nodelta, "0", 0, "disable delta-compression for serv
@@ -888,7 +888,7 @@ index 48a7c27..36b102a 100644
  	Cvar_RegisterVariable( &cl_bmodelinterp );
  	Cvar_RegisterVariable( &cl_clockreset );
  	Cvar_RegisterVariable( &cl_fixtimerate );
-@@ -3892,6 +4079,69 @@ void Host_ClientBegin( void )
+@@ -3892,6 +4079,99 @@ void Host_ClientBegin( void )
  	if( SV_Active( )) CL_SendCommand ();
  
  	SteamBroker_Frame();
@@ -908,21 +908,31 @@ index 48a7c27..36b102a 100644
 +=================
 +*/
 +static CVAR_DEFINE_AUTO( cl_menumap, "de_dust2", FCVAR_ARCHIVE, "map loaded hidden behind the menu for the HUD editor (CS:OPS), empty: none" );
++static CVAR_DEFINE_AUTO( cl_menumap_loading, "0", FCVAR_READ_ONLY, "1 while the menu map is about to load or loading: the menu waits for it (CS:OPS)" );
 +
 +void CL_RegisterMenuMapCvars( void )
 +{
 +	Cvar_RegisterVariable( &cl_menumap );
++	Cvar_RegisterVariable( &cl_menumap_loading );
 +}
 +
++static void CL_SetMenuMapLoading( qboolean on )
++{
++	if(( cl_menumap_loading.value != 0.0f ) != on )
++		Cvar_DirectFullSet( &cl_menumap_loading, on ? "1" : "0", FCVAR_READ_ONLY );
++}
++
++// the map first, then the menu: while it loads (at launch, after a disconnection) the menu is not
++// drawn (cl_menumap_loading), so it appears once, with the map already behind it
 +void CL_MenuMapFrame( void )
 +{
-+	static double next_try = 3.0, launched;
++	static double attempt;
 +	static qboolean restore;
 +	static char saved[3][32], failed[MAX_QPATH];
 +	static const char *names[3] = { "maxplayers", "deathmatch", "coop" };
 +
 +	// map_background forces a single player game: the player's own values come back once it runs
-+	if( restore && (( cl.background && cls.state == ca_active ) || host.realtime > launched + 30.0 ))
++	if( restore && (( cl.background && cls.state == ca_active ) || host.realtime > attempt + 30.0 ))
 +	{
 +		Cvar_FullSet( names[0], saved[0], FCVAR_LATCH );
 +		Cvar_FullSet( names[1], saved[1], FCVAR_LATCH|FCVAR_SERVER );
@@ -930,35 +940,55 @@ index 48a7c27..36b102a 100644
 +		restore = false;
 +	}
 +
-+	if( Host_IsDedicated( ) || cls.state != ca_disconnected || SV_Active( ) || cls.demoplayback || cls.timedemo
-+		|| GameState->nextstate != STATE_RUNFRAME || cls.key_dest != key_menu || !UI_IsVisible( ))
++	const qboolean wanted = cl_menumap.string[0] && Q_stricmp( failed, cl_menumap.string ) && !Host_IsDedicated( );
++
++	// loading the menu map (connecting to the local background server)
++	if( cl.background && cls.state != ca_disconnected )
 +	{
-+		// connected, loading, playing a demo, console only: wait a little once it's over
-+		if( host.realtime + 1.0 > next_try )
-+			next_try = host.realtime + 1.0;
++		CL_SetMenuMapLoading( cls.state != ca_active && host.realtime < attempt + 15.0 );
 +		return;
 +	}
 +
-+	if( !cl_menumap.string[0] || host.realtime < next_try || !Q_stricmp( failed, cl_menumap.string ))
++	if( !wanted || cls.state != ca_disconnected || SV_Active( ) || cls.demoplayback || cls.timedemo
++		|| GameState->nextstate != STATE_RUNFRAME || cls.key_dest != key_menu || !UI_IsVisible( ))
++	{
++		// in a game, loading one, playing a demo, console only
++		CL_SetMenuMapLoading( false );
++		attempt = 0.0;
 +		return;
++	}
 +
-+	next_try = host.realtime + 10.0;
++	// out of any game, on the menu: the map is about to load
++	if( attempt > 0.0 )
++	{
++		// asked already: still nothing after a while, give up with this map
++		if( host.realtime > attempt + 15.0 )
++		{
++			Q_strncpy( failed, cl_menumap.string, sizeof( failed ));
++			Con_Printf( S_WARN "menu map %s did not load\n", cl_menumap.string );
++			CL_SetMenuMapLoading( false );
++		}
++		return;
++	}
++
 +	if( !FS_FileExists( va( "maps/%s.bsp", cl_menumap.string ), false ))
 +	{
 +		Q_strncpy( failed, cl_menumap.string, sizeof( failed )); // no retry until the cvar changes
 +		Con_Reportf( "menu map: maps/%s.bsp not found\n", cl_menumap.string );
++		CL_SetMenuMapLoading( false );
 +		return;
 +	}
 +
++	CL_SetMenuMapLoading( true );
 +	for( int i = 0; i < 3; i++ )
 +		Q_strncpy( saved[i], Cvar_VariableString( names[i] ), sizeof( saved[i] ));
 +	restore = true;
-+	launched = host.realtime;
++	attempt = host.realtime;
 +	Cbuf_AddTextf( "map_background %s\n", cl_menumap.string );
  }
  
  /*
-@@ -3985,6 +4235,8 @@ void CL_Init( void )
+@@ -3985,6 +4265,8 @@ void CL_Init( void )
  
  	ID_Init();
  	SteamBroker_Init();
@@ -967,7 +997,7 @@ index 48a7c27..36b102a 100644
  
  	// client must be always initialized last so it can fetch all cvars
  	if( !CL_LoadProgs( libpath ))
-@@ -4021,6 +4273,7 @@ void CL_Shutdown( void )
+@@ -4021,6 +4303,7 @@ void CL_Shutdown( void )
  	SCR_Shutdown ();
  	CL_UnloadProgs ();
  	SteamBroker_Shutdown();

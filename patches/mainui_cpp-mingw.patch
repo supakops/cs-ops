@@ -1,5 +1,5 @@
 diff --git a/BaseMenu.cpp b/BaseMenu.cpp
-index db9e8bd..b2a1dee 100755
+index db9e8bd..5b7c7f8 100755
 --- a/BaseMenu.cpp
 +++ b/BaseMenu.cpp
 @@ -288,6 +288,8 @@ int UI_DrawString( HFont font, int x, int y, int w, int h,
@@ -30,7 +30,7 @@ index db9e8bd..b2a1dee 100755
  	EngFuncs::KEY_SetDest( KEY_GAME );
  	EngFuncs::ClientCmd( false, "touch_setclientonly 0" );
  }
-@@ -704,15 +710,26 @@ void UI_UpdateMenu( float flTime )
+@@ -704,15 +710,31 @@ void UI_UpdateMenu( float flTime )
  	// advance global time
  	uiStatic.realTime = flTime * 1000;
  
@@ -55,12 +55,17 @@ index db9e8bd..b2a1dee 100755
  
 -	if( !EngFuncs::ClientInGame() && EngFuncs::GetCvarFloat( "cl_background" ) != 0.0f )
 -		return;	// don't draw menu while level is loading
-+	// CS:OPS: the menu stays drawn while the menu map (background map) loads behind it
-+	// (it used to be hidden there, showing a grey screen for a moment)
++	// CS:OPS: the menu map first, then the menu: while the engine loads it (at launch, after leaving a
++	// server), a plain black screen; the menu then appears once, with the map already running behind
++	if( EngFuncs::GetCvarFloat( "cl_menumap_loading" ) != 0.0f )
++	{
++		UI_FillRect( 0, 0, ScreenWidth, ScreenHeight, 0xFF000000U );
++		return;
++	}
  
  	if( uiStatic.firstDraw )
  	{
-@@ -1212,6 +1229,25 @@ void UI_Init( void )
+@@ -1212,6 +1234,25 @@ void UI_Init( void )
  	ui_showclassmodels = EngFuncs::CvarRegister( "ui_showclassmodels", "1", FCVAR_ARCHIVE );
  	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
  	ui_borderclip = EngFuncs::CvarRegister( "ui_borderclip", "0", FCVAR_ARCHIVE );
