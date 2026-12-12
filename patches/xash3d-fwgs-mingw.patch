@@ -497,7 +497,7 @@ index ec7fdeb..f1b7fd2 100644
  		if( pent->visframe != framecount )
  		{
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
-index 48a7c27..1927755 100644
+index 48a7c27..10023fb 100644
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
 @@ -55,6 +55,8 @@ static CVAR_DEFINE_AUTO( cl_nodelta, "0", 0, "disable delta-compression for serv
@@ -509,7 +509,15 @@ index 48a7c27..1927755 100644
  CVAR_DEFINE_AUTO( cl_bmodelinterp, "1", 0, "enable bmodel interpolation" );
  static CVAR_DEFINE_AUTO( cl_lightstyle_lerping, "0", FCVAR_ARCHIVE, "enables animated light lerping (perfomance option)" );
  CVAR_DEFINE_AUTO( cl_idealpitchscale, "0.8", 0, "how much to look up/down slopes and stairs when not using freelook" );
-@@ -70,6 +72,7 @@ CVAR_DEFINE_AUTO( cl_solid_players, "1", 0, "Make all players not solid (can't t
+@@ -64,12 +66,13 @@ CVAR_DEFINE_AUTO( cl_clockreset, "0.1", 0, "frametime delta maximum value before
+ static CVAR_DEFINE_AUTO( cl_fixtimerate, "7.5", 0, "time in msec to client clock adjusting" );
+ CVAR_DEFINE_AUTO( hud_fontscale, "1.0", FCVAR_ARCHIVE|FCVAR_LATCH, "scale hud font texture" );
+ CVAR_DEFINE_AUTO( hud_fontrender, "0", FCVAR_ARCHIVE, "hud font render mode (0: additive, 1: holes, 2: trans)" );
+-CVAR_DEFINE_AUTO( hud_scale, "0", FCVAR_ARCHIVE|FCVAR_LATCH, "scale hud at current resolution" );
+-CVAR_DEFINE_AUTO( hud_scale_minimal_width, "640", FCVAR_ARCHIVE|FCVAR_LATCH, "if hud_scale results in a HUD virtual screen smaller than this value, it won't be applied" );
++CVAR_DEFINE_AUTO( hud_scale, "0", FCVAR_ARCHIVE, "scale hud at current resolution" );
++CVAR_DEFINE_AUTO( hud_scale_minimal_width, "640", FCVAR_ARCHIVE, "if hud_scale results in a HUD virtual screen smaller than this value, it won't be applied" );
+ CVAR_DEFINE_AUTO( cl_solid_players, "1", 0, "Make all players not solid (can't traceline them)" );
  CVAR_DEFINE_AUTO( cl_updaterate, "20", FCVAR_USERINFO|FCVAR_ARCHIVE, "refresh rate of server messages" );
  CVAR_DEFINE_AUTO( cl_showevents, "0", FCVAR_ARCHIVE, "show events playback" );
  CVAR_DEFINE_AUTO( cl_cmdrate, "30", FCVAR_ARCHIVE, "Max number of command packets sent to server per second" );
@@ -1970,6 +1978,25 @@ index 61de1f4..f1a3285 100644
  			CL_Drop ();
  			Host_AbortCurrentFrame ();
  			break;
+diff --git a/engine/client/vid_common.c b/engine/client/vid_common.c
+index aea8bb4..740a3d0 100644
+--- a/engine/client/vid_common.c
++++ b/engine/client/vid_common.c
+@@ -117,6 +117,14 @@ void VID_CheckChanges( void )
+ 		ClearBits( cl_allow_levelshots.flags, FCVAR_CHANGED );
+ 	}
+ 
++	// CS:OPS: the HUD size is applied at once (it needed a restart): the HUD is laid out again
++	if( FBitSet( hud_scale.flags, FCVAR_CHANGED ) || FBitSet( hud_scale_minimal_width.flags, FCVAR_CHANGED ))
++	{
++		ClearBits( hud_scale.flags, FCVAR_CHANGED );
++		ClearBits( hud_scale_minimal_width.flags, FCVAR_CHANGED );
++		SCR_VidInit( );
++	}
++
+ 	if( host.renderinfo_changed )
+ 	{
+ 		if( VID_SetMode( ))
 diff --git a/engine/common/cmd.c b/engine/common/cmd.c
 index d640a99..142b82d 100644
 --- a/engine/common/cmd.c
@@ -2078,7 +2105,7 @@ index 965ccc3..2270144 100644
  //
  // munge.c
 diff --git a/engine/common/host.c b/engine/common/host.c
-index dc333c1..6d679a0 100644
+index dc333c1..f495072 100644
 --- a/engine/common/host.c
 +++ b/engine/common/host.c
 @@ -71,6 +71,7 @@ static CVAR_DEFINE_AUTO( sv_hibernate_when_empty, "1", 0, "lower CPU usage when
@@ -2089,7 +2116,22 @@ index dc333c1..6d679a0 100644
  static CVAR_DEFINE_AUTO( host_gameloaded, "0", FCVAR_READ_ONLY, "inidcates a loaded game.dll" );
  static CVAR_DEFINE_AUTO( host_clientloaded, "0", FCVAR_READ_ONLY, "inidcates a loaded client.dll" );
  CVAR_DEFINE_AUTO( host_limitlocal, "0", 0, "apply cl_cmdrate and rate to loopback connection" );
-@@ -522,7 +523,8 @@ static double Host_CalcFPS( void )
+@@ -375,6 +376,14 @@ static void Host_NewInstance( const char *name, const char *finalmsg )
+ 		Con_Printf( S_ERROR "Failed to restart the engine\n" );
+ }
+ 
++// CS:OPS: restarts the game with the same command line (settings applied only on start)
++static void Host_Restart_f( void )
++{
++	Cbuf_AddText( "host_writeconfig\n" );
++	Cbuf_Execute( );
++	Host_NewInstance( GI->gamefolder, "restart to apply the settings" );
++}
++
+ /*
+ =================
+ Host_ChangeGame_f
+@@ -522,7 +531,8 @@ static double Host_CalcFPS( void )
  	}
  	else
  	{
@@ -2099,7 +2141,7 @@ index dc333c1..6d679a0 100644
  
  		if( gl_vsync.value )
  			fps = max_fps;
-@@ -667,16 +669,42 @@ void Host_Frame( double time )
+@@ -667,16 +677,42 @@ void Host_Frame( double time )
  	if( host.framecount == 0 )
  		Con_DPrintf( "Time to first frame: %.3f seconds\n", t1 - host.starttime );
  
@@ -2142,7 +2184,7 @@ index dc333c1..6d679a0 100644
  }
  
  /*
-@@ -1012,6 +1040,12 @@ static void Host_CheckGameLibraries( void )
+@@ -1012,6 +1048,12 @@ static void Host_CheckGameLibraries( void )
  #endif // XASH_INTERNAL_GAMELIBS
  }
  
@@ -2155,7 +2197,7 @@ index dc333c1..6d679a0 100644
  /*
  =================
  Host_InitCommon
-@@ -1057,7 +1091,7 @@ static void Host_InitCommon( int argc, char **argv, const char *progname, qboole
+@@ -1057,7 +1099,7 @@ static void Host_InitCommon( int argc, char **argv, const char *progname, qboole
  
  	host.mempool = Mem_AllocPool( "Zone Engine" );
  
@@ -2164,7 +2206,7 @@ index dc333c1..6d679a0 100644
  
  	if( Sys_CheckParm( "-dev" ))
  	{
-@@ -1138,6 +1172,7 @@ static void Host_InitCommon( int argc, char **argv, const char *progname, qboole
+@@ -1138,6 +1180,7 @@ static void Host_InitCommon( int argc, char **argv, const char *progname, qboole
  
  	host.bugcomp = Host_CheckBugcomp();
  
@@ -2172,7 +2214,7 @@ index dc333c1..6d679a0 100644
  	Cmd_AddCommand( "memlist", Mem_Stats_f, "prints memory pool information" );
  
  #if !XASH_DEDICATED
-@@ -1219,6 +1254,7 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+@@ -1219,6 +1262,7 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
  
  	Cvar_RegisterVariable( &host_allow_materials );
  	Cvar_RegisterVariable( &host_serverstate );
@@ -2180,7 +2222,17 @@ index dc333c1..6d679a0 100644
  	Cvar_RegisterVariable( &host_maxfps );
  	Cvar_RegisterVariable( &fps_override );
  	Cvar_RegisterVariable( &host_framerate );
-@@ -1314,6 +1350,9 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+@@ -1253,6 +1297,9 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+ 	NET_InitMasters();
+ 	Netchan_Init();
+ 
++	if( Sys_CanRestart( ))
++		Cmd_AddRestrictedCommand( "host_restart", Host_Restart_f, "restart the game (same command line) to apply the settings read on start" );
++
+ 	// allow to change game from the console
+ 	if( pChangeGame != NULL && Sys_CanRestart( ))
+ 	{
+@@ -1314,6 +1361,9 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
  		// exec all files from userconfig.d
  		Cbuf_AddText( "userconfigd\n" );
  		Cbuf_Execute();

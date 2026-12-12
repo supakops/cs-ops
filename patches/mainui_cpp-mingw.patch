@@ -233,10 +233,18 @@ index f72f2cf..fa1bc9a 100644
  
  static void Localize_Init( void )
 diff --git a/Utils.h b/Utils.h
-index 5a5e59b..16a18e3 100644
+index 5a5e59b..356be7e 100644
 --- a/Utils.h
 +++ b/Utils.h
-@@ -171,8 +171,10 @@ void UI_EnableTextInput( bool enable );
+@@ -57,6 +57,7 @@ extern void UI_FinalCredits( void );
+ void UI_MenuResetPing_f( void );
+ void UI_ConnectionWarning_f( void );
+ void UI_ShowMessageBox( const char *text );
++void UI_ShowRestartDialog( void ); // CS:OPS: restarts the game to apply a setting read on start
+ void UI_UpdateDialog( int preferStore );
+ void UI_ConnectionProgress_Disconnect( void );
+ void UI_ConnectionProgress_Download( const char *pszFileName, const char *pszServerName, int iCurrent, int iTotal, const char *comment );
+@@ -171,8 +172,10 @@ void UI_EnableTextInput( bool enable );
  void UI_LoadCustomStrings( void );
  #if defined( __GNUC__ ) || defined( __clang__ )
  const char *L( const char *szStr ) __attribute__(( format_arg( 1 ))); // L means Localize!
@@ -514,7 +522,7 @@ index 391b363..b005447 100644
  
  	// HACKHACK: recalc iNumRows, to be not greater than iNumItems
 diff --git a/controls/YesNoMessageBox.cpp b/controls/YesNoMessageBox.cpp
-index 6489702..9a4d1be 100644
+index 6489702..e189d8f 100644
 --- a/controls/YesNoMessageBox.cpp
 +++ b/controls/YesNoMessageBox.cpp
 @@ -18,6 +18,7 @@ GNU General Public License for more details.
@@ -538,20 +546,43 @@ index 6489702..9a4d1be 100644
  void CMenuYesNoMessageBox::Draw()
  {
 -	UI_FillRect( 0, 0, gpGlobals->scrWidth, gpGlobals->scrHeight, 0x40000000 );
--
--	EngFuncs::FillRGBA( m_scPos.x, m_scPos.y, m_scSize.w, m_scSize.h, 20, 20, 20, 235 );
--	UI_DrawRectangle( m_scPos, m_scSize, uiInputFgColor );
 +	// CS:OPS: Tactical Classic dialog (dark panel, orange accent line, flat buttons)
 +	UI_FillRect( 0, 0, gpGlobals->scrWidth, gpGlobals->scrHeight, 0x90000000 );
 +	UI_FillRect( m_scPos, m_scSize, MM_BG );
 +	UI_FillRect( m_scPos.x, m_scPos.y, m_scSize.w, (int)( 3 * uiStatic.scaleY ), MM_ACCENT );
 +	UI_DrawRectangle( m_scPos, m_scSize, MM_BORDER );
-+
+ 
+-	EngFuncs::FillRGBA( m_scPos.x, m_scPos.y, m_scSize.w, m_scSize.h, 20, 20, 20, 235 );
+-	UI_DrawRectangle( m_scPos, m_scSize, uiInputFgColor );
 +	dlgMessage1.colorBase = MM_TEXT;
 +	dlgMessage1.iFlags &= ~QMF_DROPSHADOW;
  
  	CMenuBaseWindow::Draw();
  }
+@@ -282,6 +288,23 @@ void UI_ShowMessageBox( const char *text )
+ 	msgBox.Show();
+ }
+ 
++// CS:OPS: a setting that the engine can only apply on start (renderer, anti-aliasing):
++// the game restarts itself at once if the player agrees, instead of asking to restart by hand
++void UI_ShowRestartDialog( void )
++{
++	static CMenuYesNoMessageBox box( false );
++	static bool init;
++	if( !init )
++	{
++		box.SetPositiveButton( L( "Restart now" ), PC_OK, 40 );
++		box.SetNegativeButton( L( "Later" ), PC_CANCEL, 0 );
++		box.onPositive.SetCommand( false, "host_restart\n" );
++		init = true;
++	}
++	box.SetMessage( L( "The renderer and the anti-aliasing apply when the game starts. Restart the game now?" ));
++	box.Show();
++}
++
+ void UI_ShowMessageBox_f()
+ {
+ 	UI_ShowMessageBox( EngFuncs::CmdArgv(1) );
 diff --git a/font/FontManager.cpp b/font/FontManager.cpp
 index 971cab5..3c7d458 100644
 --- a/font/FontManager.cpp
@@ -4344,7 +4375,7 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..1d4b37b
+index 0000000..423d38e
 --- /dev/null
 +++ b/menus/Hud.cpp
 @@ -0,0 +1,537 @@
@@ -4819,7 +4850,7 @@ index 0000000..1d4b37b
 +	L::AddOption( r, "Normal", 1024 );
 +	L::AddOption( r, "Large", 800 );
 +	L::AddOption( r, "Extra large", 640 );
-+	r->restart = true; // hud_scale is latched
++	// applied at once (the engine lays the HUD out again when hud_scale changes)
 +	// performance overlay (client perf_panel.cpp, top right)
 +	r = list.AddChoice( "Performance display", "cl_perfpanel", 0 );
 +	L::AddOption( r, "Off", 0 );
@@ -8562,7 +8593,7 @@ index 4115084..f461bc5 100644
  
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..2605fc4
+index 0000000..d2d2a2a
 --- /dev/null
 +++ b/menus/SettingsList.h
 @@ -0,0 +1,895 @@
@@ -8885,7 +8916,7 @@ index 0000000..2605fc4
 +			Load(); // CS:OPS: a row can change other cvars (network preset): show the real values
 +		}
 +		if( restart )
-+			UI_ShowMessageBox( L( "Restart the game to apply some of these changes" ));
++			UI_ShowRestartDialog( ); // the game restarts itself if the player agrees
 +	}
 +
 +	void Discard()

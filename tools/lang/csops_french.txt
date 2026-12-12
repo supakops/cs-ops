@@ -105,6 +105,8 @@
 "Player names in the center"	"Noms des joueurs au centre"
 "Steam avatars in the scoreboard"	"Avatars Steam dans le tableau des scores"
 "Limit to 100 FPS on KZ / Bhop servers"	"Limiter à 100 FPS sur les serveurs KZ / Bhop"
+"Restart now"	"Redémarrer maintenant"
+"The renderer and the anti-aliasing apply when the game starts. Restart the game now?"	"Le moteur de rendu et l'anticrénelage s'appliquent au démarrage du jeu. Redémarrer le jeu maintenant ?"
 "KZ / Bhop server detected: FPS limited to 100"	"Serveur KZ / Bhop détecté : FPS limités à 100"
 "Your own FPS limit comes back when you leave this server."	"Votre limite de FPS revient quand vous quittez ce serveur."
 "Import Steam favorites"	"Importer les favoris Steam"
