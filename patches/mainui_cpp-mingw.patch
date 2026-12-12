@@ -4405,10 +4405,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..0d2d8ff
+index 0000000..719989f
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,869 @@
+@@ -0,0 +1,872 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4831,6 +4831,7 @@ index 0000000..0d2d8ff
 +
 +	// HUD editor
 +	bool inGame = false;
++	bool open = false;                  // between Show and Hide (a closing window is still drawn while it fades out)
 +	int hot = -1;                       // module under the cursor
 +	void ModuleRects( int out[][4] ) const;
 +	bool InPanel( int x, int y ) const;
@@ -4943,7 +4944,7 @@ index 0000000..0d2d8ff
 +void CMenuHud::Draw()
 +{
 +	// still drawn while it closes (fade out): the other pages must get their background back
-+	SetEditorState( IsVisible( ));
++	SetEditorState( open );
 +	Layout();
 +	DrawEditorAndPage();
 +}
@@ -5117,6 +5118,7 @@ index 0000000..0d2d8ff
 +void CMenuHud::Show()
 +{
 +	CMenuSettingsPage::Show();
++	open = true;
 +	SetEditorState( true );
 +}
 +
@@ -5128,6 +5130,7 @@ index 0000000..0d2d8ff
 +		list.Discard();
 +		Resync( false );
 +	}
++	open = false;
 +	SetEditorState( false );
 +	CMenuSettingsPage::Hide();
 +}
