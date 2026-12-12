@@ -4389,10 +4389,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..d5842bf
+index 0000000..27ce121
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,863 @@
+@@ -0,0 +1,864 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4921,7 +4921,8 @@ index 0000000..d5842bf
 +
 +void CMenuHud::Draw()
 +{
-+	SetEditorState( true );
++	// still drawn while it closes (fade out): the other pages must get their background back
++	SetEditorState( IsVisible( ));
 +	Layout();
 +	DrawEditorAndPage();
 +}
