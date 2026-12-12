@@ -497,7 +497,7 @@ index ec7fdeb..f1b7fd2 100644
  		if( pent->visframe != framecount )
  		{
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
-index 48a7c27..e483914 100644
+index 48a7c27..19586dd 100644
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
 @@ -55,6 +55,8 @@ static CVAR_DEFINE_AUTO( cl_nodelta, "0", 0, "disable delta-compression for serv
@@ -888,7 +888,7 @@ index 48a7c27..e483914 100644
  	Cvar_RegisterVariable( &cl_bmodelinterp );
  	Cvar_RegisterVariable( &cl_clockreset );
  	Cvar_RegisterVariable( &cl_fixtimerate );
-@@ -3892,6 +4079,99 @@ void Host_ClientBegin( void )
+@@ -3892,6 +4079,108 @@ void Host_ClientBegin( void )
  	if( SV_Active( )) CL_SendCommand ();
  
  	SteamBroker_Frame();
@@ -945,7 +945,16 @@ index 48a7c27..e483914 100644
 +	// loading the menu map (connecting to the local background server)
 +	if( cl.background && cls.state != ca_disconnected )
 +	{
++		if( cls.state == ca_active )
++			attempt = 0.0; // up and running: the next disconnection starts over
 +		CL_SetMenuMapLoading( cls.state != ca_active && host.realtime < attempt + 15.0 );
++		return;
++	}
++
++	// commands queued (the menu starting a game: "disconnect;wait;wait;wait;map x"): not now
++	if( attempt <= 0.0 && !Cbuf_IsEmpty( ))
++	{
++		CL_SetMenuMapLoading( false );
 +		return;
 +	}
 +
@@ -988,7 +997,7 @@ index 48a7c27..e483914 100644
  }
  
  /*
-@@ -3985,6 +4265,8 @@ void CL_Init( void )
+@@ -3985,6 +4274,8 @@ void CL_Init( void )
  
  	ID_Init();
  	SteamBroker_Init();
@@ -997,7 +1006,7 @@ index 48a7c27..e483914 100644
  
  	// client must be always initialized last so it can fetch all cvars
  	if( !CL_LoadProgs( libpath ))
-@@ -4021,6 +4303,7 @@ void CL_Shutdown( void )
+@@ -4021,6 +4312,7 @@ void CL_Shutdown( void )
  	SCR_Shutdown ();
  	CL_UnloadProgs ();
  	SteamBroker_Shutdown();
@@ -2140,10 +2149,23 @@ index aea8bb4..740a3d0 100644
  	{
  		if( VID_SetMode( ))
 diff --git a/engine/common/cmd.c b/engine/common/cmd.c
-index d640a99..142b82d 100644
+index d640a99..36e623d 100644
 --- a/engine/common/cmd.c
 +++ b/engine/common/cmd.c
-@@ -860,6 +860,54 @@ Cmd_ExecuteString
+@@ -52,6 +52,12 @@ static void Cmd_ExecuteStringWithPrivilegeCheck( const char *text, qboolean isPr
+ Cbuf_Clear
+ ============
+ */
++// CS:OPS: nothing waiting to run (the menu map waits for queued commands such as "disconnect;wait;map x")
++qboolean Cbuf_IsEmpty( void )
++{
++	return !cmd_text.cursize && !filteredcmd_text.cursize;
++}
++
+ void Cbuf_Clear( void )
+ {
+ 	memset( &cmd_text, 0, sizeof( cmd_text ));
+@@ -860,6 +866,54 @@ Cmd_ExecuteString
  A complete command line has been parsed, so try to execute it
  ============
  */
@@ -2198,7 +2220,7 @@ index d640a99..142b82d 100644
  static void Cmd_ExecuteStringWithPrivilegeCheck( const char *text, qboolean isPrivileged )
  {
  	cmd_t	*cmd = NULL;
-@@ -921,6 +969,12 @@ static void Cmd_ExecuteStringWithPrivilegeCheck( const char *text, qboolean isPr
+@@ -921,6 +975,12 @@ static void Cmd_ExecuteStringWithPrivilegeCheck( const char *text, qboolean isPr
  
  	BaseCmd_FindAll( cmd_argv[0], &cmd, &a, &cvar );
  
@@ -2212,7 +2234,7 @@ index d640a99..142b82d 100644
  	if( a )
  	{
 diff --git a/engine/common/common.h b/engine/common/common.h
-index 965ccc3..2270144 100644
+index 965ccc3..c63a0fd 100644
 --- a/engine/common/common.h
 +++ b/engine/common/common.h
 @@ -323,6 +323,7 @@ typedef struct host_parm_s
@@ -2223,7 +2245,15 @@ index 965ccc3..2270144 100644
  	double   force_draw_version_time;
  
  	char   draw_decals[MAX_DECALS][MAX_QPATH]; // list of unique decal indexes
-@@ -634,6 +635,11 @@ void SV_Shutdown( const char *finalmsg );
+@@ -459,6 +460,7 @@ static inline const char *GAME_EXPORT RETURNS_NONNULL Cmd_Args( void )
+ void Cbuf_Clear( void );
+ void Cbuf_AddText( const char *text );
+ void Cbuf_AddTextf( const char *text, ... ) FORMAT_CHECK( 1 );
++qboolean Cbuf_IsEmpty( void );
+ void Cbuf_AddFilteredText( const char *text );
+ void Cbuf_InsertText( const char *text );
+ void Cbuf_ExecStuffCmds( void );
+@@ -634,6 +636,11 @@ void SV_Shutdown( const char *finalmsg );
  void SV_ShutdownFilter( void );
  void Host_ServerFrame( void );
  qboolean SV_Active( void );
@@ -2235,7 +2265,7 @@ index 965ccc3..2270144 100644
  
  /*
  ==============================================================
-@@ -916,7 +922,10 @@ void NET_MasterClear( void );
+@@ -916,7 +923,10 @@ void NET_MasterClear( void );
  void NET_MasterShutdown( void );
  qboolean NET_GetMaster( netadr_t from, uint *challenge, double *last_heartbeat );
  qboolean NET_MasterQuery( uint32_t key, qboolean net, const char *filter );

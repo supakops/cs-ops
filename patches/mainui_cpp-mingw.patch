@@ -1570,7 +1570,7 @@ index afd48c9..cbe76c7 100644
  
  ADD_MENU( menu_controls, CMenuControls, UI_Controls_Menu );
 diff --git a/menus/CreateGame.cpp b/menus/CreateGame.cpp
-index 237a633..76bf7f4 100644
+index 237a633..8e29b8c 100644
 --- a/menus/CreateGame.cpp
 +++ b/menus/CreateGame.cpp
 @@ -20,23 +20,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -1601,7 +1601,7 @@ index 237a633..76bf7f4 100644
  
  struct map_t
  {
-@@ -44,85 +33,237 @@ struct map_t
+@@ -44,86 +33,239 @@ struct map_t
  	char desc[CS_SIZE];
  };
  
@@ -1880,12 +1880,15 @@ index 237a633..76bf7f4 100644
 -		UI_ShowMessageBox( msg.String() );
 -		return;
 -	}
+-	if( EngFuncs::GetCvarFloat( "host_serverstate" ))
 +	const int players = (int)list.rows[rowPlayers].cur;
 +
- 	if( EngFuncs::GetCvarFloat( "host_serverstate" ))
++	// CS:OPS: not for the menu map (background map): the "disconnect" below replaces it
++	if( EngFuncs::GetCvarFloat( "host_serverstate" ) && !EngFuncs::GetCvarFloat( "cl_background" ))
  	{
  		if( EngFuncs::GetCvarFloat( "maxplayers" ) == 1.0f )
-@@ -132,7 +273,48 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
+ 			EngFuncs::HostEndGame( "end of the game" );
+@@ -132,7 +274,48 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
  	}
  
  	EngFuncs::CvarSetValue( "deathmatch", 1.0f );	// start deathmatch as default
@@ -1935,7 +1938,7 @@ index 237a633..76bf7f4 100644
  	UI_SaveScriptConfig();
  	UI_ApplyServerSettings();
  
-@@ -146,205 +328,177 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
+@@ -146,205 +329,177 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
  	EngFuncs::ClientCmd( true, cmd );
  
  	// dirty listenserver config form old xash may rewrite maxplayers
