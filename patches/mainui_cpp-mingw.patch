@@ -300,10 +300,24 @@ index da30899..6eb21ed 100644
  	bool IsActive( void ) { return stack.Count() > 0; }
  	int  Count( void ) { return stack.Count(); }
 diff --git a/controls/BackgroundBitmap.cpp b/controls/BackgroundBitmap.cpp
-index 3c067e0..f44d568 100644
+index 3c067e0..7e5708a 100644
 --- a/controls/BackgroundBitmap.cpp
 +++ b/controls/BackgroundBitmap.cpp
-@@ -219,14 +219,17 @@ void CMenuBackgroundBitmap::Draw()
+@@ -110,8 +110,13 @@ void CMenuBackgroundBitmap::DrawSteamBackgroundLayout( Point p, int xOffset, int
+ CMenuBackgroundBitmap::Draw
+ =================
+ */
++bool g_uiHudEditor = false, g_uiSeeThrough = false; // CS:OPS HUD editor (menus/ModernUI.h)
++
+ void CMenuBackgroundBitmap::Draw()
+ {
++	if( g_uiSeeThrough )
++		return; // CS:OPS: HUD editor in a game, the game is seen behind the menu
++
+ 	if( bForceColor )
+ 	{
+ 		DrawColor();
+@@ -219,14 +224,17 @@ void CMenuBackgroundBitmap::Draw()
  	else
  		DrawSteamBackgroundLayout( p, xOffset, yOffset, xScale, yScale );
  
@@ -4375,10 +4389,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..64c57bc
+index 0000000..d5842bf
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,806 @@
+@@ -0,0 +1,863 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -4651,6 +4665,11 @@ index 0000000..64c57bc
 +	const int W = (int)ScreenWidth, H = (int)ScreenHeight;
 +	memset( mrect, 0, sizeof( mrect ));
 +
++	// not in a game: a plain dark scene instead of the menu art, so the HUD reads as in a game
++	UI_FillRect( 0, 0, W, H, 0xFF1A2129U );
++	UI_FillRect( 0, H / 2, W, H - H / 2, 0xFF141A20U );
++	UI_FillRect( 0, H / 2, W, 1, 0xFF262F39U );
++
 +	// the virtual HUD screen of the client (hud_scale = its width, 0 = native)
 +	const float hs = EngFuncs::GetCvarFloat( "hud_scale" );
 +	const float s = ( hs >= 320.0f && W > hs ) ? W / hs : 1.0f;
@@ -4801,6 +4820,12 @@ index 0000000..64c57bc
 +	bool InPanel( int x, int y ) const;
 +	void ModuleRows( int m, int &first, int &last ) const;
 +	void DrawEditorAndPage();
++	void Layout();
++	void SetEditorState( bool on );
++	int chromeEnd = 0;                  // items added by the settings chrome (hidden: full screen editor)
++	int px = 0;                         // panel, virtual units
++	static const int PW = 540, PY0 = 36, LY = 104, LH = 486, BY = 600, BH = 40, PY1 = 652;
++	CMenuModernButton btnClose;
 +
 +	float prevHudChoice = -1.0f, prevRadarChoice = -1.0f;
 +	char prevHudText[48] = "", prevRadarText[RC_COUNT][48] = {};
@@ -4862,11 +4887,42 @@ index 0000000..64c57bc
 +		Q_strncpy( prevRadarText[i], list.rows[Row( CMenuHudPreview::I_RCOL + i )].text, sizeof( prevRadarText[i] ));
 +}
 +
++// the page is a full screen editor: no settings chrome, the panel in the middle of the screen,
++// in a game the game itself behind (the engine renders the world while hud_editor is 1)
++void CMenuHud::SetEditorState( bool on )
++{
++	const bool game = on && CL_IsActive();
++	if( on != g_uiHudEditor || game != inGame )
++		EngFuncs::CvarSetValue( "hud_editor", game ? 1.0f : 0.0f );
++	g_uiHudEditor = on;
++	g_uiSeeThrough = game;
++	inGame = game;
++	preview.mock = on && !game;
++}
++
++void CMenuHud::Layout()
++{
++	// virtual screen width (wide screens are wider than 1024)
++	const float vw = ( ScreenWidth - 2 * uiStatic.xOffset ) / uiStatic.scaleX;
++	px = (int)(( vw - PW ) / 2 );
++	list.LX = px + 20;
++	list.LW = PW - 40;
++	list.SetRect( 0, LY, (int)vw, LH );
++	list.CalcPosition(); list.CalcSizes();
++
++	CMenuModernButton *b[4] = { &btnReset, &btnDiscard, &btnApply, &btnClose };
++	const int gap = 8, bw = ( PW - 40 - gap * 3 ) / 4;
++	for( int i = 0; i < 4; i++ )
++	{
++		b[i]->SetRect( px + 20 + i * ( bw + gap ), BY, bw, BH );
++		b[i]->CalcPosition(); b[i]->CalcSizes();
++	}
++}
++
 +void CMenuHud::Draw()
 +{
-+	inGame = CL_IsActive();
-+	MM_BackdropSeeThrough() = inGame;
-+	preview.mock = !inGame;
++	SetEditorState( true );
++	Layout();
 +	DrawEditorAndPage();
 +}
 +
@@ -4962,8 +5018,8 @@ index 0000000..64c57bc
 +
 +bool CMenuHud::InPanel( int x, int y ) const
 +{
-+	const int px = MM_X( list.LX - 20 ), pw = (int)( ( list.LW + 40 ) * uiStatic.scaleX );
-+	return x >= px && x < px + pw && y >= MM_Y( 100 ) && y < MM_Y( 696 );
++	const int x0 = MM_X( px ), w = (int)( PW * uiStatic.scaleX );
++	return x >= x0 && x < x0 + w && y >= MM_Y( PY0 ) && y < MM_Y( PY1 );
 +}
 +
 +void CMenuHud::ModuleRows( int m, int &first, int &last ) const
@@ -5020,24 +5076,26 @@ index 0000000..64c57bc
 +		}
 +	}
 +
-+	// behind the options
-+	const int x = MM_X( list.LX - 20 ), w = (int)( ( list.LW + 40 ) * uiStatic.scaleX );
-+	const int y = MM_Y( 100 ), h = MM_Y( 696 ) - y;
-+	UI_FillRect( x, y, w, h, 0xD80C1117U );
++	// the panel: title, hint, the options (list), the buttons
++	const float sx = uiStatic.scaleX, sy = uiStatic.scaleY;
++	const int x = MM_X( px ), w = (int)( PW * sx ), y = MM_Y( PY0 ), h = MM_Y( PY1 ) - y;
++	UI_FillRect( x, y, w, h, 0xE60C1117U );
++	UI_FillRect( x, y, w, 2, MM_ACCENT );
++	UI_FillRect( x, y + h - 1, w, 1, 0x30FFFFFFU );
 +	UI_FillRect( x, y, 1, h, 0x30FFFFFFU );
 +	UI_FillRect( x + w - 1, y, 1, h, 0x30FFFFFFU );
-+
-+	// hint under the title
-+	UI_DrawString( uiStatic.hDefaultFont, x, y - (int)( 2 * uiStatic.scaleY ) - (int)( 20 * uiStatic.scaleY ), w, (int)( 20 * uiStatic.scaleY ),
-+		L( "Click a part of the HUD to see its options" ), 0xA0FFFFFFU, (int)( 15 * uiStatic.scaleY ), QM_CENTER, ETF_NOSIZELIMIT );
++	UI_DrawString( uiStatic.hBoldFont, x + (int)( 20 * sx ), y + (int)( 10 * sy ), w - (int)( 40 * sx ), (int)( 30 * sy ),
++		L( "HUD EDITOR" ), MM_TEXT, (int)( 24 * sy ), QM_LEFT, ETF_NOSIZELIMIT );
++	UI_DrawString( uiStatic.hDefaultFont, x + (int)( 20 * sx ), y + (int)( 40 * sy ), w - (int)( 40 * sx ), (int)( 22 * sy ),
++		L( "Click a part of the HUD to see its options" ), MM_MUTED, (int)( 16 * sy ), QM_LEFT, ETF_NOSIZELIMIT );
++	UI_FillRect( x + (int)( 20 * sx ), MM_Y( LY ) - 1, w - (int)( 40 * sx ), 1, 0x30FFFFFFU );
++	UI_FillRect( x + (int)( 20 * sx ), MM_Y( BY ) - (int)( 6 * sy ), w - (int)( 40 * sx ), 1, 0x30FFFFFFU );
 +}
 +
 +void CMenuHud::Show()
 +{
 +	CMenuSettingsPage::Show();
-+	inGame = CL_IsActive();
-+	MM_BackdropSeeThrough() = inGame;
-+	EngFuncs::CvarSetValue( "hud_editor", inGame ? 1.0f : 0.0f );
++	SetEditorState( true );
 +}
 +
 +void CMenuHud::Hide()
@@ -5048,14 +5106,13 @@ index 0000000..64c57bc
 +		list.Discard();
 +		Resync( false );
 +	}
-+	MM_BackdropSeeThrough() = false;
-+	EngFuncs::CvarSetValue( "hud_editor", 0.0f );
++	SetEditorState( false );
 +	CMenuSettingsPage::Hide();
 +}
 +
 +bool CMenuHud::KeyDown( int key )
 +{
-+	if( key == K_MOUSE1 && list.openRow < 0 && !InPanel( uiStatic.cursorX, uiStatic.cursorY ) && uiStatic.cursorY < MM_Y( 696 ) && uiStatic.cursorY > MM_Y( 96 ))
++	if( key == K_MOUSE1 && list.openRow < 0 && !InPanel( uiStatic.cursorX, uiStatic.cursorY ))
 +	{
 +		int rects[CMenuHudPreview::M_COUNT][4];
 +		ModuleRects( rects );
@@ -5081,6 +5138,10 @@ index 0000000..64c57bc
 +	int *id = preview.idx;
 +
 +	BeginPage( MMTAB_HUD );
++	// full screen editor: the tabs and the top bar of the settings are not shown on this page
++	chromeEnd = ItemCount();
++	for( int i = 1; i < chromeEnd; i++ )
++		GetItemByIndex( i )->iFlags |= QMF_HIDDEN;
 +	// CS:OPS HUD editor: the options in the middle, the HUD around them, changes seen at once
 +	list.LX = 262;
 +	list.LW = 500;
@@ -5179,6 +5240,16 @@ index 0000000..64c57bc
 +
 +	EndPage();
 +	Resync( true );
++
++	// the buttons go in the panel (see Layout), shorter names; Close = Escape (keeps the changes)
++	list.drawBar = false;
++	btnReset.SetNameAndStatus( "Reset", NULL );
++	btnDiscard.SetNameAndStatus( "Discard", NULL );
++	btnApply.SetNameAndStatus( "Apply", NULL );
++	btnClose.style = CMenuModernButton::STYLE_NAV;
++	btnClose.SetNameAndStatus( "Close", NULL );
++	SET_EVENT_MULTI( btnClose.onReleased, { ((CMenuHud *)pSelf->Parent())->SaveAndPopMenu(); });
++	AddItem( btnClose );
 +
 +	picker.Link( this );
 +	picker.onOk = VoidCb( &CMenuHud::PickerOk );
@@ -5724,10 +5795,10 @@ index 3f1fa58..c070c69 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..b76df9f
+index 0000000..e44d56c
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,416 @@
+@@ -0,0 +1,422 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -5829,7 +5900,10 @@ index 0000000..b76df9f
 +}
 +
 +// CS:OPS: the HUD editor (HUD settings page in a game) shows the real game behind the page
-+inline bool &MM_BackdropSeeThrough() { static bool b = false; return b; }
++// g_uiHudEditor: the HUD page is open (the settings chrome is not drawn, the page is a full screen HUD editor)
++// g_uiSeeThrough: ...in a game: no menu background at all, the game is rendered behind (engine: hud_editor 1)
++extern bool g_uiHudEditor, g_uiSeeThrough;
++inline bool &MM_BackdropSeeThrough() { return g_uiSeeThrough; }
 +
 +class CMenuModernBackdrop : public CMenuBaseItem
 +{
@@ -5846,6 +5920,9 @@ index 0000000..b76df9f
 +{
 +	const int W = (int)ScreenWidth, H = (int)ScreenHeight;
 +	const int barH = MM_Y( MM_BAR_H );
++
++	if( mode == 1 && g_uiHudEditor )
++		return;
 +
 +	if( mode == 1 || mode == 2 )
 +	{
