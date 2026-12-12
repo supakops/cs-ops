@@ -1130,7 +1130,7 @@ index 9ae956c..5320bda 100644
  	m_iRes = 640;
  
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 0047462..8bcddbd 100644
+index 0047462..747fad3 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -38,6 +38,19 @@
@@ -1228,7 +1228,7 @@ index 0047462..8bcddbd 100644
  		return m_scrinfo.iCharHeight;
  	}
  
-@@ -1059,9 +1093,21 @@ public:
+@@ -1059,9 +1093,22 @@ public:
  	cvar_t *cl_viewbob;
  
  	cvar_t* m_pCvarColor;
@@ -1246,6 +1246,7 @@ index 0047462..8bcddbd 100644
 +	// CS:OPS: the Modern style was removed: 1 is shown as Custom
 +	int HudStyle() const { const int s = m_pCvarStyle ? (int)m_pCvarStyle->value : 0; return s == 1 ? 2 : s; }
 +	void DrawHudPanel( int x, int y, int w, int h ) const; // does nothing in Classic style
++	void DrawFpsLimitNotice( float flTime ); // CS:OPS: 100 FPS on KZ / Bhop servers
 +
  	HSPRITE m_hGasPuff;
  
@@ -3113,10 +3114,10 @@ index 0000000..429a480
 +	}
 +}
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..764dcb5 100644
+index 9901bba..24d38da 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
-@@ -17,6 +17,7 @@
+@@ -17,12 +17,44 @@
  //
  #include <math.h>
  #include "hud.h"
@@ -3124,10 +3125,11 @@ index 9901bba..764dcb5 100644
  #include "cl_util.h"
  #include "triangleapi.h"
  
-@@ -24,6 +25,36 @@
+ #include <string.h>
  
  #include "draw_util.h"
- 
++#include "vgui_parser.h"
++
 +// CS:OPS: "T 8 - 5 CT" (own team first) for Discord Rich Presence (engine cvar cl_rp_score)
 +void DemoBar_Draw( void ); // demobar.cpp
 +
@@ -3157,11 +3159,10 @@ index 9901bba..764dcb5 100644
 +		gEngfuncs.Cvar_Set( "cl_rp_score", buf );
 +	}
 +}
-+
+ 
  #define MAX_LOGO_FRAMES 56
  
- int grgLogoFrame[MAX_LOGO_FRAMES] = 
-@@ -88,6 +119,9 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -88,6 +120,9 @@ int CHud :: Redraw( float flTime, int intermission )
  	m_flTimeDelta = (double)m_flTime - m_fOldTime;
  	static int m_flShotTime = 0;
  
@@ -3171,7 +3172,7 @@ index 9901bba..764dcb5 100644
  	// Clock was reset, reset delta
  	if ( m_flTimeDelta < 0 )
  		m_flTimeDelta = 0;
-@@ -100,6 +134,8 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -100,6 +135,8 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	m_iIntermission = intermission;
  
@@ -3180,7 +3181,7 @@ index 9901bba..764dcb5 100644
  	UpdateDefaultHUDColor();
  
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
-@@ -122,6 +158,12 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -122,6 +159,12 @@ int CHud :: Redraw( float flTime, int intermission )
  		m_Scoreboard.Draw( flTime );
  	}
  
@@ -3193,7 +3194,54 @@ index 9901bba..764dcb5 100644
  	// are we in demo mode? do we need to draw the logo in the top corner?
  	if (m_iLogo)
  	{
-@@ -175,8 +217,26 @@ void CHud::UpdateDefaultHUDColor()
+@@ -159,9 +202,46 @@ int CHud :: Redraw( float flTime, int intermission )
+ 
+ 	g_accept_utf8 = !stricmp( cl_charset->string, "utf-8" );
+ 
++	DrawFpsLimitNotice( flTime );
++
+ 	return 1;
+ }
+ 
++/*
++CS:OPS: the engine limits fps_max to 100 on KZ / Bhop servers (cl_kzmode 1):
++a short notice tells the player why, for a few seconds after joining.
++*/
++void CHud::DrawFpsLimitNotice( float flTime )
++{
++	static cvar_t *kzmode;
++	static int last = 0;
++	static float until = 0.0f;
++	if( !kzmode )
++		kzmode = gEngfuncs.pfnGetCvarPointer( "cl_kzmode" );
++	const int on = kzmode && kzmode->value;
++	if( on && !last )
++		until = flTime + 7.0f;
++	if( !on || flTime > until + 1.0f || flTime < until - 8.0f ) // client time starts again on a new map
++	{
++		last = on;
++		if( !on ) until = 0.0f;
++		return;
++	}
++	last = on;
++
++	const char *l1 = Localize( "KZ / Bhop server detected: FPS limited to 100" );
++	const char *l2 = Localize( "Your own FPS limit comes back when you leave this server." );
++	const int w1 = DrawUtils::HudStringLen( l1 ), w2 = DrawUtils::HudStringLen( l2 );
++	const int w = max( w1, w2 ) + 32, lh = gHUD.GetCharHeight( ) + 4, h = lh * 2 + 16;
++	const int x = ( ScreenWidth - w ) / 2, y = ScreenHeight / 6;
++	float a = 1.0f;
++	if( until - flTime < 1.0f ) a = max( 0.0f, until - flTime ); // fade out
++	FillRGBABlend( x, y, w, h, 11, 17, 25, (int)( 170 * a ));
++	FillRGBABlend( x, y, 3, h, 229, 163, 43, (int)( 255 * a ));
++	DrawUtils::DrawHudString( x + 16, y + 8, ScreenWidth, l1, (int)( 229 * a ), (int)( 163 * a ), (int)( 43 * a ));
++	DrawUtils::DrawHudString( x + 16, y + 8 + lh, ScreenWidth, l2, (int)( 220 * a ), (int)( 225 * a ), (int)( 230 * a ));
++}
++
+ void CHud::UpdateDefaultHUDColor()
+ {
+ 	int r, g, b;
+@@ -175,8 +255,26 @@ void CHud::UpdateDefaultHUDColor()
  		g = min(g, 255);
  		b = min(b, 255);
  
