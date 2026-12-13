@@ -315,10 +315,10 @@ index 39ae6c6..e993ca2 100644
  	r = 255;
 diff --git a/cl_dll/damage_recap.cpp b/cl_dll/damage_recap.cpp
 new file mode 100644
-index 0000000..edc7dc3
+index 0000000..46ecba5
 --- /dev/null
 +++ b/cl_dll/damage_recap.cpp
-@@ -0,0 +1,592 @@
+@@ -0,0 +1,600 @@
 +/*
 +damage_recap.cpp - CS:OPS: round damage recap (shown when you die and at the end of the round)
 +
@@ -746,15 +746,23 @@ index 0000000..edc7dc3
 +	const float s0 = (float)rc.left / sw, s1 = (float)rc.right / sw, t0 = (float)rc.top / sh, t1 = (float)rc.bottom / sh;
 +
 +	triangleapi_t *tri = gEngfuncs.pTriAPI;
-+	tri->SpriteTexture( (struct model_s *)mdl, 0 );
++	if( !tri->SpriteTexture( (struct model_s *)mdl, 0 ))
++	{
++		// texture not reachable: the sprite at its own size
++		SPR_Set( hs, (int)( r * a ), (int)( g * a ), (int)( b * a ));
++		SPR_DrawAdditive( 0, x, yMid - rc.Height() / 2, &rc );
++		return rc.Width();
++	}
 +	tri->RenderMode( kRenderTransAdd );
 +	tri->CullFace( TRI_NONE );
-+	tri->Color4ub( (unsigned char)r, (unsigned char)g, (unsigned char)b, (unsigned char)( 255 * a ));
++	tri->Color4f( r / 255.0f, g / 255.0f, b / 255.0f, a );
++	// the HUD works in scaled units, the triangles in screen pixels (like the scoreboard avatars)
++	const float sc = gHUD.m_flScale, x0 = x * sc, y0 = y * sc, x1 = ( x + w ) * sc, y1 = ( y + h ) * sc;
 +	tri->Begin( TRI_QUADS );
-+	tri->TexCoord2f( s0, t0 ); tri->Vertex3f( x, y, 0 );
-+	tri->TexCoord2f( s1, t0 ); tri->Vertex3f( x + w, y, 0 );
-+	tri->TexCoord2f( s1, t1 ); tri->Vertex3f( x + w, y + h, 0 );
-+	tri->TexCoord2f( s0, t1 ); tri->Vertex3f( x, y + h, 0 );
++	tri->TexCoord2f( s0, t0 ); tri->Vertex3f( x0, y0, 0 );
++	tri->TexCoord2f( s0, t1 ); tri->Vertex3f( x0, y1, 0 );
++	tri->TexCoord2f( s1, t1 ); tri->Vertex3f( x1, y1, 0 );
++	tri->TexCoord2f( s1, t0 ); tri->Vertex3f( x1, y0, 0 );
 +	tri->End();
 +	tri->RenderMode( kRenderNormal );
 +	return w;
