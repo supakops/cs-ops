@@ -315,10 +315,10 @@ index 39ae6c6..e993ca2 100644
  	r = 255;
 diff --git a/cl_dll/damage_recap.cpp b/cl_dll/damage_recap.cpp
 new file mode 100644
-index 0000000..fa2acff
+index 0000000..edc7dc3
 --- /dev/null
 +++ b/cl_dll/damage_recap.cpp
-@@ -0,0 +1,564 @@
+@@ -0,0 +1,592 @@
 +/*
 +damage_recap.cpp - CS:OPS: round damage recap (shown when you die and at the end of the round)
 +
@@ -338,6 +338,8 @@ index 0000000..fa2acff
 +#include "hud.h"
 +#include "cl_util.h"
 +#include "draw_util.h"
++#include "triangleapi.h"
++#include "com_model.h"
 +#include "vgui_parser.h"
 +#include "event_api.h"
 +#include "pm_defs.h"
@@ -720,16 +722,42 @@ index 0000000..fa2acff
 +	DR_Text( big, xr - DR_TextW( big, str ), y, str, r, g, b, a );
 +}
 +
-+// a sprite of the HUD (skull, head shot) tinted, drawn additive (fades with its color)
++// a sprite of the HUD (skull, head shot) tinted and drawn additive at 70 % of its size (fades with its color)
++#define DR_ICON_SCALE 0.7f
++static int DR_SpriteW( const char *name )
++{
++	const int id = gHUD.GetSpriteIndex( name );
++	return id < 0 ? 0 : (int)( gHUD.GetSpriteRect( id ).Width() * DR_ICON_SCALE );
++}
++
 +static int DR_Sprite( const char *name, int x, int yMid, int r, int g, int b, float a )
 +{
 +	const int id = gHUD.GetSpriteIndex( name );
 +	if( id < 0 )
 +		return 0;
-+	wrect_t rc = gHUD.GetSpriteRect( id );
-+	SPR_Set( gHUD.GetSprite( id ), (int)( r * a ), (int)( g * a ), (int)( b * a ));
-+	SPR_DrawAdditive( 0, x, yMid - rc.Height() / 2, &rc );
-+	return rc.Width();
++	const wrect_t rc = gHUD.GetSpriteRect( id );
++	const HSPRITE hs = gHUD.GetSprite( id );
++	const struct model_s *mdl = gEngfuncs.GetSpritePointer( hs );
++	const int sw = SPR_Width( hs, 0 ), sh = SPR_Height( hs, 0 );
++	if( !mdl || sw <= 0 || sh <= 0 )
++		return 0;
++	const int w = (int)( rc.Width() * DR_ICON_SCALE ), h = (int)( rc.Height() * DR_ICON_SCALE );
++	const int y = yMid - h / 2;
++	const float s0 = (float)rc.left / sw, s1 = (float)rc.right / sw, t0 = (float)rc.top / sh, t1 = (float)rc.bottom / sh;
++
++	triangleapi_t *tri = gEngfuncs.pTriAPI;
++	tri->SpriteTexture( (struct model_s *)mdl, 0 );
++	tri->RenderMode( kRenderTransAdd );
++	tri->CullFace( TRI_NONE );
++	tri->Color4ub( (unsigned char)r, (unsigned char)g, (unsigned char)b, (unsigned char)( 255 * a ));
++	tri->Begin( TRI_QUADS );
++	tri->TexCoord2f( s0, t0 ); tri->Vertex3f( x, y, 0 );
++	tri->TexCoord2f( s1, t0 ); tri->Vertex3f( x + w, y, 0 );
++	tri->TexCoord2f( s1, t1 ); tri->Vertex3f( x + w, y + h, 0 );
++	tri->TexCoord2f( s0, t1 ); tri->Vertex3f( x, y + h, 0 );
++	tri->End();
++	tri->RenderMode( kRenderNormal );
++	return w;
 +}
 +
 +void DmgRecap_Draw( float flTime )
@@ -797,7 +825,7 @@ index 0000000..fa2acff
 +	char buf[96], small[32];
 +	snprintf( small, sizeof( small ), " %s 10", Localize( "in" ));
 +	const int colW = DR_TextW( true, "100" ) + DR_TextW( false, small ) + pad;
-+	const int iconW = gHUD.GetSpriteIndex( "d_skull" ) >= 0 ? gHUD.GetSpriteRect( gHUD.GetSpriteIndex( "d_skull" )).Width() : bh;
++	const int iconW = DR_SpriteW( "d_skull" ) > 0 ? DR_SpriteW( "d_skull" ) : bh;
 +	const int nameW = bh * 8;
 +	const int w = pad * 2 + iconW + 8 + nameW + colW * 2;
 +	const int h = pad + bh + 6 + sh + 6 + rowH * n + pad / 2;
