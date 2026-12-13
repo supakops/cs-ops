@@ -191,4 +191,15 @@ FR = {
 'Style': 'Style',
 'Enhanced': 'Amélioré',
 'Yellow': 'Jaune',
+# server browser (0.13.1)
+'Internet': 'Internet',
+'Search servers': 'Rechercher un serveur',
+'Max ping': 'Ping max',
+'Not empty': 'Pas vide',
+'Not full': 'Pas plein',
+'No password': 'Sans mot de passe',
+'servers shown': 'serveurs affichés',
+'found': 'trouvés',
+'servers': 'serveurs',
+'Refreshing...': 'Actualisation...',
 }
