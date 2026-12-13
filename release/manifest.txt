@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.13.1
+version 0.13.2
 base files/
 launcher 88aa8bc96b00fbf82bb632e1a0da662a500dada96fa4c10dd1a6f6db55c66902 258048 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,8 +46,8 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file da590866f88a7b551cdcefa3986e0da26480ba4d21188ffb8d0d6654a7e5657c 1554061 cstrike/cl_dlls/client.dll
-file def7f74be08d5bd96dbcba620d8171057600f085a02de0acc7e3ab37ac6e45c6 1807715 cstrike/cl_dlls/menu.dll
+file 238c3d6fb017044cd9c5de56d3b743316066146f1aed417dbec1febe8d0cf7ae 1557114 cstrike/cl_dlls/client.dll
+file b6ac874e55445a494de39aacafee3ce45c424976b27ee72ddcdb0a94884b5f45 1829004 cstrike/cl_dlls/menu.dll
 file f81159ffecb40699c193ab9e1662ace71a9a7cd8eb21aa1b5a56325bef5e96ed 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
@@ -61,16 +61,30 @@ file 0e96c142480018e57877ed17e55728cbc3c8f8ecba0c441ed9d61bd7de1e6c7a 769841 cst
 file 4e52da9a28fbf07c81bf20588d04fa0e81fccfed484c7e33a1ab16db8d76a20b 766948 cstrike/gfx/csops/onb_sb_csops.png
 file 23d419f6371a42392a9ffca59ce724bf7f74b428ba20c90a8164be5c50d87e11 855 cstrike/mm_server.cfg
 file 410aece43892944f36b8afbaa217f0681e68bf0f4db58671b56826e6599dfa9e 305 cstrike/mm_warmup.cfg
-file 1d7c175cfd2f6117ffee2ba2ca8319009ba24a809fa87375b270f0bfc8d40560 24311 cstrike/resource/csops_french.txt
+file 4465ffb4987accb13413a0e7f30f2917ebcd3a09d9933821dbceec17f6a0e489 25054 cstrike/resource/csops_french.txt
 file 0ae6da43d6ae51b5ac5f1a4ff8109987423530f0eb7d9fccda55c31a259c5c81 261268 filesystem_stdio.dll
 file 385f505be71c0127d12b8fbd0cdc14541becbe513102a603e313b5b37ab56da5 211951 libgcc_s_dw2-1.dll
 file 947039d528d9684a4ba08e601a9ef98a6a58b1f0e7bd568ff749adf0332ac116 4170878 libstdc++-6.dll
 file 8800c314ec817c887a1303d078e3b91070b68595257f84338ebb4b3ad4a82074 99103 libwinpthread-1.dll
 file 44a4a111f15efd3cd6bf4c5b7e503dee3377217f713ad777627835fd2d808c86 1062782 menu.dll
-file f5997834e86e27586ee1d317ad26c440be1aac73b582195c6e02acdcbd78ee09 509922 ref_gl.dll
+file 9c74935508b6c417a4fb093ae0cd3597e9858569dc062b96ea3d50cd798bc352 509940 ref_gl.dll
 file 993403911f086dc6e9da5b2ef2cb156c109c943947cdfd86711a515fc9f0c844 481563 steam-broker.exe
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 valve/extras.pk3
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
-file 5583a3154cd67a63d9b901123530d7f30f6413addfcbd60e634042d7c2b0d506 4006138 xash.dll
+file 5345028ec6a1d120e82d52fe86de6275ebf56201b1c3cf013192dda89cbd1bae 4006138 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
+note First launch tour: a quick look at what the client brings, then your first choices (HUD Classic or CS:OPS, HUD and radar colors, crosshair, buy menu), with screenshots and live previews. Shown once, also if you already had the client.
+note New HUD editor (Settings > HUD): full screen, the options in the middle and your real HUD around them. Every change is seen live; click a part of the HUD to jump to its options.
+note Out of a game, a map runs hidden behind the menu, so the HUD editor shows the real HUD over the real game.
+note Settings applied at once: the HUD size no longer needs a restart. Options that still do (renderer, anti-aliasing) offer to restart the game for you.
+note KZ / Bhop servers: the game limits itself to 100 FPS while you play there (detected from the server name or the map), with a notice on screen, to avoid being kicked. Your own limit comes back when you leave. Option in Settings > Game.
+note 0.13.1 - Server browser reworked: LAN shows only local servers, "Direct" renamed "Internet", filters you can type in (name, map, max ping) and chips (not empty, not full, no password), kept between sessions. The list no longer jumps around: no automatic refresh, new answers no longer re-sort it, the selection stays in place.
+note 0.13.2 - New Settings > Weapon page with a live preview: pick an AK-47, M4A1, AWP or Desert Eagle, watch it idle, walk or run, shoot and reload while you tune it. New options: weapon bob (amount, speed, rise), sway when turning, centered weapon.
+notefr Visite du premier lancement : un aperçu de ce qu'apporte le client, puis vos premiers choix (HUD Classique ou CS:OPS, couleurs du HUD et du radar, viseur, menu d'achat), avec captures et aperçus en direct. Affichée une fois, même si vous aviez déjà le client.
+notefr Nouvel éditeur de HUD (Paramètres > HUD) : en plein écran, les options au centre et votre vrai HUD autour. Chaque changement se voit en direct ; cliquez sur un élément du HUD pour aller à ses options.
+notefr Hors partie, une map tourne cachée derrière le menu : l'éditeur de HUD montre le vrai HUD sur le vrai jeu.
+notefr Paramètres appliqués tout de suite : la taille du HUD ne demande plus de redémarrage. Les options qui en demandent encore (moteur de rendu, anticrénelage) proposent de redémarrer le jeu pour vous.
+notefr Serveurs KZ / Bhop : le jeu se limite à 100 FPS quand vous y jouez (détecté par le nom du serveur ou la map), avec un message à l'écran, pour éviter d'être expulsé. Votre limite revient quand vous partez. Option dans Paramètres > Jeu.
+notefr 0.13.1 - Navigateur de serveurs retravaillé : LAN n'affiche que les serveurs locaux, « Direct » devient « Internet », filtres à saisir (nom, map, ping max) et pastilles (pas vide, pas plein, sans mot de passe), conservés d'une session à l'autre. La liste ne saute plus : pas d'actualisation automatique, les nouvelles réponses ne la retrient plus, la sélection reste en place.
+notefr 0.13.2 - Nouvelle page Paramètres > Arme avec aperçu en direct : choisissez une AK-47, M4A1, AWP ou Desert Eagle, regardez-la immobile, en marche ou en course, tirer et recharger pendant vos réglages. Nouvelles options : balancement de l'arme (amplitude, vitesse, montée), inertie en tournant, arme centrée.
