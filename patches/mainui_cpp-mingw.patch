@@ -5317,10 +5317,10 @@ index 0000000..719989f
 +
 +ADD_MENU( menu_hud, CMenuHud, UI_Hud_Menu );
 diff --git a/menus/Main.cpp b/menus/Main.cpp
-index 3f1fa58..348a46e 100644
+index 3f1fa58..6d808c8 100644
 --- a/menus/Main.cpp
 +++ b/menus/Main.cpp
-@@ -38,6 +38,292 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -38,6 +38,343 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  #define ART_CLOSEBTN_F	"gfx/shell/cls_f"
  #define ART_CLOSEBTN_D	"gfx/shell/cls_d"
  
@@ -5357,7 +5357,7 @@ index 3f1fa58..348a46e 100644
 +
 +	// notes wrapped to the text width: line starts/lengths into text[], rebuilt when the size changes
 +	enum { MAX_LINES = 512 };
-+	int lineStart[MAX_LINES], lineLen[MAX_LINES], lineIndent[MAX_LINES], nLines = 0;
++	int lineStart[MAX_LINES], lineLen[MAX_LINES], lineIndent[MAX_LINES], lineStyle[MAX_LINES], nLines = 0;
 +	int wrapW = -1, wrapH = -1;
 +	float scroll = 0;   // pixels
 +	bool dragBar = false;
@@ -5396,18 +5396,21 @@ index 3f1fa58..348a46e 100644
 +void CMenuWhatsNew::Wrap( int w, int charH )
 +{
 +	wrapW = w; wrapH = charH; nLines = 0;
-+	const int bullet = g_FontMgr->GetTextWideScaled( uiStatic.hSmallFont, "-  ", charH );
++	const int indent0 = charH; // room for the mark of a title; the text lines up with the titles
 +	const char *p = text;
 +	while( *p && nLines < MAX_LINES )
 +	{
 +		const char *eol = strchr( p, '\n' );
 +		if( !eol ) eol = p + strlen( p );
-+		const bool isBullet = !strncmp( p, "-  ", 3 );
-+		int indent = 0;
++		int style = 0;
++		if( *p == '\x01' || *p == '\x02' )
++			style = *p++;
++		const HFont font = style ? uiStatic.hBoldFont : uiStatic.hSmallFont;
++		const int indent = style == 1 ? 0 : indent0;
 +		const char *q = p;
 +		if( q == eol ) // blank line
 +		{
-+			lineStart[nLines] = (int)( q - text ); lineLen[nLines] = 0; lineIndent[nLines] = 0; nLines++;
++			lineStart[nLines] = (int)( q - text ); lineLen[nLines] = 0; lineIndent[nLines] = 0; lineStyle[nLines] = 0; nLines++;
 +		}
 +		while( q < eol && nLines < MAX_LINES )
 +		{
@@ -5419,16 +5422,17 @@ index 3f1fa58..348a46e 100644
 +				const char *we = cut;
 +				while( we < eol && *we == ' ' ) we++;
 +				while( we < eol && *we != ' ' ) we++;
-+				if( g_FontMgr->GetTextWideScaled( uiStatic.hSmallFont, q, charH, (int)( we - q )) > avail && lastFit )
++				if( g_FontMgr->GetTextWideScaled( font, q, charH, (int)( we - q )) > avail && lastFit )
 +					break;
 +				lastFit = we;
 +				cut = we;
 +			}
 +			if( !lastFit ) lastFit = eol;
-+			lineStart[nLines] = (int)( q - text ); lineLen[nLines] = (int)( lastFit - q ); lineIndent[nLines] = indent; nLines++;
++			lineStart[nLines] = (int)( q - text ); lineLen[nLines] = (int)( lastFit - q ); lineIndent[nLines] = indent;
++			lineStyle[nLines] = ( q == p ) ? style : ( style == 2 ? 3 : style ); // 3: rest of a long title
++			nLines++;
 +			q = lastFit;
 +			while( q < eol && *q == ' ' ) q++;
-+			if( isBullet ) indent = bullet; // continuation lines line up after the dash
 +		}
 +		p = *eol ? eol + 1 : eol;
 +	}
@@ -5453,6 +5457,8 @@ index 3f1fa58..348a46e 100644
 +	version[vl] = 0;
 +	version[strcspn( version, "\r" )] = 0;
 +
++	/* the notes with a light layout: "# 0.13.3" is a version heading; "Title: text" becomes the title
++	   (bold, with a mark) over its text; markers \x01 (heading) and \x02 (title) start those lines */
 +	text[0] = 0;
 +	size_t tl = 0;
 +	for( p = nl ? nl + 1 : end; p < end; )
@@ -5461,12 +5467,43 @@ index 3f1fa58..348a46e 100644
 +		if( !e ) e = end;
 +		size_t n = e - p;
 +		while( n && ( p[n - 1] == '\r' || p[n - 1] == ' ' )) n--;
-+		if( n && tl + n + 8 < sizeof( text ))
++		if( n && tl + n + 16 < sizeof( text ))
 +		{
-+			memcpy( text + tl, "-  ", 3 ); tl += 3;
-+			memcpy( text + tl, p, n ); tl += n;
-+			text[tl++] = '\n';
-+			text[tl++] = '\n';
++			if( n > 2 && p[0] == '#' && p[1] == ' ' )
++			{
++				if( tl ) text[tl++] = '\n';
++				text[tl++] = '\x01';
++				memcpy( text + tl, p + 2, n - 2 ); tl += n - 2;
++				text[tl++] = '\n';
++			}
++			else
++			{
++				// "Title: text" (English) or "Titre : texte" (French), the title kept short
++				size_t split = 0, skip = 0;
++				for( size_t k = 1; k + 1 < n && k < 60; k++ )
++				{
++					if( p[k] == ':' && p[k + 1] == ' ' )
++					{
++						split = ( p[k - 1] == ' ' ) ? k - 1 : k;
++						skip = k + 2;
++						break;
++					}
++				}
++				if( split )
++				{
++					text[tl++] = '\x02';
++					memcpy( text + tl, p, split ); tl += split;
++					text[tl++] = '\n';
++					memcpy( text + tl, p + skip, n - skip ); tl += n - skip;
++				}
++				else
++				{
++					text[tl++] = '\x02';
++					memcpy( text + tl, p, n ); tl += n;
++				}
++				text[tl++] = '\n';
++				text[tl++] = '\n';
++			}
 +			text[tl] = 0;
 +		}
 +		p = e + 1;
@@ -5537,7 +5574,21 @@ index 3f1fa58..348a46e 100644
 +		int n = Q_min( lineLen[i], (int)sizeof( line ) - 1 );
 +		memcpy( line, text + lineStart[i], n );
 +		line[n] = 0;
-+		UI_DrawString( uiStatic.hSmallFont, ax + lineIndent[i], ly, aw - lineIndent[i], charH, line, MM_TEXT, charH, QM_LEFT, ETF_NOSIZELIMIT );
++		switch( lineStyle[i] )
++		{
++		case 1: // version heading
++			UI_DrawString( uiStatic.hBoldFont, ax, ly, aw, charH, line, MM_ACCENT, charH, QM_LEFT, ETF_NOSIZELIMIT );
++			break;
++		case 2: // title, with its mark
++			UI_FillRect( ax + charH / 4, ly + charH * 3 / 8, charH / 4 + 1, charH / 4 + 1, MM_ACCENT );
++			// fall through
++		case 3:
++			UI_DrawString( uiStatic.hBoldFont, ax + lineIndent[i], ly, aw - lineIndent[i], charH, line, MM_TEXT, charH, QM_LEFT, ETF_NOSIZELIMIT );
++			break;
++		default: // text
++			UI_DrawString( uiStatic.hSmallFont, ax + lineIndent[i], ly, aw - lineIndent[i], charH, line, 0xFFB8C2CEU, charH, QM_LEFT, ETF_NOSIZELIMIT );
++			break;
++		}
 +	}
 +	EngFuncs::PIC_DisableScissor();
 +
@@ -5613,7 +5664,7 @@ index 3f1fa58..348a46e 100644
  class CMenuMain: public CMenuFramework
  {
  public:
-@@ -63,6 +349,13 @@ private:
+@@ -63,6 +400,13 @@ private:
  	CMenuMovieBanner movieBanner;
  
  	CMenuPicButton	console;
@@ -5627,7 +5678,7 @@ index 3f1fa58..348a46e 100644
  	CMenuPicButton	resumeGame;
  	CMenuPicButton	disconnect;
  	CMenuPicButton	newGame;
-@@ -82,6 +375,9 @@ private:
+@@ -82,6 +426,9 @@ private:
  
  	// quit dialog
  	CMenuYesNoMessageBox dialog;
@@ -5637,7 +5688,7 @@ index 3f1fa58..348a46e 100644
  
  	bool bTrainMap;
  	bool bCustomGame;
-@@ -182,6 +478,73 @@ void CMenuMain::_Init( void )
+@@ -182,6 +529,73 @@ void CMenuMain::_Init( void )
  		EngFuncs::KEY_SetDest( KEY_CONSOLE );
  	});
  
@@ -5711,7 +5762,7 @@ index 3f1fa58..348a46e 100644
  	resumeGame.SetNameAndStatus( L( "GameUI_GameMenu_ResumeGame" ), L( "StringsList_188" ) );
  	resumeGame.SetPicture( PC_RESUME_GAME );
  	resumeGame.iFlags |= QMF_NOTIFY;
-@@ -291,36 +654,63 @@ void CMenuMain::_Init( void )
+@@ -291,36 +705,63 @@ void CMenuMain::_Init( void )
  	}
  
  	dialog.Link( this );
@@ -5804,7 +5855,7 @@ index 3f1fa58..348a46e 100644
  }
  
  /*
-@@ -330,6 +720,8 @@ UI_Main_Init
+@@ -330,6 +771,8 @@ UI_Main_Init
  */
  void CMenuMain::VidInit( bool connected )
  {
@@ -5813,7 +5864,7 @@ index 3f1fa58..348a46e 100644
  	int hoffset = ( 70 / 640.0 ) * 1024.0;
  
  	// in original menu Previews is located at specific point
-@@ -432,15 +824,51 @@ void CMenuMain::_VidInit()
+@@ -432,15 +875,51 @@ void CMenuMain::_VidInit()
  
  void CMenuMain::Think()
  {

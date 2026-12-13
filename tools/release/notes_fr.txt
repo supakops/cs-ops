@@ -1,5 +1,18 @@
-Les bots se taisent : plus de radio ni de messages vocaux, et leur chat écrit est désactivé par défaut (Créer un serveur).
-Avatars Steam dans le tableau des scores : les vrais avatars au lieu du « ? » de Steam, et ils ne disparaissent plus au changement de map.
-La barre du haut (Play / Ranked / Settings, console, réduire, quitter) est sur toutes les pages : plus de bouton Retour.
-La console s'ouvre maintenant depuis les menus, pas seulement en partie.
-Import des favoris Steam : vos favoris sont bien trouvés, et seuls les serveurs qui répondent sont ajoutés.
+# 0.13.3
+Recherche dans les paramètres : un champ à côté des onglets trouve n'importe quelle option sur toutes les pages. Choisissez un résultat pour y aller directement.
+Overlay Steam : Maj+Tab ouvre l'overlay Steam en jeu, sans ajouter le jeu à Steam. Désactivable dans Paramètres > Jeu.
+Statut Steam : vos amis vous voient maintenant jouer à Counter-Strike au lieu de Spacewar.
+Musique des serveurs : la musique jouée par certains serveurs au chargement va maintenant jusqu'au bout, même quand le choix d'équipe ou le menu d'achat est ouvert.
+Tableau des scores : les noms des joueurs aux couleurs de leur équipe, plus foncés une fois éliminés.
+# 0.13.2
+Réglages de l'arme : nouvelle page Paramètres > Arme avec aperçu en direct. Choisissez une AK-47, M4A1, AWP ou Desert Eagle et regardez-la immobile, en marche, en course, tirer et recharger pendant vos réglages.
+Plus d'options pour l'arme : balancement (amplitude, vitesse, montée), inertie en tournant et arme centrée.
+# 0.13.1
+Navigateur de serveurs : LAN n'affiche que les serveurs locaux, Direct devient Internet, et vous pouvez saisir des filtres (nom, map, ping max) et cocher des pastilles (pas vide, pas plein, sans mot de passe), conservés d'une session à l'autre.
+Liste plus stable : pas d'actualisation automatique, les nouvelles réponses ne la retrient plus, et votre sélection reste en place.
+# 0.13
+Visite du premier lancement : un aperçu de ce qu'apporte le client, puis vos premiers choix (HUD, couleurs, viseur, menu d'achat) avec captures et aperçus en direct. Affichée une fois.
+Nouvel éditeur de HUD : Paramètres > HUD en plein écran, avec votre vrai HUD autour des options. Chaque changement se voit en direct ; cliquez sur un élément du HUD pour aller à ses options.
+Le vrai jeu derrière le menu : hors partie, une map tourne cachée derrière le menu, et l'éditeur de HUD montre le vrai HUD sur le vrai jeu.
+Paramètres appliqués tout de suite : la taille du HUD ne demande plus de redémarrage. Les options qui en demandent encore (moteur de rendu, anticrénelage) proposent de redémarrer le jeu pour vous.
+Serveurs KZ / Bhop : le jeu s'y limite à 100 FPS pour éviter d'être expulsé, avec un message à l'écran. Votre limite revient quand vous partez. Option dans Paramètres > Jeu.

@@ -42,7 +42,7 @@
 #include <wchar.h>
 #include <stdarg.h>
 
-#define LAUNCHER_VERSION L"1.6.3"
+#define LAUNCHER_VERSION L"1.6.4"
 #define DISCORD_URL L"https://discord.gg/crHBr2Bgfw"
 #define DEFAULT_UPDATE_URL L"https://raw.githubusercontent.com/supakops/cs-ops/main/release/manifest.txt"
 #define MAX_FILES 2048
@@ -1615,7 +1615,7 @@ static int g_hot = -1, g_down = -1;
 static RECT g_flag[2]; /* EN, FR language flags in the top bar */
 #define B_FLAG_EN 100
 #define B_FLAG_FR 101
-static HFONT g_fTitle, g_fSub, g_fBody, g_fBtn, g_fPlay, g_fSmall;
+static HFONT g_fTitle, g_fSub, g_fBody, g_fBtn, g_fPlay, g_fSmall, g_fNoteTitle, g_fNoteHead;
 
 #define C_BG      RGB( 11, 17, 25 )
 #define C_PANEL   RGB( 21, 31, 42 )
@@ -1667,6 +1667,87 @@ static void Text( HDC dc, HFONT f, COLORREF c, RECT r, const wchar_t *s, UINT fm
 	SelectObject( dc, f );
 	SetTextColor( dc, c );
 	DrawTextW( dc, s, -1, &r, fmt | DT_NOPREFIX );
+}
+
+/*
+Release notes with a light layout: "# 0.13.3" is a version heading (small, bold, accent);
+"Title: text" (or "Titre : texte") shows the title in bold with a mark, its text under it;
+other lines are plain paragraphs. Returns the height; draws only when draw is set.
+*/
+static int NotesLayout( HDC dc, const wchar_t *nt, RECT area, int scroll, int draw )
+{
+	const int w = area.right - area.left, ind = S( 16 );
+	int y = 0, first = 1;
+	const wchar_t *p = nt;
+	while( *p )
+	{
+		const wchar_t *e = p;
+		while( *e && *e != L'\r' && *e != L'\n' ) e++;
+		int n = (int)( e - p );
+		while( n && p[n - 1] == L' ' ) n--;
+		if( n > 0 )
+		{
+			wchar_t line[1200];
+			if( n > 1199 ) n = 1199;
+			RECT c;
+			if( n > 2 && p[0] == L'#' && p[1] == L' ' )
+			{
+				/* version heading */
+				wcsncpy( line, p + 2, n - 2 ); line[n - 2] = 0;
+				if( !first ) y += S( 10 );
+				c = (RECT){ 0, 0, w, 0 };
+				SelectObject( dc, g_fNoteHead );
+				DrawTextW( dc, line, -1, &c, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT );
+				if( draw )
+				{
+					const int ty = area.top + y - scroll;
+					Text( dc, g_fNoteHead, C_ACCENT, (RECT){ area.left, ty, area.right, ty + c.bottom }, line, DT_LEFT | DT_SINGLELINE );
+					SIZE sz;
+					GetTextExtentPoint32W( dc, line, (int)wcslen( line ), &sz );
+					Fill( dc, area.left + sz.cx + S( 8 ), ty + c.bottom / 2, w - sz.cx - S( 8 ), 1, RGB( 60, 72, 86 ));
+				}
+				y += c.bottom + S( 6 );
+			}
+			else
+			{
+				/* "Title: text" -> title (bold) over text; a colon far in the line is part of the text */
+				int split = 0, skip = 0;
+				for( int k = 1; k + 1 < n && k < 60; k++ )
+					if( p[k] == L':' && p[k + 1] == L' ' ) { split = p[k - 1] == L' ' ? k - 1 : k; skip = k + 2; break; }
+				if( split )
+				{
+					wcsncpy( line, p, split ); line[split] = 0;
+					c = (RECT){ 0, 0, w - ind, 0 };
+					SelectObject( dc, g_fNoteTitle );
+					DrawTextW( dc, line, -1, &c, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT );
+					if( draw )
+					{
+						const int ty = area.top + y - scroll;
+						Fill( dc, area.left + S( 2 ), ty + S( 8 ), S( 6 ), S( 6 ), C_ACCENT );
+						Text( dc, g_fNoteTitle, C_TEXT, (RECT){ area.left + ind, ty, area.right, ty + c.bottom + S( 2 ) }, line, DT_LEFT | DT_WORDBREAK );
+					}
+					y += c.bottom + S( 1 );
+				}
+				const int from = split ? skip : 0;
+				wcsncpy( line, p + from, n - from ); line[n - from] = 0;
+				c = (RECT){ 0, 0, w - ind, 0 };
+				SelectObject( dc, g_fBody );
+				DrawTextW( dc, line, -1, &c, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT );
+				if( draw )
+				{
+					const int ty = area.top + y - scroll;
+					if( !split )
+						Fill( dc, area.left + S( 2 ), ty + S( 8 ), S( 6 ), S( 6 ), C_ACCENT );
+					Text( dc, g_fBody, C_MUTED, (RECT){ area.left + ind, ty, area.right, ty + c.bottom + S( 2 ) }, line, DT_LEFT | DT_WORDBREAK );
+				}
+				y += c.bottom + S( 10 );
+			}
+			first = 0;
+		}
+		p = e;
+		while( *p == L'\r' || *p == L'\n' ) p++;
+	}
+	return y;
 }
 
 static int ButtonEnabled( int b )
@@ -1775,16 +1856,13 @@ static void Paint( HWND h )
 	{
 		const wchar_t *nt = notes[0] ? notes : T( L"Release notes will show up here after the first update." );
 		RECT area = { S( 56 ), S( 152 ), S( 506 ), S( 428 ) };
-		RECT calc = { 0, 0, area.right - area.left, 0 };
-		SelectObject( dc, g_fBody );
-		DrawTextW( dc, nt, -1, &calc, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT );
-		g_notesH = calc.bottom;
+		g_notesH = NotesLayout( dc, nt, area, 0, 0 );
 		g_notesView = area.bottom - area.top;
 		NotesClamp( );
 
 		int saved = SaveDC( dc );
 		IntersectClipRect( dc, area.left, area.top, area.right, area.bottom );
-		Text( dc, g_fBody, C_TEXT, (RECT){ area.left, area.top - g_notesScroll, area.right, area.top - g_notesScroll + g_notesH + S( 4 ) }, nt, DT_LEFT | DT_WORDBREAK );
+		NotesLayout( dc, nt, area, g_notesScroll, 1 );
 		RestoreDC( dc, saved );
 
 		if( g_notesH > g_notesView )
@@ -2249,6 +2327,8 @@ int WINAPI wWinMain( HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show )
 	g_fBtn = MakeFont( 17, FW_SEMIBOLD );
 	g_fPlay = MakeFont( 34, FW_BOLD );
 	g_fSmall = MakeFont( 13, FW_NORMAL );
+	g_fNoteTitle = MakeFont( 16, FW_SEMIBOLD );
+	g_fNoteHead = MakeFont( 14, FW_BOLD );
 	g_fontRules = MakeFont( 16, FW_NORMAL );
 	Layout( );
 

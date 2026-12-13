@@ -1,5 +1,18 @@
-Bots are quiet: no more radio or voice chatter, and their text chat is off by default (Create server).
-Steam avatars in the scoreboard: the real avatars instead of Steam's "?", and they no longer disappear after a map change.
-The top bar (Play / Ranked / Settings, console, minimize, quit) is on every page: no more Back button.
-The console can now be opened from the menus, not only in a game.
-Steam favorites import: your favorites are found, and only the servers that answer are added.
+# 0.13.3
+Settings search: a search box next to the settings tabs finds any option on every page. Pick a result to jump straight to it.
+Steam overlay: Shift+Tab opens the Steam overlay in game, without adding the game to Steam. Can be turned off in Settings > Game.
+Steam status: your friends now see you playing Counter-Strike instead of Spacewar.
+Server music: the music some servers play while loading now plays to its end, even when a team or buy menu is open.
+Scoreboard: player names in their team colors, darker once eliminated.
+# 0.13.2
+Weapon settings: a new Settings > Weapon page with a live preview. Pick an AK-47, M4A1, AWP or Desert Eagle and watch it idle, walk, run, shoot and reload while you tune it.
+More weapon options: weapon bob (amount, speed, rise), sway when turning and centered weapon.
+# 0.13.1
+Server browser: LAN shows only local servers, Direct is renamed Internet, and you can type filters (name, map, max ping) and toggle chips (not empty, not full, no password), kept between sessions.
+Steadier server list: no automatic refresh, new answers no longer re-sort it, and your selection stays in place.
+# 0.13
+First launch tour: a quick look at what the client brings, then your first choices (HUD, colors, crosshair, buy menu) with screenshots and live previews. Shown once.
+New HUD editor: Settings > HUD in full screen, with your real HUD around the options. Every change is live; click a part of the HUD to jump to its options.
+Real game behind the menu: out of a game, a map runs hidden behind the menu, so the HUD editor shows the real HUD over the real game.
+Settings applied at once: the HUD size no longer needs a restart. Options that still do (renderer, anti-aliasing) offer to restart the game for you.
+KZ / Bhop servers: the game limits itself to 100 FPS there to avoid being kicked, with a notice on screen. Your own limit comes back when you leave. Option in Settings > Game.
