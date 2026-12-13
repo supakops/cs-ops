@@ -1656,71 +1656,6 @@ index 51b5def..e7c9359 100644
  	broker.state = SBRK_STATE_IDLE;
  	broker.socket = INVALID_SOCKET;
  	broker.rx_buffer_pos = 0;
-diff --git a/engine/client/cl_tent.c b/engine/client/cl_tent.c
-index 95c85f7..4e2c7d2 100644
---- a/engine/client/cl_tent.c
-+++ b/engine/client/cl_tent.c
-@@ -23,6 +23,7 @@ GNU General Public License for more details.
- #include "studio.h"
- #include "wadfile.h"	// acess decal size
- #include "sound.h"
-+#include "library.h"
- 
- /*
- ==============================================================
-@@ -1836,6 +1837,36 @@ CL_ParseTempEntity
- handle temp-entity messages
- ==============
- */
-+
-+/*
-+CS:OPS: a hit seen by the server (blood sprite, or the sparks of a helmet), passed to the client's
-+round damage recap: it confirms the client's own predicted hits, the blood size gives the damage
-+*/
-+static void CL_CSOPS_HitEffect( const vec3_t pos, int kind, int scale )
-+{
-+	static void *inst;
-+	static void (*fn)( const float *pos, int kind, int scale );
-+	if( inst != clgame.hInstance )
-+	{
-+		inst = clgame.hInstance;
-+		fn = inst ? (void (*)( const float *, int, int ))COM_GetProcAddress( inst, "CSOPS_HitEffect" ) : NULL;
-+	}
-+	if( fn ) fn( pos, kind, scale );
-+}
-+
-+// CS:OPS: exact damage seen by the server this game hosts (sv_main.c), for the client's damage recap
-+void CL_CSOPS_HostDamage( int attacker, int victim, int amount )
-+{
-+	static void *inst;
-+	static void (*fn)( int attacker, int victim, int amount );
-+	if( inst != clgame.hInstance )
-+	{
-+		inst = clgame.hInstance;
-+		fn = inst ? (void (*)( int, int, int ))COM_GetProcAddress( inst, "CSOPS_HostDamage" ) : NULL;
-+	}
-+	if( fn ) fn( attacker, victim, amount );
-+}
-+
- void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
- {
- 	sizebuf_t		buf, *pbuf;
-@@ -2082,6 +2113,7 @@ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
- 		vel = (float)MSG_ReadShort( pbuf );
- 		random = (float)MSG_ReadShort( pbuf );
- 		R_StreakSplash( pos, pos2, color, count, vel, -random, random );
-+		CL_CSOPS_HitEffect( pos, 2, 0 );
- 		break;
- 	case TE_DLIGHT:
- 		dl = CL_AllocDlight( 0 );
-@@ -2279,6 +2311,7 @@ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
- 		color = MSG_ReadByte( pbuf );
- 		scale = (float)MSG_ReadByte( pbuf );
- 		R_BloodSprite( pos, color, modelIndex, decalIndex, scale );
-+		CL_CSOPS_HitEffect( pos, 1, (int)scale );
- 		break;
- 	case TE_PROJECTILE:
- 		pos[0] = MSG_ReadCoord( pbuf );
 diff --git a/engine/client/cl_view.c b/engine/client/cl_view.c
 index b428096..4b74484 100644
 --- a/engine/client/cl_view.c
@@ -3066,7 +3001,7 @@ index 37e79df..b082a3d 100644
  {
  	pfnPrecacheModel,
 diff --git a/engine/server/sv_main.c b/engine/server/sv_main.c
-index 985e438..47633b0 100644
+index 985e438..c353e16 100644
 --- a/engine/server/sv_main.c
 +++ b/engine/server/sv_main.c
 @@ -66,6 +66,9 @@ CVAR_DEFINE_AUTO( sv_trace_messages, "0", FCVAR_LATCH, "enable server usermessag
@@ -3109,7 +3044,7 @@ index 985e438..47633b0 100644
  			if( !NET_CompareBaseAdr( net_from, cl->netchan.remote_address ))
  				continue;
  
-@@ -602,6 +621,115 @@ static qboolean SV_IsSimulating( void )
+@@ -602,6 +621,90 @@ static qboolean SV_IsSimulating( void )
  SV_RunGameFrame
  =================
  */
@@ -3124,25 +3059,6 @@ index 985e438..47633b0 100644
 +*/
 +// last player whose trace hit each player during this server frame
 +static int ranked_lasttracer[MAX_CLIENTS + 1];
-+
-+/*
-+CS:OPS: the same damage watch while this game hosts its own player (listen server, a local game
-+with bots): every hit goes straight to the client's round damage recap, exact, without the network.
-+*/
-+#if !XASH_DEDICATED
-+void CL_CSOPS_HostDamage( int attacker, int victim, int amount ); // cl_tent.c
-+#endif
-+
-+static qboolean SV_DamageWatch( void )
-+{
-+	if( Cvar_VariableInteger( "mm_inmatch" ))
-+		return true;
-+#if !XASH_DEDICATED
-+	return !Host_IsDedicated() && svs.maxclients > 1;
-+#else
-+	return false;
-+#endif
-+}
 +
 +static int SV_RankedClientNum( edict_t *e )
 +{
@@ -3162,7 +3078,7 @@ index 985e438..47633b0 100644
 +
 +void SV_RankedNoteTrace( edict_t *skip, edict_t *hit )
 +{
-+	if( !SV_DamageWatch( ) || !skip || !hit )
++	if( !Cvar_VariableInteger( "mm_inmatch" ) || !skip || !hit )
 +		return;
 +	const int victim = SV_RankedClientNum( hit );
 +	if( victim < 1 || NUM_FOR_EDICT( hit ) != victim )
@@ -3177,7 +3093,7 @@ index 985e438..47633b0 100644
 +	static float prevhealth[MAX_CLIENTS + 1];
 +	static qboolean active;
 +
-+	if( !SV_DamageWatch( ) || svs.maxclients <= 1 )
++	if( !Cvar_VariableInteger( "mm_inmatch" ) || svs.maxclients <= 1 )
 +	{
 +		active = false;
 +		return;
@@ -3210,13 +3126,7 @@ index 985e438..47633b0 100644
 +		if( attacker < 1 || attacker > svs.maxclients || attacker == victim )
 +			continue;
 +
-+		const int amount = (int)( old - hp + 0.5f );
-+		if( Cvar_VariableInteger( "mm_inmatch" ))
-+			SV_BroadcastCommand( "mm_dmg %d %d %d\n", attacker, victim, amount );
-+#if !XASH_DEDICATED
-+		if( !Host_IsDedicated( ))
-+			CL_CSOPS_HostDamage( attacker, victim, amount );
-+#endif
++		SV_BroadcastCommand( "mm_dmg %d %d %d\n", attacker, victim, (int)( old - hp + 0.5f ));
 +	}
 +	active = true;
 +	memset( ranked_lasttracer, 0, sizeof( ranked_lasttracer ));
@@ -3225,7 +3135,7 @@ index 985e438..47633b0 100644
  static qboolean SV_RunGameFrame( void )
  {
  	sv.simulating = SV_IsSimulating();
-@@ -619,6 +747,7 @@ static qboolean SV_RunGameFrame( void )
+@@ -619,6 +722,7 @@ static qboolean SV_RunGameFrame( void )
  			sv.frametime = fps;
  
  			SV_Physics();
@@ -3233,7 +3143,7 @@ index 985e438..47633b0 100644
  
  			sv.time_residual -= fps;
  			sv.time += fps;
-@@ -630,6 +759,7 @@ static qboolean SV_RunGameFrame( void )
+@@ -630,6 +734,7 @@ static qboolean SV_RunGameFrame( void )
  	else
  	{
  		SV_Physics();
@@ -3241,7 +3151,7 @@ index 985e438..47633b0 100644
  		sv.time += sv.frametime;
  		return true;
  	}
-@@ -699,6 +829,9 @@ void Host_ServerFrame( void )
+@@ -699,6 +804,9 @@ void Host_ServerFrame( void )
  	// read packets from clients
  	SV_ReadPackets ();
  
@@ -3251,7 +3161,7 @@ index 985e438..47633b0 100644
  	// refresh physic movevars on the client side
  	SV_UpdateMovevars ( false );
  
-@@ -987,6 +1120,9 @@ void SV_Init( void )
+@@ -987,6 +1095,9 @@ void SV_Init( void )
  	Cvar_RegisterVariable( &sv_enttools_maxfire );
  
  	Cvar_RegisterVariable( &sv_speedhack_kick );

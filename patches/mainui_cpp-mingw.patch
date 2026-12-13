@@ -4439,10 +4439,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..c036482
+index 0000000..719989f
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,873 @@
+@@ -0,0 +1,872 @@
 +/*
 +Hud.cpp - CS:OPS: HUD settings page (style, colors, radar, in-game menus), with a preview
 +
@@ -5279,7 +5279,6 @@ index 0000000..c036482
 +	list.AddToggle( "Players alive", "hud_show_alive", true );
 +	list.AddToggle( "Player names in the center", "hud_centerid", true ); // name of the player aimed at
 +	list.AddToggle( "Steam avatars in the scoreboard", "hud_scoreboard_avatars", true );
-+	list.AddToggle( "Round damage recap (during the next freeze time)", "hud_dmgrecap", true );
 +
 +	list.AddHeader( "In-game menus" );
 +	r = list.AddChoice( "Buy menu style", "_vgui_menus", 2 ); // was in Settings > Game

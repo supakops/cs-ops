@@ -18,7 +18,7 @@ index b0af818..53c459f 100644
  	add_definitions(-D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_DEPRECATE)
  endif()
 diff --git a/cl_dll/ammo.cpp b/cl_dll/ammo.cpp
-index 0dd4503..7592eff 100644
+index 0dd4503..2a13292 100644
 --- a/cl_dll/ammo.cpp
 +++ b/cl_dll/ammo.cpp
 @@ -307,6 +307,7 @@ int CHudAmmo::Init(void)
@@ -204,16 +204,6 @@ index 0dd4503..7592eff 100644
  	// gEngfuncs.pTriAPI->Brightness( 1.0f );
  
  	DrawUtils::Draw2DQuad( x0 - pad, y0 - pad, x1 + pad, y0 ); // top part
-@@ -2127,3 +2208,9 @@ void CHudAmmo::HideCrosshair()
- 	m_hStaticSpr = 0;
- }
- 
-+
-+// CS:OPS: the weapon in hand (0: none), for the round damage recap
-+int CHudAmmo::CurrentWeaponId() const
-+{
-+	return m_pWeapon ? m_pWeapon->iId : 0;
-+}
 diff --git a/cl_dll/ammo_secondary.cpp b/cl_dll/ammo_secondary.cpp
 index b1b6d1d..38f924b 100644
 --- a/cl_dll/ammo_secondary.cpp
@@ -252,15 +242,14 @@ index 71f79ee..7dc0f72 100644
  	// make sure we have the right sprite handles
  	SPR_Set( m_hFull[m_enArmorType].spr, r, g, b );
 diff --git a/cl_dll/cdll_int.cpp b/cl_dll/cdll_int.cpp
-index 4f5a9e8..e858494 100644
+index 4f5a9e8..77a49ee 100644
 --- a/cl_dll/cdll_int.cpp
 +++ b/cl_dll/cdll_int.cpp
-@@ -271,10 +271,16 @@ the hud variables.
+@@ -271,10 +271,14 @@ the hud variables.
  ==========================
  */
  
 +void Perf_Init( void );
-+void DmgRecap_Init( void );
 +void Perf_Draw( void );
 +
  void DLLEXPORT HUD_Init( void )
@@ -268,11 +257,10 @@ index 4f5a9e8..e858494 100644
  	LoadMenuInterface();
  	InitInput();
 +	Perf_Init();
-+	DmgRecap_Init();
  	gHUD.Init();
  	
  	// Initialize menu if it's loaded
-@@ -298,6 +304,7 @@ redraw the HUD.
+@@ -298,6 +302,7 @@ redraw the HUD.
  int DLLEXPORT HUD_Redraw( float time, int intermission )
  {
  	gHUD.Redraw( time, intermission );
@@ -313,623 +301,11 @@ index 39ae6c6..e993ca2 100644
  inline void GetTeamColor( int &r, int &g, int &b, int teamIndex )
  {
  	r = 255;
-diff --git a/cl_dll/damage_recap.cpp b/cl_dll/damage_recap.cpp
-new file mode 100644
-index 0000000..c94a643
---- /dev/null
-+++ b/cl_dll/damage_recap.cpp
-@@ -0,0 +1,598 @@
-+/*
-+damage_recap.cpp - CS:OPS: round damage recap (shown when you die and at the end of the round)
-+
-+Per opponent: the damage you dealt (and in how many hits), the damage you took from him (and in
-+how many hits), who killed whom. Only exact numbers are shown:
-+- in a game this client hosts (local game with bots, listen server), the engine sees every hit on
-+  the server and passes it here (CSOPS_HostDamage);
-+- on another server, only when it sends the players' health (HealthInfo): the health an opponent
-+  loses right after one of our hits is our damage. A server that does not send it gets no recap.
-+
-+hud_dmgrecap 0/1
-+*/
-+
-+#include "hud.h"
-+#include "cl_util.h"
-+#include "draw_util.h"
-+#include "triangleapi.h"
-+#include "net_api.h"
-+#include "com_model.h"
-+#include "vgui_parser.h"
-+#include "event_api.h"
-+#include "pm_defs.h"
-+#include "../dlls/weapontype.h"
-+
-+#include <stdio.h>
-+#include <string.h>
-+#include <math.h>
-+
-+static cvar_t *hud_dmgrecap;
-+
-+struct dr_foe_t
-+{
-+	int given, givenHits;
-+	int taken, takenHits;
-+	bool iKilled, killedMe;
-+	bool hsKill, hsDeath; // the kill was a head shot
-+};
-+
-+static dr_foe_t s_foe[MAX_PLAYERS + 1];  // this round
-+static dr_foe_t s_last[MAX_PLAYERS + 1]; // the round before, shown during the freeze time
-+static bool s_show;
-+static float s_newRoundTime;
-+static float s_hideTime;                 // fade-out start (0: shown)
-+static int s_lastRound;                  // number of the round shown
-+static bool s_bloodSeen;                 // the server sends hit effects (blood)
-+static bool s_exact;                     // this round's numbers come from an exact source (host feed, HealthInfo)
-+
-+// our hits: predicted by our shot, confirmed by the server's hit effect at that place
-+struct dr_pending_t
-+{
-+	int state;       // 0 free, 1 predicted, 2 confirmed
-+	int victim, hitgroup;
-+	float preArmor;  // damage before armor (hit group, distance, walls)
-+	float armor;     // the weapon's armor ratio
-+	vec3_t pos;
-+	float time;
-+	int dmg;         // confirmed: health lost
-+};
-+#define DR_PENDING 48
-+static dr_pending_t s_pending[DR_PENDING];
-+static float s_hiTime[MAX_PLAYERS + 1];  // last HealthInfo of each player (live health from the server)
-+
-+// damage, range modifier (per 500 units), armor ratio (CS 1.6 values)
-+struct dr_wpn_t { int id, dmg; float range, armor; };
-+static const dr_wpn_t s_wpn[] =
-+{
-+	{ WEAPON_AK47, 36, 0.98f, 1.55f }, { WEAPON_M4A1, 33, 0.97f, 1.4f }, { WEAPON_AWP, 115, 0.99f, 1.95f },
-+	{ WEAPON_DEAGLE, 54, 0.81f, 1.5f }, { WEAPON_USP, 34, 0.79f, 1.0f }, { WEAPON_GLOCK18, 25, 0.75f, 1.05f },
-+	{ WEAPON_P228, 32, 0.8f, 1.25f }, { WEAPON_FIVESEVEN, 20, 0.885f, 1.5f }, { WEAPON_ELITE, 36, 0.75f, 1.05f },
-+	{ WEAPON_SCOUT, 75, 0.98f, 1.7f }, { WEAPON_G3SG1, 80, 0.98f, 1.65f }, { WEAPON_SG550, 70, 0.98f, 1.45f },
-+	{ WEAPON_AUG, 32, 0.96f, 1.4f }, { WEAPON_SG552, 33, 0.955f, 1.4f }, { WEAPON_GALIL, 30, 0.98f, 1.55f },
-+	{ WEAPON_FAMAS, 30, 0.96f, 1.4f }, { WEAPON_M249, 32, 0.97f, 1.6f }, { WEAPON_MP5N, 26, 0.84f, 1.25f },
-+	{ WEAPON_TMP, 20, 0.85f, 1.0f }, { WEAPON_P90, 21, 0.885f, 1.5f }, { WEAPON_MAC10, 29, 0.82f, 1.0f },
-+	{ WEAPON_UMP45, 30, 0.82f, 1.0f }, { WEAPON_M3, 20, 0.9f, 1.0f }, { WEAPON_XM1014, 20, 0.9f, 1.0f },
-+};
-+
-+static bool DR_IsHost( void )
-+{
-+	net_status_t st = {};
-+	gEngfuncs.pNetAPI->Status( &st );
-+	return st.connected && st.remote_address.type == NA_LOOPBACK;
-+}
-+
-+static int DR_Local( void )
-+{
-+	cl_entity_t *p = gEngfuncs.GetLocalPlayer();
-+	return p ? p->index : 0;
-+}
-+
-+static int DR_Team( int i )
-+{
-+	return ( i >= 1 && i <= MAX_PLAYERS ) ? g_PlayerExtraInfo[i].teamnumber : 0;
-+}
-+
-+static bool DR_IsFoe( int i )
-+{
-+	const int me = DR_Local();
-+	return i >= 1 && i <= MAX_PLAYERS && i != me && DR_Team( i ) && DR_Team( i ) != DR_Team( me );
-+}
-+
-+void DmgRecap_Init( void )
-+{
-+	hud_dmgrecap = gEngfuncs.pfnRegisterVariable( "hud_dmgrecap", "1", FCVAR_ARCHIVE );
-+}
-+
-+// a new round (ResetHUD, sent at every spawn): the round that ended is shown during the freeze time
-+void DmgRecap_NewRound( void )
-+{
-+	bool any = false;
-+	for( int i = 1; i <= MAX_PLAYERS; i++ )
-+		if( s_foe[i].givenHits || s_foe[i].takenHits || s_foe[i].iKilled || s_foe[i].killedMe )
-+			any = true;
-+	memcpy( s_last, s_foe, sizeof( s_last ));
-+	memset( s_foe, 0, sizeof( s_foe ));
-+	memset( s_pending, 0, sizeof( s_pending ));
-+	s_show = any && s_exact;
-+	s_exact = false;
-+	s_newRoundTime = gHUD.m_flTime;
-+	s_hideTime = 0.0f;
-+	extern int g_iTeamScoreT, g_iTeamScoreCT;
-+	s_lastRound = ( g_iTeamScoreT > 0 ? g_iTeamScoreT : 0 ) + ( g_iTeamScoreCT > 0 ? g_iTeamScoreCT : 0 );
-+}
-+
-+// RoundTime (timer.cpp): sent when the freeze time starts and again when it ends
-+void DmgRecap_RoundTime( void )
-+{
-+	if( s_show && !s_hideTime && gHUD.m_flTime - s_newRoundTime > 1.5f )
-+		s_hideTime = gHUD.m_flTime; // the freeze time is over: fade out
-+}
-+
-+static void DR_AddGiven( int victim, int dmg )
-+{
-+	dr_foe_t &f = s_foe[victim];
-+	if( dmg < 1 ) dmg = 1;
-+	if( f.given + dmg > 100 ) dmg = 100 - f.given; // nobody has more than 100 health
-+	if( dmg <= 0 )
-+		return;
-+	f.given += dmg;
-+	f.givenHits++;
-+}
-+
-+// one of our bullets hit a player (ev_cs16.cpp, local shots only)
-+void DmgRecap_LocalHit( int victim, int hitgroup, float distance, int walls, const float *pos )
-+{
-+	if( !DR_IsFoe( victim ) || DR_IsHost( ))
-+		return;
-+
-+	const int id = gHUD.m_Ammo.CurrentWeaponId();
-+	const dr_wpn_t *w = NULL;
-+	for( size_t k = 0; k < sizeof( s_wpn ) / sizeof( s_wpn[0] ); k++ )
-+		if( s_wpn[k].id == id ) w = &s_wpn[k];
-+	if( !w )
-+		return;
-+
-+	float dmg = w->dmg * powf( w->range, distance / 500.0f );
-+	for( int k = 0; k < walls; k++ )
-+		dmg *= 0.6f; // through a wall
-+
-+	switch( hitgroup )
-+	{
-+	case 1: dmg *= 4.0f; break;    // head
-+	case 3: dmg *= 1.25f; break;   // stomach
-+	case 6: case 7: dmg *= 0.75f; break; // legs
-+	}
-+
-+	for( int k = 0; k < DR_PENDING; k++ )
-+	{
-+		dr_pending_t &p = s_pending[k];
-+		if( p.state )
-+			continue;
-+		p.state = 1;
-+		p.victim = victim;
-+		p.hitgroup = hitgroup;
-+		p.preArmor = dmg;
-+		p.armor = w->armor;
-+		VectorCopy( pos, p.pos );
-+		p.time = gHUD.m_flTime;
-+		return;
-+	}
-+}
-+
-+// health lost from a damage before armor: armor assumed (bought on most rounds), legs never covered
-+static int DR_HealthLost( const dr_pending_t &p )
-+{
-+	float d = p.preArmor;
-+	if( p.hitgroup != 6 && p.hitgroup != 7 )
-+	{
-+		const float ratio = 0.5f * p.armor;
-+		if( ratio < 1.0f ) d *= ratio;
-+	}
-+	return (int)( d + 0.5f );
-+}
-+
-+/*
-+A hit effect sent by the server (engine, cl_tent.c): kind 1 = blood, its size is
-+clamp( damage * 2 / 10, 3, 16 ) with the damage before armor; kind 2 = sparks of a helmet (head shot).
-+It confirms our predicted hit closest to it.
-+*/
-+extern "C" DLLEXPORT void CSOPS_HitEffect( const float *pos, int kind, int scale )
-+{
-+	if( kind == 1 )
-+		s_bloodSeen = true;
-+
-+	int best = -1;
-+	float bestD = 48.0f * 48.0f;
-+	for( int k = 0; k < DR_PENDING; k++ )
-+	{
-+		dr_pending_t &p = s_pending[k];
-+		if( p.state != 1 || gHUD.m_flTime - p.time > 1.0f || gHUD.m_flTime < p.time )
-+			continue;
-+		const float dx = p.pos[0] - pos[0], dy = p.pos[1] - pos[1], dz = p.pos[2] - pos[2];
-+		const float d = dx * dx + dy * dy + dz * dz;
-+		if( d < bestD || ( best >= 0 && d == bestD && p.time < s_pending[best].time ))
-+		{
-+			bestD = d;
-+			best = k;
-+		}
-+	}
-+	if( best < 0 )
-+		return; // somebody else's hit, or one of ours the client did not see
-+
-+	dr_pending_t &p = s_pending[best];
-+	if( kind == 1 )
-+	{
-+		// the blood size gives the damage within 5 points: our estimate is kept inside that range
-+		float lo = 5.0f * scale, hi = lo + 4.5f;
-+		if( scale <= 3 ) lo = 0.0f;
-+		if( scale >= 16 ) hi = 1000.0f;
-+		if( p.preArmor < lo ) p.preArmor = lo + 2.0f;
-+		else if( p.preArmor > hi ) p.preArmor = hi - 2.0f;
-+	}
-+	p.dmg = DR_HealthLost( p );
-+	p.state = 2;
-+	p.time = gHUD.m_flTime;
-+}
-+
-+// live health of a player from the server (health.cpp, HealthInfo): exact damage when it drops
-+void DmgRecap_HealthInfo( int idx, int oldHealth, int health )
-+{
-+	if( idx < 1 || idx > MAX_PLAYERS )
-+		return;
-+	s_hiTime[idx] = gHUD.m_flTime;
-+	if( DR_IsFoe( idx ) && !DR_IsHost( ))
-+		s_exact = true; // the server sends the opponents' health: exact damage
-+	if( DR_IsHost( ) || oldHealth <= 0 || health >= oldHealth || !DR_IsFoe( idx ))
-+		return;
-+
-+	int hits = 0;
-+	for( int k = 0; k < DR_PENDING; k++ )
-+	{
-+		dr_pending_t &p = s_pending[k];
-+		if( p.state && p.victim == idx && gHUD.m_flTime - p.time < 1.0f )
-+		{
-+			hits++;
-+			p.state = 0;
-+		}
-+	}
-+	if( !hits )
-+		return; // somebody else's damage
-+	dr_foe_t &f = s_foe[idx];
-+	int dmg = oldHealth - ( health > 0 ? health : 0 );
-+	if( f.given + dmg > 100 ) dmg = 100 - f.given;
-+	f.given += dmg;
-+	f.givenHits += hits;
-+}
-+
-+// damage we took (health lost), from a point (the attacker's origin, or the grenade's)
-+void DmgRecap_Received( int damage, const float *from )
-+{
-+	if( damage <= 0 || DR_IsHost( )) // hosting: the exact feed below
-+		return;
-+
-+	int best = 0;
-+	float bestDist = 1e9f;
-+	for( int i = 1; i <= MAX_PLAYERS; i++ )
-+	{
-+		if( !DR_IsFoe( i ))
-+			continue;
-+		cl_entity_t *e = gEngfuncs.GetEntityByIndex( i );
-+		if( !e || !e->player )
-+			continue;
-+		vec3_t d;
-+		VectorSubtract( e->origin, from, d );
-+		const float dist = sqrtf( d[0] * d[0] + d[1] * d[1] + d[2] * d[2] );
-+		if( dist < bestDist ) { bestDist = dist; best = i; }
-+	}
-+
-+	// a grenade explodes away from its thrower: the nearest opponent is a guess, kept only if close
-+	if( best && bestDist < 400.0f )
-+	{
-+		s_foe[best].taken += damage;
-+		s_foe[best].takenHits++;
-+	}
-+}
-+
-+void DmgRecap_Death( int killer, int victim, int headshot )
-+{
-+	const int me = DR_Local();
-+	if( !me )
-+		return;
-+
-+	if( victim == me )
-+	{
-+		if( DR_IsFoe( killer ))
-+		{
-+			s_foe[killer].killedMe = true;
-+			s_foe[killer].hsDeath = headshot != 0;
-+		}
-+	}
-+	else if( killer == me && DR_IsFoe( victim ))
-+	{
-+		s_foe[victim].iKilled = true;
-+		s_foe[victim].hsKill = headshot != 0;
-+	}
-+}
-+
-+void DmgRecap_RoundEnd( void )
-+{
-+	// the recap waits for the next round's freeze time (DmgRecap_NewRound)
-+}
-+
-+// our predicted hits only serve to give a HealthInfo drop to us; they expire after a second
-+static void DR_Update( void )
-+{
-+	for( int k = 0; k < DR_PENDING; k++ )
-+	{
-+		dr_pending_t &p = s_pending[k];
-+		const float age = gHUD.m_flTime - p.time;
-+		if( p.state && ( age < 0.0f || age > 1.0f ))
-+			p.state = 0;
-+	}
-+}
-+
-+// exact damage from the server this game hosts (engine, sv_main.c): attacker, victim, health lost
-+extern "C" DLLEXPORT void CSOPS_HostDamage( int attacker, int victim, int amount )
-+{
-+	const int me = DR_Local();
-+	if( !me || amount <= 0 )
-+		return;
-+	if( attacker == me && DR_IsFoe( victim ))
-+	{
-+		DR_AddGiven( victim, amount );
-+		s_exact = true;
-+	}
-+	else if( victim == me && DR_IsFoe( attacker ))
-+	{
-+		s_foe[attacker].taken += amount;
-+		s_foe[attacker].takenHits++;
-+		s_exact = true;
-+	}
-+}
-+
-+static void DR_NameColor( int i, int &r, int &g, int &b )
-+{
-+	const int t = DR_Team( i );
-+	if( t == TEAM_TERRORIST ) { r = 224; g = 130; b = 120; }
-+	else if( t == TEAM_CT ) { r = 140; g = 180; b = 220; }
-+	else { r = 231; g = 235; b = 239; }
-+}
-+
-+// text with a real alpha when the HUD font is on (fade), otherwise the color is dimmed
-+static int DR_TextW( bool big, const char *str )
-+{
-+	if( HudFont_Active( ))
-+		return HudFont_StringWidth( big ? HF_CREDITS : HF_ENGINE, str );
-+	return big ? DrawUtils::HudStringLen( str ) : DrawUtils::ConsoleStringLen( str );
-+}
-+
-+static int DR_TextH( bool big )
-+{
-+	if( HudFont_Active( ))
-+		return HudFont_Height( big ? HF_CREDITS : HF_ENGINE );
-+	if( big )
-+		return gHUD.GetCharHeight();
-+	int w, h;
-+	DrawUtils::ConsoleStringSize( "A", &w, &h );
-+	return h;
-+}
-+
-+static void DR_Text( bool big, int x, int y, const char *str, int r, int g, int b, float a )
-+{
-+	if( HudFont_Active( ))
-+	{
-+		HudFont_DrawString( big ? HF_CREDITS : HF_ENGINE, x, y, str, r, g, b, (int)( 255 * a ), false, true );
-+		return;
-+	}
-+	r = (int)( r * a ); g = (int)( g * a ); b = (int)( b * a );
-+	if( big )
-+		DrawUtils::DrawHudString( x, y, ScreenWidth, str, r, g, b );
-+	else
-+	{
-+		DrawUtils::SetConsoleTextColor( (unsigned char)r, (unsigned char)g, (unsigned char)b );
-+		DrawUtils::DrawConsoleString( x, y, str );
-+	}
-+}
-+
-+static void DR_TextR( bool big, int xr, int y, const char *str, int r, int g, int b, float a )
-+{
-+	DR_Text( big, xr - DR_TextW( big, str ), y, str, r, g, b, a );
-+}
-+
-+// a sprite of the HUD (skull, head shot) tinted and drawn additive at 70 % of its size (fades with its color)
-+#define DR_ICON_SCALE 0.7f
-+static int DR_SpriteW( const char *name )
-+{
-+	const int id = gHUD.GetSpriteIndex( name );
-+	return id < 0 ? 0 : (int)( gHUD.GetSpriteRect( id ).Width() * DR_ICON_SCALE );
-+}
-+
-+static int DR_Sprite( const char *name, int x, int yMid, int r, int g, int b, float a )
-+{
-+	const int id = gHUD.GetSpriteIndex( name );
-+	if( id < 0 )
-+		return 0;
-+	const wrect_t rc = gHUD.GetSpriteRect( id );
-+	const HSPRITE hs = gHUD.GetSprite( id );
-+	const struct model_s *mdl = gEngfuncs.GetSpritePointer( hs );
-+	const int sw = SPR_Width( hs, 0 ), sh = SPR_Height( hs, 0 );
-+	if( !mdl || sw <= 0 || sh <= 0 )
-+		return 0;
-+	const int w = (int)( rc.Width() * DR_ICON_SCALE ), h = (int)( rc.Height() * DR_ICON_SCALE );
-+	const int y = yMid - h / 2;
-+	const float s0 = (float)rc.left / sw, s1 = (float)rc.right / sw, t0 = (float)rc.top / sh, t1 = (float)rc.bottom / sh;
-+
-+	triangleapi_t *tri = gEngfuncs.pTriAPI;
-+	if( !tri->SpriteTexture( (struct model_s *)mdl, 0 ))
-+	{
-+		// texture not reachable: the sprite at its own size
-+		SPR_Set( hs, (int)( r * a ), (int)( g * a ), (int)( b * a ));
-+		SPR_DrawAdditive( 0, x, yMid - rc.Height() / 2, &rc );
-+		return rc.Width();
-+	}
-+	tri->RenderMode( kRenderTransAdd );
-+	tri->CullFace( TRI_NONE );
-+	tri->Color4f( r / 255.0f, g / 255.0f, b / 255.0f, a );
-+	// the HUD works in scaled units, the triangles in screen pixels (like the scoreboard avatars)
-+	const float sc = gHUD.m_flScale, x0 = x * sc, y0 = y * sc, x1 = ( x + w ) * sc, y1 = ( y + h ) * sc;
-+	tri->Begin( TRI_QUADS );
-+	tri->TexCoord2f( s0, t0 ); tri->Vertex3f( x0, y0, 0 );
-+	tri->TexCoord2f( s0, t1 ); tri->Vertex3f( x0, y1, 0 );
-+	tri->TexCoord2f( s1, t1 ); tri->Vertex3f( x1, y1, 0 );
-+	tri->TexCoord2f( s1, t0 ); tri->Vertex3f( x1, y0, 0 );
-+	tri->End();
-+	tri->RenderMode( kRenderNormal );
-+	return w;
-+}
-+
-+void DmgRecap_Draw( float flTime )
-+{
-+	DR_Update();
-+
-+	if( !hud_dmgrecap || hud_dmgrecap->value <= 0.0f || !s_show )
-+		return;
-+	if( flTime < s_newRoundTime )
-+	{
-+		s_show = false; // new map
-+		return;
-+	}
-+	if( !s_hideTime && flTime - s_newRoundTime > 20.0f )
-+		s_hideTime = flTime;
-+
-+	// fade in 0.35 s, fade out 0.6 s
-+	float a = ( flTime - s_newRoundTime ) / 0.35f;
-+	if( a > 1.0f ) a = 1.0f;
-+	if( s_hideTime )
-+	{
-+		const float o = 1.0f - ( flTime - s_hideTime ) / 0.6f;
-+		if( o <= 0.0f )
-+		{
-+			s_show = false;
-+			return;
-+		}
-+		if( o < a ) a = o;
-+	}
-+	if( gHUD.m_Scoreboard.ShouldDrawScoreboard( ))
-+		return;
-+
-+	int list[MAX_PLAYERS];
-+	int n = 0, totGiven = 0, totTaken = 0;
-+	for( int i = 1; i <= MAX_PLAYERS; i++ )
-+	{
-+		const dr_foe_t &f = s_last[i];
-+		if( !f.givenHits && !f.takenHits && !f.iKilled && !f.killedMe )
-+			continue;
-+		if( !g_PlayerInfoList[i].name || !g_PlayerInfoList[i].name[0] )
-+			continue;
-+		list[n++] = i;
-+		totGiven += f.given;
-+		totTaken += f.taken;
-+	}
-+	if( !n )
-+		return;
-+
-+	// most damage (dealt + taken) first
-+	for( int k = 1; k < n; k++ )
-+	{
-+		int v = list[k], b = k - 1;
-+		const int sv = s_last[v].given + s_last[v].taken;
-+		while( b >= 0 && s_last[list[b]].given + s_last[list[b]].taken < sv )
-+		{
-+			list[b + 1] = list[b];
-+			b--;
-+		}
-+		list[b + 1] = v;
-+	}
-+
-+	// ---- sizes ----
-+	const int bh = DR_TextH( true ), sh = DR_TextH( false );
-+	const int pad = bh * 3 / 4, rowH = bh + bh / 2;
-+	char buf[96], small[32];
-+	snprintf( small, sizeof( small ), " %s 10", Localize( "in" ));
-+	const int colW = DR_TextW( true, "100" ) + DR_TextW( false, small ) + pad;
-+	const int iconW = DR_SpriteW( "d_skull" ) > 0 ? DR_SpriteW( "d_skull" ) : bh;
-+	const int nameW = bh * 8;
-+	const int w = pad * 2 + iconW + 8 + nameW + colW * 2;
-+	const int h = pad + bh + 6 + sh + 6 + rowH * n + pad / 2;
-+	const int x = ScreenWidth - w - 16 - gHUD.SafeMargin(), y = ScreenHeight * 2 / 5 - h / 2;
-+	const int xr = x + w - pad, xGiven = xr - colW;
-+
-+	// ---- panel ----
-+	FillRGBABlend( x, y, w, h, 11, 17, 25, (int)( 225 * a ));
-+	FillRGBABlend( x, y, w, 2, 229, 163, 43, (int)( 255 * a ));
-+
-+	int ty = y + pad / 2 + 2;
-+	if( s_lastRound > 0 )
-+		snprintf( buf, sizeof( buf ), "%s %d  -  %s", Localize( "ROUND" ), s_lastRound, Localize( "DAMAGE" ));
-+	else
-+		snprintf( buf, sizeof( buf ), "%s", Localize( "DAMAGE" ));
-+	DR_Text( true, x + pad, ty, buf, 231, 235, 239, a );
-+	snprintf( buf, sizeof( buf ), "%d %s  -  %d %s", totGiven, Localize( "dealt" ), totTaken, Localize( "taken" ));
-+	DR_TextR( false, xr, ty + ( bh - sh ) / 2, buf, 184, 194, 206, a );
-+	ty += bh + 6;
-+
-+	DR_Text( false, x + pad, ty, Localize( "OPPONENT" ), 127, 138, 150, a );
-+	DR_TextR( false, xGiven, ty, Localize( "DEALT" ), 127, 138, 150, a );
-+	DR_TextR( false, xr, ty, Localize( "TAKEN" ), 127, 138, 150, a );
-+	ty += sh + 6;
-+
-+	for( int k = 0; k < n; k++ )
-+	{
-+		const int i = list[k];
-+		const dr_foe_t &f = s_last[i];
-+		const int mid = ty + rowH / 2, textY = mid - bh / 2, smallY = mid - sh / 2 + 1;
-+
-+		// row tint: orange = you killed him, red = he killed you
-+		if( f.killedMe )
-+			FillRGBABlend( x, ty, w, rowH, 226, 75, 74, (int)( 34 * a ));
-+		else if( f.iKilled )
-+			FillRGBABlend( x, ty, w, rowH, 229, 163, 43, (int)( 30 * a ));
-+
-+		int nx = x + pad;
-+		if( f.killedMe )
-+			DR_Sprite( "d_skull", nx, mid, 226, 75, 74, a );
-+		else if( f.iKilled )
-+			DR_Sprite( "d_skull", nx, mid, 229, 163, 43, a );
-+		else
-+			FillRGBABlend( nx + iconW / 2 - 2, mid - 2, 4, 4, 127, 138, 150, (int)( 200 * a ));
-+		nx += iconW + 8;
-+
-+		// name in the team color, shortened to its column
-+		int r, g, b;
-+		DR_NameColor( i, r, g, b );
-+		char name[64];
-+		snprintf( name, sizeof( name ), "%s", g_PlayerInfoList[i].name );
-+		const char *tag = f.killedMe ? Localize( "killed you" ) : NULL;
-+		const int tagW = tag ? DR_TextW( false, tag ) + 8 : 0;
-+		const int hsW = ( f.hsKill || f.hsDeath ) ? bh * 2 : 0;
-+		const int room = xGiven - colW + pad / 2 - nx - tagW - hsW;
-+		for( int len = (int)strlen( name ); len > 3 && DR_TextW( true, name ) > room; len-- )
-+		{
-+			name[len - 3] = '.'; name[len - 2] = '.'; name[len - 1] = 0;
-+		}
-+		DR_Text( true, nx, textY, name, r, g, b, a );
-+		int ex = nx + DR_TextW( true, name ) + 6;
-+		if( f.hsKill || f.hsDeath )
-+			ex += DR_Sprite( "d_headshot", ex, mid, f.hsDeath ? 240 : 229, f.hsDeath ? 149 : 163, f.hsDeath ? 149 : 43, a ) + 6;
-+		if( tag )
-+			DR_Text( false, ex, smallY, tag, 240, 149, 149, a );
-+
-+		// dealt / taken: big number, small "in N"
-+		for( int c = 0; c < 2; c++ )
-+		{
-+			const int dmg = c ? f.taken : f.given, hits = c ? f.takenHits : f.givenHits;
-+			const int right = c ? xr : xGiven;
-+			if( hits )
-+			{
-+				snprintf( small, sizeof( small ), " %s %d", Localize( "in" ), hits );
-+				DR_TextR( false, right, smallY, small, 127, 138, 150, a );
-+				snprintf( buf, sizeof( buf ), "%d", dmg );
-+				const int vr = c ? 240 : 231, vg = c ? 149 : 235, vb = c ? 149 : 239;
-+				DR_TextR( true, right - DR_TextW( false, small ), textY, buf, vr, vg, vb, a );
-+			}
-+			else
-+				DR_TextR( true, right, textY, "0", 90, 100, 112, a );
-+		}
-+		ty += rowH;
-+	}
-+}
 diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
-index 4a47e75..c7ba245 100644
+index 4a47e75..7bee5cb 100644
 --- a/cl_dll/death.cpp
 +++ b/cl_dll/death.cpp
-@@ -49,6 +49,7 @@ DeathNoticeItem rgDeathNoticeList[ MAX_DEATHNOTICES + 1 ];
- cvar_t *cl_killsound;
- cvar_t *cl_killsound_path;
- 
-+void DmgRecap_Death( int killer, int victim, int headshot );
- int CHudDeathNotice :: Init( void )
- {
- 	gHUD.AddHudElem( this );
-@@ -82,6 +83,21 @@ int CHudDeathNotice :: Draw( float flTime )
+@@ -82,6 +82,21 @@ int CHudDeathNotice :: Draw( float flTime )
  {
  	int x, y, r, g, b, i;
  
@@ -951,7 +327,7 @@ index 4a47e75..c7ba245 100644
  	for( i = 0; i < MAX_DEATHNOTICES; i++ )
  	{
  		if ( rgDeathNoticeList[i].iId == 0 )
-@@ -112,9 +128,11 @@ int CHudDeathNotice :: Draw( float flTime )
+@@ -112,9 +127,11 @@ int CHudDeathNotice :: Draw( float flTime )
  			}
  
  			int id = (rgDeathNoticeList[i].iId == -1) ? m_HUD_d_skull : rgDeathNoticeList[i].iId;
@@ -964,7 +340,7 @@ index 4a47e75..c7ba245 100644
  
  			if ( !rgDeathNoticeList[i].bSuicide )
  			{
-@@ -162,6 +180,8 @@ int CHudDeathNotice :: Draw( float flTime )
+@@ -162,6 +179,8 @@ int CHudDeathNotice :: Draw( float flTime )
  }
  
  // This message handler may be better off elsewhere
@@ -973,12 +349,11 @@ index 4a47e75..c7ba245 100644
  int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbuf )
  {
  	m_iFlags |= HUD_DRAW;
-@@ -179,6 +199,8 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
+@@ -179,6 +198,7 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
  	//if (gViewPort)
  	//	gViewPort->DeathMsg( killer, victim );
  	gHUD.m_Scoreboard.DeathMsg( killer, victim );
 +	RankedStats_OnDeath( killer, victim, headshot ); // CS:OPS: ranked match stats
-+	DmgRecap_Death( killer, victim, headshot ); // CS:OPS: round damage recap
  
  	gHUD.m_Spectator.DeathMessage(victim);
  	int i;
@@ -1189,46 +564,6 @@ index d04a538..a9ef71d 100644
  	HOOK_EVENT( deagle, FireDEAGLE );
  	HOOK_EVENT( decal_reset, DecalReset );
  	HOOK_EVENT( elite_left, FireEliteLeft );
-diff --git a/cl_dll/events/ev_cs16.cpp b/cl_dll/events/ev_cs16.cpp
-index 3fcef75..84f260f 100644
---- a/cl_dll/events/ev_cs16.cpp
-+++ b/cl_dll/events/ev_cs16.cpp
-@@ -568,6 +568,8 @@ EV_HLDM_FireBullets
- Go to the trouble of combining multiple pellets into a single damage call.
- ================
- */
-+void DmgRecap_LocalHit( int victim, int hitgroup, float distance, int walls, const float *pos );
-+
- void EV_HLDM_FireBullets(int idx,
- 						 float *forward, float *right, float *up,
- 						 int cShots,
-@@ -622,6 +624,7 @@ void EV_HLDM_FireBullets(int idx,
- 		// Now add in all of the players.
- 		gEngfuncs.pEventAPI->EV_SetSolidPlayers ( idx - 1 );
- 
-+		int hitVictim = 0; // CS:OPS: one hit per player and bullet (the trace goes on through him)
- 		while (iShotPenetration != 0)
- 		{
- 			if( gEngfuncs.PM_PointContents( vecShotSrc, NULL ) == CONTENTS_SOLID )
-@@ -633,6 +636,18 @@ void EV_HLDM_FireBullets(int idx,
- 
- 			float flCurrentDistance = tr.fraction * flDistance;
- 
-+			// CS:OPS: our bullet on a player, for the round damage recap
-+			if( EV_IsLocal( idx ) && tr.ent > 0 )
-+			{
-+				physent_t *pe = gEngfuncs.pEventAPI->EV_GetPhysent( tr.ent );
-+				if( pe && pe->player && pe->player != hitVictim )
-+				{
-+					hitVictim = pe->player;
-+					Vector d = Vector( tr.endpos ) - Vector( vecSrc );
-+					DmgRecap_LocalHit( pe->player, tr.hitgroup, d.Length(), iPenetration - iShotPenetration, tr.endpos );
-+				}
-+			}
-+
- 			if( flCurrentDistance == 0.0f )
- 			{
- 				break;
 diff --git a/cl_dll/events/event_ak47.cpp b/cl_dll/events/event_ak47.cpp
 index cc7f2de..b43119f 100644
 --- a/cl_dll/events/event_ak47.cpp
@@ -1749,28 +1084,10 @@ index aafc9d1..19cd33c 100644
  	EV_GetGunPosition( args, vecSrc, origin );
  	VectorCopy( forward, vecAiming );
 diff --git a/cl_dll/health.cpp b/cl_dll/health.cpp
-index 117e099..fa31685 100644
+index 117e099..5e10301 100644
 --- a/cl_dll/health.cpp
 +++ b/cl_dll/health.cpp
-@@ -142,6 +142,9 @@ int CHudHealth:: MsgFunc_Health(const char *pszName,  int iSize, void *pbuf )
- }
- 
- 
-+void DmgRecap_Received( int damage, const float *from );
-+void DmgRecap_HealthInfo( int idx, int oldHealth, int health );
-+
- int CHudHealth:: MsgFunc_Damage(const char *pszName,  int iSize, void *pbuf )
- {
- 	BufferReader reader( pszName, pbuf, iSize );
-@@ -156,6 +159,7 @@ int CHudHealth:: MsgFunc_Damage(const char *pszName,  int iSize, void *pbuf )
- 		vecFrom[i] = reader.ReadCoord();
- 
- 	UpdateTiles(gHUD.m_flTime, bitsDamage);
-+	DmgRecap_Received( damageTaken, vecFrom ); // CS:OPS: round damage recap
- 
- 	// Actually took damage?
- 	if ( damageTaken > 0 || armor > 0 )
-@@ -273,8 +277,14 @@ void CHudHealth::DrawHealthBar( float flTime )
+@@ -273,8 +273,14 @@ void CHudHealth::DrawHealthBar( float flTime )
  		HealthWidth = gHUD.GetSpriteRect(gHUD.m_HUD_number_0).Width();
  		int CrossWidth = gHUD.GetSpriteRect(m_HUD_cross).Width();
  
@@ -1787,17 +1104,6 @@ index 117e099..fa31685 100644
  
  		SPR_Set(gHUD.GetSprite(m_HUD_cross), r, g, b);
  		SPR_DrawAdditive(0, x, y, &gHUD.GetSpriteRect(m_HUD_cross));
-@@ -535,7 +545,10 @@ int CHudHealth::MsgFunc_HealthInfo( const char *pszName, int iSize, void *buf )
- 	int health = reader.ReadLong();
- 
- 	if ( idx >= 1 && idx <= MAX_PLAYERS )
-+	{
-+		DmgRecap_HealthInfo( idx, g_PlayerExtraInfo[idx].sb_health, health ); // CS:OPS: exact damage
- 		g_PlayerExtraInfo[idx].sb_health = health;
-+	}
- 
- 	return 1;
- }
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
 index 9ae956c..b4333d4 100644
 --- a/cl_dll/hud.cpp
@@ -1854,7 +1160,7 @@ index 9ae956c..b4333d4 100644
  	m_iRes = 640;
  
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 0047462..7e5292f 100644
+index 0047462..05903c2 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -38,6 +38,19 @@
@@ -1885,16 +1191,7 @@ index 0047462..7e5292f 100644
  	friend class WeaponsResource;
  	friend class HistoryResource;
  
-@@ -212,6 +226,8 @@ public:
- 	CHudUserCmd(Rebuy);
- 	CHudUserCmd(Autobuy);
- 
-+	int CurrentWeaponId() const; // CS:OPS (damage recap)
-+
- private:
- 	float m_fFade;
- 	RGBA  m_rgba;
-@@ -248,6 +264,7 @@ private:
+@@ -248,6 +262,7 @@ private:
  	cvar_t *xhair_size;
  	cvar_t *xhair_thick;
  	cvar_t *xhair_pad;
@@ -1902,7 +1199,7 @@ index 0047462..7e5292f 100644
  	cvar_t *xhair_dot;
  	cvar_t *xhair_t;
  	cvar_t *xhair_dynamic_scale;
-@@ -369,6 +386,8 @@ public:
+@@ -369,6 +384,8 @@ public:
  
  	int DrawScoreboard( float flTime );
  	int DrawTeams( float listslot );
@@ -1911,7 +1208,7 @@ index 0047462..7e5292f 100644
  	int DrawPlayers( float listslot, int nameoffset = 0, const char *team = NULL ); // returns the ypos where it finishes drawing
  
  	void DeathMsg( int killer, int victim );
-@@ -438,6 +457,11 @@ protected:
+@@ -438,6 +455,11 @@ protected:
  	cvar_t *hud_centerid;
  };
  
@@ -1923,7 +1220,7 @@ index 0047462..7e5292f 100644
  struct extra_player_info_t 
  {
  	short frags;
-@@ -581,6 +605,7 @@ private:
+@@ -581,6 +603,7 @@ private:
  //
  class CHudBattery: public CHudBase
  {
@@ -1931,7 +1228,7 @@ index 0047462..7e5292f 100644
  public:
  	int Init( void );
  	int VidInit( void );
-@@ -759,6 +784,7 @@ private:
+@@ -759,6 +782,7 @@ private:
  
  class CHudMoney : public CHudBase
  {
@@ -1939,7 +1236,7 @@ index 0047462..7e5292f 100644
  public:
  	int Init( void );
  	int VidInit( void );
-@@ -798,11 +824,16 @@ public:
+@@ -798,11 +822,16 @@ public:
  //
  class CHudTimer: public CHudBase
  {
@@ -1956,7 +1253,7 @@ index 0047462..7e5292f 100644
  	// set up the timer.
  	// [short]
  	CHudMsgFunc(RoundTime);
-@@ -811,6 +842,10 @@ public:
+@@ -811,6 +840,10 @@ public:
  	CHudMsgFunc(ShowTimer);
  
  	int m_right;
@@ -1967,7 +1264,7 @@ index 0047462..7e5292f 100644
  private:
  	int m_HUD_timer;
  	int m_iTime;
-@@ -902,6 +937,7 @@ private:
+@@ -902,6 +935,7 @@ private:
  	int m_iFlashAlpha;
  	float m_fFlashRate;
  	float m_fNextFlash;
@@ -1975,7 +1272,7 @@ index 0047462..7e5292f 100644
  };
  
  //
-@@ -1010,11 +1046,15 @@ public:
+@@ -1010,11 +1044,15 @@ public:
  
  	inline short GetCharWidth ( unsigned char ch )
  	{
@@ -1991,7 +1288,7 @@ index 0047462..7e5292f 100644
  		return m_scrinfo.iCharHeight;
  	}
  
-@@ -1059,9 +1099,32 @@ public:
+@@ -1059,9 +1097,32 @@ public:
  	cvar_t *cl_viewbob;
  
  	cvar_t* m_pCvarColor;
@@ -2024,7 +1321,7 @@ index 0047462..7e5292f 100644
  	HSPRITE m_hGasPuff;
  
  	int m_iFontHeight, m_iFontWidth;
-@@ -1156,6 +1219,7 @@ private:
+@@ -1156,6 +1217,7 @@ private:
  };
  
  extern CHud gHUD;
@@ -2558,30 +1855,6 @@ index cb15a19..e9c7264 100644
  	}
  	return 1;
  }
-diff --git a/cl_dll/hud/radio.cpp b/cl_dll/hud/radio.cpp
-index 3b7b646..3ebb658 100644
---- a/cl_dll/hud/radio.cpp
-+++ b/cl_dll/hud/radio.cpp
-@@ -52,6 +52,8 @@ void Broadcast( const char *msg, int pitch )
- 		gEngfuncs.pfnPlaySoundVoiceByName( msg, 1.0f, pitch );
- }
- 
-+void DmgRecap_RoundEnd( void );
-+
- int CHudRadio::MsgFunc_SendAudio( const char *pszName, int iSize, void *pbuf )
- {
- 	BufferReader reader( pszName, pbuf, iSize );
-@@ -62,6 +64,10 @@ int CHudRadio::MsgFunc_SendAudio( const char *pszName, int iSize, void *pbuf )
- 
- 	Broadcast( sentence, pitch );
- 
-+	// CS:OPS: round won / lost / draw: the round damage recap
-+	if( sentence && ( strstr( sentence, "MRAD_terwin" ) || strstr( sentence, "MRAD_ctwin" ) || strstr( sentence, "MRAD_rounddraw" )))
-+		DmgRecap_RoundEnd();
-+
- 	if( SenderID >= 1 && SenderID <= MAX_PLAYERS )
- 	{
- 		g_PlayerExtraInfo[SenderID].radarflashes = 22;
 diff --git a/cl_dll/hud/scenario.cpp b/cl_dll/hud/scenario.cpp
 index f088a47..eb39276 100644
 --- a/cl_dll/hud/scenario.cpp
@@ -3331,7 +2604,7 @@ index 598f8ea..e8e8533 100644
 +	return y;
 +}
 diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 31cdc06..9cbfe70 100644
+index 31cdc06..d1f6c8b 100644
 --- a/cl_dll/hud/timer.cpp
 +++ b/cl_dll/hud/timer.cpp
 @@ -38,6 +38,8 @@ version.
@@ -3343,7 +2616,7 @@ index 31cdc06..9cbfe70 100644
  int CHudTimer::Init()
  {
  	HOOK_MESSAGE( gHUD.m_Timer, RoundTime );
-@@ -88,52 +90,131 @@ int CHudTimer::Draw( float fTime )
+@@ -88,52 +90,128 @@ int CHudTimer::Draw( float fTime )
  
  	DrawUtils::ScaleColors( r, g, b, MIN_ALPHA );
  
@@ -3426,8 +2699,7 @@ index 31cdc06..9cbfe70 100644
 +	if( CVAR_GET_FLOAT( "hud_show_timer" ) != 0.0f ) // CS:OPS: the time can be hidden, the rest keeps its place
 +	{
 +		x = DrawUtils::DrawHudNumber2( x, y, false, minDigits, minutes, r, g, b );
- 
--	m_right = DrawUtils::DrawHudNumber2(x, y, true, 2, seconds, r, g, b);
++
 +		// Draw colon (":")
 +		FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
 +		FillRGBA(x + iColonWidth / 2, y + gHUD.m_iFontHeight - gHUD.m_iFontHeight / 4, 2, 2, r, g, b, 100);
@@ -3436,7 +2708,8 @@ index 31cdc06..9cbfe70 100644
 +		DrawUtils::DrawHudNumber2(x, y, true, 2, seconds, r, g, b);
 +	}
 +	m_right = ( ScreenWidth + totalWidth ) / 2;
-+
+ 
+-	m_right = DrawUtils::DrawHudNumber2(x, y, true, 2, seconds, r, g, b);
 +	DrawAliveCounts( ( ScreenWidth - totalWidth ) / 2, m_right, y );
 +	DrawTeamScore( y );
  
@@ -3445,11 +2718,8 @@ index 31cdc06..9cbfe70 100644
  
 +extern int g_iDemoRoundMark; // demobar.cpp
 +
-+void DmgRecap_RoundTime( void );
-+
  int CHudTimer::MsgFunc_RoundTime(const char *pszName, int iSize, void *pbuf)
  {
-+	DmgRecap_RoundTime(); // CS:OPS: the damage recap stays during the freeze time
  	BufferReader reader( pszName, pbuf, iSize );
 +	const int prevLeft = (int)( m_iTime + m_fStartTime - gHUD.m_flTime );
  	m_iTime = reader.ReadShort();
@@ -3493,7 +2763,7 @@ index 31cdc06..9cbfe70 100644
  #define UPDATE_BOTPROGRESS 0
  #define CREATE_BOTPROGRESS 1
  #define REMOVE_BOTPROGRESS 2
-@@ -266,3 +347,131 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
+@@ -266,3 +344,131 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
  
  	return 1;
  }
@@ -3949,24 +3219,19 @@ index 0000000..429a480
 +	}
 +}
 diff --git a/cl_dll/hud_msg.cpp b/cl_dll/hud_msg.cpp
-index cfd9b37..07a05c6 100644
+index cfd9b37..991f68f 100644
 --- a/cl_dll/hud_msg.cpp
 +++ b/cl_dll/hud_msg.cpp
-@@ -38,8 +38,12 @@ extern float g_flRoundTime;
+@@ -40,6 +40,7 @@ extern float g_flRoundTime;
  
- /// USER-DEFINED SERVER MESSAGE HANDLERS
- 
-+void DmgRecap_NewRound( void );
-+
  int CHud :: MsgFunc_ResetHUD(const char *pszName, int iSize, void *pbuf )
  {
-+	DmgRecap_NewRound(); // CS:OPS: round damage recap
 +
  	// clear all hud data
  	HUDLIST *pList = m_pHudList;
  
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..79cec2d 100644
+index 9901bba..9e0d615 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
 @@ -17,12 +17,45 @@
@@ -4015,12 +3280,7 @@ index 9901bba..79cec2d 100644
  
  #define MAX_LOGO_FRAMES 56
  
-@@ -81,13 +114,18 @@ void CHud::Think(void)
- // Redraw
- // step through the local data,  placing the appropriate graphics & text as appropriate
- // returns 1 if they've changed, 0 otherwise
-+void DmgRecap_Draw( float flTime );
- int CHud :: Redraw( float flTime, int intermission )
+@@ -85,9 +118,13 @@ int CHud :: Redraw( float flTime, int intermission )
  {
  	m_fOldTime = m_flTime;	// save time of previous redraw
  	m_flTime = flTime;
@@ -4034,7 +3294,7 @@ index 9901bba..79cec2d 100644
  	// Clock was reset, reset delta
  	if ( m_flTimeDelta < 0 )
  		m_flTimeDelta = 0;
-@@ -100,8 +138,22 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -100,8 +137,22 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	m_iIntermission = intermission;
  
@@ -4057,7 +3317,7 @@ index 9901bba..79cec2d 100644
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
  	{
  		for( HUDLIST *pList = m_pHudList; pList; pList = pList->pNext )
-@@ -122,6 +174,14 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -122,6 +173,14 @@ int CHud :: Redraw( float flTime, int intermission )
  		m_Scoreboard.Draw( flTime );
  	}
  
@@ -4072,12 +3332,11 @@ index 9901bba..79cec2d 100644
  	// are we in demo mode? do we need to draw the logo in the top corner?
  	if (m_iLogo)
  	{
-@@ -159,9 +219,163 @@ int CHud :: Redraw( float flTime, int intermission )
+@@ -159,9 +218,162 @@ int CHud :: Redraw( float flTime, int intermission )
  
  	g_accept_utf8 = !stricmp( cl_charset->string, "utf-8" );
  
 +	DrawFpsLimitNotice( flTime );
-+	DmgRecap_Draw( flTime ); // CS:OPS: round damage recap
 +	EditorExport( );
 +
  	return 1;
@@ -4236,7 +3495,7 @@ index 9901bba..79cec2d 100644
  void CHud::UpdateDefaultHUDColor()
  {
  	int r, g, b;
-@@ -175,8 +389,26 @@ void CHud::UpdateDefaultHUDColor()
+@@ -175,8 +387,26 @@ void CHud::UpdateDefaultHUDColor()
  		g = min(g, 255);
  		b = min(b, 255);
  
