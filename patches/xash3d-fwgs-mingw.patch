@@ -2148,6 +2148,32 @@ index fe5ece4..1ed1cca 100644
  		if( !cl.background )
  		{
  			if( cls.key_dest == key_console && FBitSet( ch->flags, FL_CHAN_LOCAL_SOUND ))
+diff --git a/engine/client/sound/s_stream.c b/engine/client/sound/s_stream.c
+index e74a4d2..c12ac7e 100644
+--- a/engine/client/sound/s_stream.c
++++ b/engine/client/sound/s_stream.c
+@@ -122,6 +122,10 @@ void S_StartBackgroundTrack( const char *introTrack, const char *mainTrack, int
+ 	Q_strncpy( s_bgTrack.current, introTrack, sizeof( s_bgTrack.current ));
+ 	memset( &musicfade, 0, sizeof( musicfade )); // clear any soundfade
+ 	s_bgTrack.source = cls.key_dest;
++	// CS:OPS: a track started while connecting or connected comes from the server (loading music,
++	// "mp3 play"): it belongs to the game even if the loading screen is up when it starts
++	if( cls.state != ca_disconnected )
++		s_bgTrack.source = key_game;
+ 
+ 	if( position != 0 )
+ 	{
+@@ -236,7 +240,9 @@ void S_StreamBackgroundTrack( void )
+ 	if( !cl.background )
+ 	{
+ 		// pause music by source type
+-		if( s_bgTrack.source == key_game && cls.key_dest == key_menu ) return;
++		// CS:OPS: the server's music plays to its end: the in-game panels (team, buy menu) and the
++		// menu no longer cut it (it stops on disconnect); only a menu track waits in the menu
++		if( s_bgTrack.source == key_game && cls.key_dest == key_menu && cls.state == ca_disconnected ) return;
+ 		if( s_bgTrack.source == key_menu && cls.key_dest != key_menu ) return;
+ 	}
+ 	else if( cls.key_dest == key_console )
 diff --git a/engine/client/vid_common.c b/engine/client/vid_common.c
 index aea8bb4..740a3d0 100644
 --- a/engine/client/vid_common.c
