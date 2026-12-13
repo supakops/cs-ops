@@ -2817,10 +2817,10 @@ index f25ef0e..e71f9e8 100644
  
  void Sys_RestoreCrashHandler( void )
 diff --git a/engine/platform/win32/sys_win.c b/engine/platform/win32/sys_win.c
-index 26f8fbb..c315425 100644
+index 26f8fbb..47edccb 100644
 --- a/engine/platform/win32/sys_win.c
 +++ b/engine/platform/win32/sys_win.c
-@@ -137,3 +137,49 @@ void Platform_MessageBox( const char *title, const char *message, qboolean paren
+@@ -137,3 +137,71 @@ void Platform_MessageBox( const char *title, const char *message, qboolean paren
  }
  #endif // XASH_MESSAGEBOX == MSGBOX_WIN32
  
@@ -2832,10 +2832,32 @@ index 26f8fbb..c315425 100644
 +as Counter-Strike (that stays the broker's job, out of this process): only the overlay's game id
 +is given in the environment. Off with -nosteamoverlay. Called before the window and OpenGL exist.
 +*/
++static CVAR_DEFINE_AUTO( steam_overlay, "1", FCVAR_ARCHIVE, "load the Steam overlay (Shift+Tab) when the game starts" );
++
++// the saved value of steam_overlay: config.cfg is read after the window exists, too late for the overlay
++static qboolean Win32_SteamOverlayWanted( void )
++{
++	fs_offset_t len = 0;
++	byte *cfg = FS_LoadFile( "config.cfg", &len, false );
++	qboolean on = true;
++	if( cfg )
++	{
++		const char *p = Q_strstr( (const char *)cfg, "steam_overlay \"" );
++		if( p && p[15] == '0' )
++			on = false;
++		Mem_Free( cfg );
++	}
++	return on;
++}
++
 +void Win32_LoadSteamOverlay( void )
 +{
++	Cvar_RegisterVariable( &steam_overlay );
++
 +	if( Sys_CheckParm( "-nosteamoverlay" ) || GetModuleHandleA( "GameOverlayRenderer.dll" ))
 +		return; // off, or already injected (game started from Steam)
++	if( !Win32_SteamOverlayWanted( ))
++		return; // Settings > Game > Steam overlay off
 +
 +	HKEY key;
 +	wchar_t steam[MAX_PATH];

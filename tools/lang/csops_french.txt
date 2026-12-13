@@ -553,5 +553,6 @@
 "Search"	"Rechercher"
 "Search a setting (radar, fov, sensitivity...)"	"Rechercher un paramètre (radar, fov, sensibilité...)"
 "No setting found"	"Aucun paramètre trouvé"
+"Steam overlay (Shift+Tab, at next game start)"	"Overlay Steam (Maj+Tab, au prochain démarrage du jeu)"
 }
 }

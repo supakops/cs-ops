@@ -3446,10 +3446,10 @@ index 0000000..8aaeb11
 +
 +#endif
 diff --git a/menus/GameOptions.cpp b/menus/GameOptions.cpp
-index 202e98b..29fc1e8 100644
+index 202e98b..706d260 100644
 --- a/menus/GameOptions.cpp
 +++ b/menus/GameOptions.cpp
-@@ -19,187 +19,137 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,187 +19,138 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -3563,6 +3563,7 @@ index 202e98b..29fc1e8 100644
 +	list.AddToggle( "Hide fake servers in the server browser", "ui_sb_hidefake", true );
 +	list.AddToggle( "Auto-buy ammo with weapons", "ui_cs_autofill", false );
 +	list.AddToggle( "Limit to 100 FPS on KZ / Bhop servers", "cl_kz_autofps", true ); // their plugins kick above 100 FPS
++	list.AddToggle( "Steam overlay (Shift+Tab, at next game start)", "steam_overlay", true ); // engine: loaded at start
 +
 +	list.AddHeader( "Accessibility" );
 +	list.AddToggle( "Colorblind team colors (orange / blue)", "cl_colorblind", false );
