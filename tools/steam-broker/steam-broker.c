@@ -2206,6 +2206,25 @@ static void Helper_Stop( void )
 	Log( "mm helper stopped" );
 }
 
+/* Steam shows friends the game started last: the matchmaking helper (AppID 480, Spacewar) is
+   started before Counter-Strike (AppID 10) registers, so friends see Counter-Strike. Waits for the
+   helper's Steam to be up (at most 3 s); without it Counter-Strike starts anyway. */
+static void Helper_StartFirst( void )
+{
+	if( helper.proc || !Helper_Start( ))
+		return;
+	char name[64];
+	snprintf( name, sizeof( name ), "Local\\csops_mm_ready_%lu", (unsigned long)GetProcessId( helper.proc ));
+	HANDLE ev = CreateEventA( NULL, TRUE, FALSE, name );
+	if( !ev )
+		return;
+	/* the helper may have been faster than us: it then found no event; Steam needs ~1 s anyway */
+	DWORD r = WaitForSingleObject( ev, 3000 );
+	CloseHandle( ev );
+	Log( r == WAIT_OBJECT_0 ? "mm helper ready, registering the game after it" : "mm helper not ready after 3 s, going on" );
+	Sleep( 200 ); /* a moment so Steam orders the two launches */
+}
+
 static void Helper_Poll( session_t *s )
 {
 	DWORD avail = 0, got = 0;
@@ -2553,6 +2572,14 @@ static int RunMMHelper( void )
 	if( steam.SetRichPresence )
 		steam.SetRichPresence( steam.friends, "cstest", "1" ); /* friends see we run the game */
 
+	/* tell the ticket broker Steam knows us now (it registers Counter-Strike after us, see Helper_StartFirst) */
+	{
+		char name[64];
+		snprintf( name, sizeof( name ), "Local\\csops_mm_ready_%lu", (unsigned long)GetCurrentProcessId( ));
+		HANDLE ev = OpenEventA( EVENT_MODIFY_STATE, FALSE, name );
+		if( ev ) { SetEvent( ev ); CloseHandle( ev ); }
+	}
+
 	/* relay callbacks must be in place before any peer can reach us */
 	if( steam.SetDebugOutput )
 		steam.SetDebugOutput( steam.netutils, 5 /* Msg */, Relay_DebugOutput );
@@ -2876,6 +2903,8 @@ static result_t HandleCommand( session_t *s, char *text )
 			snprintf( av_gamedir, sizeof( av_gamedir ), "%s", gamedir );
 		Log( "activating session for gamedir \"%s\" (AppID %d)", gamedir, app );
 		if( steam.app_id && steam.app_id != app ) { Log( "error: already initialized with another AppID" ); return RES_ERROR; }
+		if( !steam.app_id )
+			Helper_StartFirst( ); /* friends see the game, not Spacewar */
 		if( !steam.app_id && !SteamInit( app ))
 			return RES_ERROR;
 		s->state = ST_ACTIVE;
