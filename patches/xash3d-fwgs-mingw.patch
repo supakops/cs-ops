@@ -1656,6 +1656,58 @@ index 51b5def..e7c9359 100644
  	broker.state = SBRK_STATE_IDLE;
  	broker.socket = INVALID_SOCKET;
  	broker.rx_buffer_pos = 0;
+diff --git a/engine/client/cl_tent.c b/engine/client/cl_tent.c
+index 95c85f7..47b3b8d 100644
+--- a/engine/client/cl_tent.c
++++ b/engine/client/cl_tent.c
+@@ -23,6 +23,7 @@ GNU General Public License for more details.
+ #include "studio.h"
+ #include "wadfile.h"	// acess decal size
+ #include "sound.h"
++#include "library.h"
+ 
+ /*
+ ==============================================================
+@@ -1836,6 +1837,23 @@ CL_ParseTempEntity
+ handle temp-entity messages
+ ==============
+ */
++
++/*
++CS:OPS: a hit seen by the server (blood sprite, or the sparks of a helmet), passed to the client's
++round damage recap: it confirms the client's own predicted hits, the blood size gives the damage
++*/
++static void CL_CSOPS_HitEffect( const vec3_t pos, int kind, int scale )
++{
++	static void *inst;
++	static void (*fn)( const float *pos, int kind, int scale );
++	if( inst != clgame.hInstance )
++	{
++		inst = clgame.hInstance;
++		fn = inst ? (void (*)( const float *, int, int ))COM_GetProcAddress( inst, "CSOPS_HitEffect" ) : NULL;
++	}
++	if( fn ) fn( pos, kind, scale );
++}
++
+ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
+ {
+ 	sizebuf_t		buf, *pbuf;
+@@ -2082,6 +2100,7 @@ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
+ 		vel = (float)MSG_ReadShort( pbuf );
+ 		random = (float)MSG_ReadShort( pbuf );
+ 		R_StreakSplash( pos, pos2, color, count, vel, -random, random );
++		CL_CSOPS_HitEffect( pos, 2, 0 );
+ 		break;
+ 	case TE_DLIGHT:
+ 		dl = CL_AllocDlight( 0 );
+@@ -2279,6 +2298,7 @@ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
+ 		color = MSG_ReadByte( pbuf );
+ 		scale = (float)MSG_ReadByte( pbuf );
+ 		R_BloodSprite( pos, color, modelIndex, decalIndex, scale );
++		CL_CSOPS_HitEffect( pos, 1, (int)scale );
+ 		break;
+ 	case TE_PROJECTILE:
+ 		pos[0] = MSG_ReadCoord( pbuf );
 diff --git a/engine/client/cl_view.c b/engine/client/cl_view.c
 index b428096..4b74484 100644
 --- a/engine/client/cl_view.c

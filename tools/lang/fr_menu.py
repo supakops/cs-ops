@@ -233,5 +233,6 @@ FR = {
 'killed': 'tué',
 'killed you': "t'a tué",
 'damage / hits': 'dégâts / touches',
-'Round damage recap (on death and at round end)': 'Récap des dégâts du round (à la mort et en fin de round)',
+'Round damage recap (during the next freeze time)': 'Récap des dégâts du round (pendant le freezetime suivant)',
+'LAST ROUND': 'ROUND PRÉCÉDENT',
 }
