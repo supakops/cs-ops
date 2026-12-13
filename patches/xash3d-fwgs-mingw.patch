@@ -2322,7 +2322,7 @@ index 965ccc3..c63a0fd 100644
  //
  // munge.c
 diff --git a/engine/common/host.c b/engine/common/host.c
-index dc333c1..f495072 100644
+index dc333c1..638e2d7 100644
 --- a/engine/common/host.c
 +++ b/engine/common/host.c
 @@ -71,6 +71,7 @@ static CVAR_DEFINE_AUTO( sv_hibernate_when_empty, "1", 0, "lower CPU usage when
@@ -2431,7 +2431,21 @@ index dc333c1..f495072 100644
  	Cmd_AddCommand( "memlist", Mem_Stats_f, "prints memory pool information" );
  
  #if !XASH_DEDICATED
-@@ -1219,6 +1262,7 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+@@ -1207,6 +1250,13 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+ 	host.starttime = Platform_DoubleTime();
+ 
+ 	Host_InitCommon( argc, argv, progname, bChangeGame, exename, sizeof( exename ));
++#if XASH_WIN32 && !XASH_DEDICATED
++	{
++		void Win32_LoadSteamOverlay( void ); // CS:OPS: platform/win32/sys_win.c
++		if( !Host_IsDedicated( ))
++			Win32_LoadSteamOverlay( );
++	}
++#endif
+ 
+ 	// init commands and vars
+ 	if( host_developer.value >= DEV_EXTENDED )
+@@ -1219,6 +1269,7 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
  
  	Cvar_RegisterVariable( &host_allow_materials );
  	Cvar_RegisterVariable( &host_serverstate );
@@ -2439,7 +2453,7 @@ index dc333c1..f495072 100644
  	Cvar_RegisterVariable( &host_maxfps );
  	Cvar_RegisterVariable( &fps_override );
  	Cvar_RegisterVariable( &host_framerate );
-@@ -1253,6 +1297,9 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+@@ -1253,6 +1304,9 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
  	NET_InitMasters();
  	Netchan_Init();
  
@@ -2449,7 +2463,7 @@ index dc333c1..f495072 100644
  	// allow to change game from the console
  	if( pChangeGame != NULL && Sys_CanRestart( ))
  	{
-@@ -1314,6 +1361,9 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+@@ -1314,6 +1368,9 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
  		// exec all files from userconfig.d
  		Cbuf_AddText( "userconfigd\n" );
  		Cbuf_Execute();
@@ -2802,6 +2816,60 @@ index f25ef0e..e71f9e8 100644
  }
  
  void Sys_RestoreCrashHandler( void )
+diff --git a/engine/platform/win32/sys_win.c b/engine/platform/win32/sys_win.c
+index 26f8fbb..c315425 100644
+--- a/engine/platform/win32/sys_win.c
++++ b/engine/platform/win32/sys_win.c
+@@ -137,3 +137,49 @@ void Platform_MessageBox( const char *title, const char *message, qboolean paren
+ }
+ #endif // XASH_MESSAGEBOX == MSGBOX_WIN32
+ 
++
++/*
++CS:OPS: the Steam overlay (Shift+Tab) without adding the game to Steam as a non-Steam game.
++Loads Steam's own overlay renderer (GameOverlayRenderer.dll from the user's Steam folder, read
++only), as Steam does for the games it launches. The game process does not register with Steam
++as Counter-Strike (that stays the broker's job, out of this process): only the overlay's game id
++is given in the environment. Off with -nosteamoverlay. Called before the window and OpenGL exist.
++*/
++void Win32_LoadSteamOverlay( void )
++{
++	if( Sys_CheckParm( "-nosteamoverlay" ) || GetModuleHandleA( "GameOverlayRenderer.dll" ))
++		return; // off, or already injected (game started from Steam)
++
++	HKEY key;
++	wchar_t steam[MAX_PATH];
++	DWORD size = sizeof( steam ), type = 0;
++	if( RegOpenKeyExW( HKEY_CURRENT_USER, L"Software\\Valve\\Steam", 0, KEY_READ, &key ) != ERROR_SUCCESS )
++		return;
++	LONG r = RegQueryValueExW( key, L"SteamPath", NULL, &type, (BYTE *)steam, &size );
++	RegCloseKey( key );
++	if( r != ERROR_SUCCESS || type != REG_SZ )
++		return;
++	steam[MAX_PATH - 1] = 0;
++	for( wchar_t *c = steam; *c; c++ )
++		if( *c == L'/' ) *c = L'\\';
++
++	wchar_t dll[MAX_PATH], client[MAX_PATH];
++	_snwprintf( dll, MAX_PATH, L"%ls\\GameOverlayRenderer.dll", steam );
++	_snwprintf( client, MAX_PATH, L"%ls\\steamclient.dll", steam );
++	dll[MAX_PATH - 1] = client[MAX_PATH - 1] = 0;
++	if( GetFileAttributesW( dll ) == INVALID_FILE_ATTRIBUTES )
++		return;
++
++	// the game id the overlay works for: Counter-Strike (the broker runs it in Steam)
++	if( !GetEnvironmentVariableW( L"SteamGameId", NULL, 0 ))
++		SetEnvironmentVariableW( L"SteamGameId", L"10" );
++	if( !GetEnvironmentVariableW( L"SteamOverlayGameId", NULL, 0 ))
++		SetEnvironmentVariableW( L"SteamOverlayGameId", L"10" );
++	if( !GetEnvironmentVariableW( L"SteamClientDll", NULL, 0 ))
++		SetEnvironmentVariableW( L"SteamClientDll", client );
++
++	if( LoadLibraryW( dll ))
++		Con_Reportf( "Steam overlay loaded\n" );
++	else
++		Con_Reportf( "Steam overlay not loaded (error %lu)\n", (unsigned long)GetLastError( ));
++}
 diff --git a/engine/server/server.h b/engine/server/server.h
 index d61e51b..bc98e09 100644
 --- a/engine/server/server.h
