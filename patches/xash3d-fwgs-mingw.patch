@@ -1905,6 +1905,25 @@ index 9ca1f79..0de8b99 100644
  	cl.local.repredicting = repredicting;
  	cl.local.onground = -1;
  
+diff --git a/engine/client/dll_int/cl_render.c b/engine/client/dll_int/cl_render.c
+index 0552357..8703a64 100644
+--- a/engine/client/dll_int/cl_render.c
++++ b/engine/client/dll_int/cl_render.c
+@@ -171,7 +171,14 @@ intptr_t CL_RenderGetParm( const int parm, const int arg, const qboolean checkRe
+ 		case PARM_WATER_LEVEL:
+ 			return cl.local.waterlevel;
+ 		case PARM_LOCAL_HEALTH:
++		{
++			// CS:OPS: the weapon preview of the menu (client _vmp_weapon) shows a weapon on the
++			// menu map and while dead, where the renderer would draw none
++			convar_t *vmp = Cvar_FindVar( "_vmp_weapon" );
++			if( vmp && vmp->value > 0.0f && cl.local.health <= 0 )
++				return 1;
+ 			return cl.local.health;
++		}
+ 		case PARM_SINGLEPLAYER_GAME:
+ 			return Host_IsSinglePlayerGame();
+ 		case PARM_NUMENTITIES:
 diff --git a/engine/client/gamma.c b/engine/client/gamma.c
 index 65d340c..a1eaf30 100644
 --- a/engine/client/gamma.c
@@ -6532,10 +6551,36 @@ index 2e2fff6..bef76e2 100644
  		target   = 'xash3d', # hl.exe
  		use      = 'sdk_includes DL USER32 SHELL32 werror yy_thunks',
 diff --git a/ref/gl/gl_studio.c b/ref/gl/gl_studio.c
-index 39873fb..72b5b66 100644
+index 39873fb..424a3ed 100644
 --- a/ref/gl/gl_studio.c
 +++ b/ref/gl/gl_studio.c
-@@ -3322,6 +3322,7 @@ R_DrawViewModel
+@@ -3287,6 +3287,16 @@ void R_DrawStudioModel( cl_entity_t *e )
+ R_RunViewmodelEvents
+ =================
+ */
++// CS:OPS: the weapon preview of the menu (client cvar _vmp_weapon) is drawn even when the player is
++// dead or watching another one (the map behind the menu, spectating)
++static qboolean R_WeaponPreview( void )
++{
++	static cvar_t *vmp = NULL;
++	if( !vmp )
++		vmp = gEngfuncs.pfnGetCvarPointer( "_vmp_weapon" );
++	return vmp && vmp->value > 0.0f;
++}
++
+ void R_RunViewmodelEvents( void )
+ {
+ 	if( r_drawviewmodel->value == 0 )
+@@ -3296,7 +3306,7 @@ void R_RunViewmodelEvents( void )
+ 		return;
+ 
+ 	// ignore in thirdperson, camera view or client is died
+-	if( FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) || ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) <= 0 || !CL_IsViewEntityLocalPlayer())
++	if( FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) || (( ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) <= 0 || !CL_IsViewEntityLocalPlayer()) && !R_WeaponPreview( )))
+ 		return;
+ 
+ 	RI.currententity = tr.viewent;
+@@ -3322,6 +3332,7 @@ R_DrawViewModel
  void R_DrawViewModel( void )
  {
  	cl_entity_t	*view = tr.viewent;
@@ -6543,7 +6588,16 @@ index 39873fb..72b5b66 100644
  
  	R_GatherPlayerLight( view );
  
-@@ -3348,6 +3349,32 @@ void R_DrawViewModel( void )
+@@ -3332,7 +3343,7 @@ void R_DrawViewModel( void )
+ 		return;
+ 
+ 	// ignore in thirdperson, camera view or client is died
+-	if( FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) || ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) <= 0 || !CL_IsViewEntityLocalPlayer())
++	if( FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) || (( ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) <= 0 || !CL_IsViewEntityLocalPlayer()) && !R_WeaponPreview( )))
+ 		return;
+ 
+ 	tr.blend = CL_FxBlend( view ) / 255.0f;
+@@ -3348,6 +3359,32 @@ void R_DrawViewModel( void )
  	pglDepthRange( gldepthmin, gldepthmin + VIEWMODEL_DEPTH_RANGE * ( gldepthmax - gldepthmin ));
  	RI.currentmodel = RI.currententity->model;
  
@@ -6576,7 +6630,7 @@ index 39873fb..72b5b66 100644
  	switch( RI.currententity->model->type )
  	{
  	case mod_alias:
-@@ -3361,6 +3388,13 @@ void R_DrawViewModel( void )
+@@ -3361,6 +3398,13 @@ void R_DrawViewModel( void )
  
  	// restore depth range
  	pglDepthRange( gldepthmin, gldepthmax );

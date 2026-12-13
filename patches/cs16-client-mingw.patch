@@ -5071,7 +5071,7 @@ index 244d533..86be3d9 100644
  
  void Localize_Init( void )
 diff --git a/cl_dll/view.cpp b/cl_dll/view.cpp
-index b3a5651..581e063 100644
+index b3a5651..59c6149 100644
 --- a/cl_dll/view.cpp
 +++ b/cl_dll/view.cpp
 @@ -77,6 +77,7 @@ cvar_t	*v_centerspeed;
@@ -5082,7 +5082,179 @@ index b3a5651..581e063 100644
  cvar_t	*cl_bobup;
  cvar_t	*cl_waterdist;
  cvar_t	*cl_chasedist;
-@@ -955,6 +956,15 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
+@@ -676,6 +677,135 @@ void V_CalcViewModelLag( ref_params_t *pparams, Vector &origin, Vector &angles )
+ 	}
+ }
+ 
++// ---------------------------------------------------------------------------
++// CS:OPS: weapon preview of the menu (Settings > Weapon): a chosen weapon in the view, its
++// idle / draw / shoot / reload animations and a walk / run bob, also on the map hidden behind
++// the menu (the engine then lets the weapon be drawn, see PARM_LOCAL_HEALTH)
++// ---------------------------------------------------------------------------
++#include "studio.h"
++static cvar_t *vmp_weapon, *vmp_motion;
++static int s_vmpShoot, s_vmpReload;
++static const struct { const char *model, *shot; int idle, draw, shoot, reload; } s_vmpw[5] = {
++	{ NULL, NULL, 0, 0, 0, 0 },
++	{ "models/v_ak47.mdl", "weapons/ak47-1.wav", 0, 2, 3, 1 },
++	{ "models/v_m4a1.mdl", "weapons/m4a1_unsil-1.wav", 7, 12, 8, 11 },   // without silencer
++	{ "models/v_awp.mdl", "weapons/awp1.wav", 0, 5, 1, 4 },
++	{ "models/v_deagle.mdl", "weapons/deagle-2.wav", 0, 5, 1, 4 } };
++static int s_vmpCur, s_vmpIndex;
++static struct model_s *s_vmpModel;
++static float s_vmpEnd;
++static bool s_vmpIdle = true;
++
++static bool VMP_Active( void )
++{
++	return vmp_weapon && vmp_weapon->value >= 1.0f && vmp_weapon->value <= 4.0f;
++}
++
++static float VMP_SeqTime( int seq )
++{
++	studiohdr_t *h = s_vmpModel ? (studiohdr_t *)IEngineStudio.Mod_Extradata( s_vmpModel ) : NULL;
++	if( !h || seq < 0 || seq >= h->numseq )
++		return 1.0f;
++	mstudioseqdesc_t *d = (mstudioseqdesc_t *)((byte *)h + h->seqindex ) + seq;
++	return d->fps > 0.0f ? d->numframes / d->fps : 1.0f;
++}
++
++static void VMP_Play( int seq )
++{
++	gEngfuncs.pfnWeaponAnim( seq, 0 );
++	s_vmpEnd = gEngfuncs.GetClientTime() + VMP_SeqTime( seq );
++	s_vmpIdle = seq == s_vmpw[s_vmpCur].idle;
++}
++
++static void VMP_Shoot_f( void ) { s_vmpShoot = 1; }
++static void VMP_Reload_f( void ) { s_vmpReload = 1; }
++
++// walk / run speed for the bob while previewing
++static float VMP_Speed( void )
++{
++	const int m = vmp_motion ? (int)vmp_motion->value : 0;
++	return m == 1 ? 130.0f : ( m == 2 ? 250.0f : 0.0f );
++}
++
++static void VMP_Frame( cl_entity_t *view )
++{
++	if( !VMP_Active( ))
++	{
++		if( s_vmpCur )
++		{
++			s_vmpCur = 0;
++			s_vmpModel = NULL;
++			gEngfuncs.pfnWeaponAnim( 0, 0 ); // the real weapon gets back its idle
++		}
++		return;
++	}
++
++	const int w = (int)vmp_weapon->value;
++	if( w != s_vmpCur )
++	{
++		s_vmpCur = w;
++		s_vmpModel = gEngfuncs.CL_LoadModel( s_vmpw[w].model, &s_vmpIndex );
++		VMP_Play( s_vmpw[w].draw );
++	}
++	if( !view || !s_vmpModel )
++		return;
++
++	view->model = s_vmpModel;
++	view->curstate.modelindex = s_vmpIndex;
++	view->curstate.body = 0;
++	view->curstate.skin = 0;
++
++	if( s_vmpShoot )
++	{
++		VMP_Play( s_vmpw[w].shoot );
++		gEngfuncs.pfnPlaySoundByName( (char *)s_vmpw[w].shot, 1.0f );
++	}
++	else if( s_vmpReload )
++		VMP_Play( s_vmpw[w].reload );
++	else if( !s_vmpIdle && gEngfuncs.GetClientTime() > s_vmpEnd )
++		VMP_Play( s_vmpw[w].idle );
++	s_vmpShoot = s_vmpReload = 0;
++}
++
++// the preview weapon in front of the view when no weapon of ours is placed (spectating)
++static void VMP_PlaceInView( struct ref_params_s *pparams )
++{
++	cl_entity_t *view = gEngfuncs.GetViewModel();
++	if( !view )
++		return;
++
++	vec3_t f, r, u, simvel;
++	AngleVectors( pparams->viewangles, f, r, u );
++	VectorCopy( pparams->vieworg, view->origin );
++	VectorCopy( pparams->viewangles, view->angles );
++	view->angles[PITCH] = -pparams->viewangles[PITCH]; // as V_CalcGunAngle (studio pitch is inverted)
++
++	const int onground = pparams->onground;
++	VectorCopy( pparams->simvel, simvel );
++	pparams->simvel[0] = VMP_Speed(); pparams->simvel[1] = pparams->simvel[2] = 0.0f;
++	pparams->onground = 1;
++	const float bob = V_CalcBob( pparams );
++	VectorCopy( simvel, pparams->simvel );
++	pparams->onground = onground;
++
++	for( int i = 0; i < 3; i++ )
++		view->origin[i] += bob * 0.4f * f[i];
++	view->origin[2] += bob - 1.0f;
++	view->angles[YAW] -= bob * 0.5f;
++	view->angles[ROLL] -= bob * 1.0f;
++	view->angles[PITCH] -= bob * 0.3f;
++
++	const float ox = bound( -3.0f, viewmodel_offset_x->value, 3.0f );
++	const float oy = bound( -3.0f, viewmodel_offset_y->value, 3.0f );
++	const float oz = bound( -3.0f, viewmodel_offset_z->value, 3.0f );
++	for( int i = 0; i < 3; i++ )
++		view->origin[i] += r[i] * ox + f[i] * oy + u[i] * oz;
++
++	VectorCopy( view->angles, view->curstate.angles );
++	VectorCopy( view->angles, view->latched.prevangles );
++	VMP_Frame( view );
++}
++
+ /*
+ ==================
+ V_CalcRefdef
+@@ -711,7 +841,21 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
+ 
+ 	// transform the view offset by the model's matrix to get the offset from
+ 	// model origin for the view
+-	bob = V_CalcBob ( pparams );
++	if( VMP_Active( ))
++	{
++		// weapon preview: the bob of the chosen movement (idle / walk / run)
++		vec3_t simvel;
++		const int onground = pparams->onground;
++		VectorCopy( pparams->simvel, simvel );
++		const float speed = VMP_Speed();
++		pparams->simvel[0] = speed; pparams->simvel[1] = 0.0f; pparams->simvel[2] = 0.0f;
++		pparams->onground = 1;
++		bob = V_CalcBob( pparams );
++		VectorCopy( simvel, pparams->simvel );
++		pparams->onground = onground;
++	}
++	else
++		bob = V_CalcBob ( pparams );
+ 
+ 	// refresh position
+ 	VectorCopy ( pparams->simorg, pparams->vieworg );
+@@ -901,9 +1045,11 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
+ 	}
+ 
+ 	// Don't allow viewmodel, if we are in sniper scope
+-	if( gHUD.m_iFOV <= 40 )
++	if( gHUD.m_iFOV <= 40 && !VMP_Active( ))
+ 		view->model = NULL;
+ 
++	VMP_Frame( view );
++
+ 	// Add in the punchangle, if any
+ 	pparams->viewangles = pparams->viewangles + pparams->punchangle;
+ 
+@@ -955,6 +1101,15 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
  	V_CalcQuakeGuns();
  	V_CalcViewModelLag( pparams, view->origin, view->angles );
  
@@ -5098,7 +5270,7 @@ index b3a5651..581e063 100644
  	// Smooth out whole view in multiplayer when on trains, lifts
  	if ( cl_vsmoothing && cl_vsmoothing->value && ( pparams->smoothing && ( pparams->maxclients > 1 ) ) )
  	{
-@@ -1845,8 +1855,199 @@ void V_CalcThirdPersonRefdef( ref_params_t *pparams )
+@@ -1845,8 +2000,199 @@ void V_CalcThirdPersonRefdef( ref_params_t *pparams )
  	ent->latched.prevangles[PITCH] = pitch;
  }
  
@@ -5298,10 +5470,28 @@ index b3a5651..581e063 100644
  	// intermission / finale rendering
  	if ( pparams->intermission )
  	{
-@@ -1885,9 +2086,16 @@ void V_Init (void)
- 	cl_bobcycle			= gEngfuncs.pfnRegisterVariable( "cl_bobcycle","0.8", 0 );// best default for my experimental gun wag (sjb)
+@@ -1855,6 +2201,8 @@ void DLLEXPORT V_CalcRefdef( struct ref_params_s *pparams )
+ 	else if ( g_iUser1 )	// g_iUser true if in spectator mode
+ 	{
+ 		V_CalcSpectatorRefdef ( pparams );
++		if( VMP_Active( ))
++			VMP_PlaceInView( pparams ); // weapon preview while watching (or on the map behind the menu)
+ 	}
+ 	else if ( CL_IsThirdPerson() )
+ 	{
+@@ -1882,12 +2230,23 @@ void V_Init (void)
+ 	v_centermove		= gEngfuncs.pfnRegisterVariable( "v_centermove", "0.15", 0 );
+ 	v_centerspeed		= gEngfuncs.pfnRegisterVariable( "v_centerspeed","500", 0 );
+ 
+-	cl_bobcycle			= gEngfuncs.pfnRegisterVariable( "cl_bobcycle","0.8", 0 );// best default for my experimental gun wag (sjb)
++	cl_bobcycle			= gEngfuncs.pfnRegisterVariable( "cl_bobcycle","0.8", FCVAR_ARCHIVE );// best default for my experimental gun wag (sjb)
  	cl_bob				= gEngfuncs.pfnRegisterVariable( "cl_bob","0.01", FCVAR_ARCHIVE );// best default for my experimental gun wag (sjb)
- 	cl_bobup			= gEngfuncs.pfnRegisterVariable( "cl_bobup","0.5", 0 );
+-	cl_bobup			= gEngfuncs.pfnRegisterVariable( "cl_bobup","0.5", 0 );
++	cl_bobup			= gEngfuncs.pfnRegisterVariable( "cl_bobup","0.5", FCVAR_ARCHIVE );
++	vmp_weapon			= gEngfuncs.pfnRegisterVariable( "_vmp_weapon", "0", 0 );
++	vmp_motion			= gEngfuncs.pfnRegisterVariable( "_vmp_motion", "0", 0 );
++	gEngfuncs.pfnAddCommand( "vmp_shoot", VMP_Shoot_f );
++	gEngfuncs.pfnAddCommand( "vmp_reload", VMP_Reload_f );
 +	// weapon position and field of view (0 = classic CS 1.6); the fov is used by the renderer (ref_gl)
 +	viewmodel_fov      = gEngfuncs.pfnRegisterVariable( "viewmodel_fov", "0", FCVAR_ARCHIVE );
 +	viewmodel_offset_x = gEngfuncs.pfnRegisterVariable( "viewmodel_offset_x", "0", FCVAR_ARCHIVE );

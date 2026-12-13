@@ -93,7 +93,7 @@ index db9e8bd..a71794c 100755
  	ui_background_stretch = EngFuncs::CvarRegister( "ui_background_stretch", "0", FCVAR_ARCHIVE );
  	ui_logohorizontal = EngFuncs::CvarRegister( "ui_logohorizontal", "0", FCVAR_ARCHIVE );
 diff --git a/BaseMenu.h b/BaseMenu.h
-index 31d9107..03118f6 100755
+index 31d9107..aff1d99 100755
 --- a/BaseMenu.h
 +++ b/BaseMenu.h
 @@ -291,27 +291,23 @@ void UI_LanGame_Menu( void );
@@ -132,15 +132,16 @@ index 31d9107..03118f6 100755
  bool UI_AdvUserOptions_IsAvailable( void );
  void UI_AdvUserOptions_Menu( void );
  bool UI_AdvServerOptions_IsAvailable( void );
-@@ -321,6 +317,7 @@ void UI_InputDevices_Menu( void );
+@@ -321,6 +317,8 @@ void UI_InputDevices_Menu( void );
  void UI_OpenUpdatePage(bool engine , bool preferstore);
  
  void UI_Crosshair_Menu( void );
 +void UI_Hud_Menu( void );
++void UI_Weapon_Menu( void );
  
  //
  //-----------------------------------------------------
-@@ -332,17 +329,6 @@ public:
+@@ -332,17 +330,6 @@ public:
  	gameinfo2_t m_gameinfo;
  };
  
@@ -5869,10 +5870,10 @@ index 3f1fa58..348a46e 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..e44d56c
+index 0000000..203da88
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,422 @@
+@@ -0,0 +1,423 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -6095,7 +6096,7 @@ index 0000000..e44d56c
 +// Settings pages: every page of the settings area (controls, audio, video, crosshair,
 +// profile...) shares the same top bar and a tab bar to jump between them.
 +// ---------------------------------------------------------------------------
-+enum { MMTAB_VIDEO = 0, MMTAB_AUDIO, MMTAB_GAME, MMTAB_CONTROLS, MMTAB_CROSSHAIR, MMTAB_HUD, MMTAB_PROFILE, MMTAB_TRAINING, MMTAB_COUNT };
++enum { MMTAB_VIDEO = 0, MMTAB_AUDIO, MMTAB_GAME, MMTAB_CONTROLS, MMTAB_CROSSHAIR, MMTAB_HUD, MMTAB_WEAPON, MMTAB_PROFILE, MMTAB_TRAINING, MMTAB_COUNT };
 +
 +static inline bool MM_HasTraining()
 +{
@@ -6112,6 +6113,7 @@ index 0000000..e44d56c
 +	case MMTAB_CONTROLS: UI_Controls_Menu(); break;
 +	case MMTAB_CROSSHAIR: UI_Crosshair_Menu(); break;
 +	case MMTAB_HUD: UI_Hud_Menu(); break;
++	case MMTAB_WEAPON: UI_Weapon_Menu(); break;
 +	case MMTAB_PROFILE: UI_PlayerSetup_Menu(); break;
 +	case MMTAB_TRAINING:
 +		UI_PrepareSingleplayerGame( 1 );
@@ -6240,8 +6242,8 @@ index 0000000..e44d56c
 +// Call at the very beginning of _Init of a settings page, before any other AddItem.
 +static inline void UI_ModernChrome( CMenuFramework *fw, int tab )
 +{
-+	static const char *names[MMTAB_COUNT] = { "Video", "Audio", "Game", "Controls", "Crosshair", "HUD", "Profile", "Training" };
-+		static const int widths[MMTAB_COUNT] = { 95, 95, 90, 135, 140, 80, 110, 115 };
++	static const char *names[MMTAB_COUNT] = { "Video", "Audio", "Game", "Controls", "Crosshair", "HUD", "Weapon", "Profile", "Training" };
++		static const int widths[MMTAB_COUNT] = { 95, 95, 90, 135, 140, 80, 110, 110, 115 };
 +
 +	fw->settingsTab = tab;
 +	fw->modernChrome = true;
@@ -12857,10 +12859,10 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..cf0b37c 100644
+index c8713a1..fb550ad 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
-@@ -19,35 +19,235 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,35 +19,194 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -12948,11 +12950,9 @@ index c8713a1..cf0b37c 100644
 +}
 +
 +void CMenuVideo::Draw()
- {
--	if( !menu_video->WasInit() )
++{
 +	if( confirming )
- 	{
--		menu_video->banner.SetPicture( ART_BANNER );
++	{
 +		const int left = ( deadline - uiStatic.realTime ) / 1000 + 1;
 +		if( left <= 0 )
 +		{
@@ -12969,39 +12969,10 @@ index c8713a1..cf0b37c 100644
 +	CMenuSettingsPage::Draw();
 +}
 +
- 
--		menu_video->AddItem( menu_video->banner );
--		menu_video->AddButton( L( "Video options" ), L( "Set video options such as screen size, gamma and image quality." ), PC_VID_OPT, UI_VidOptions_Menu, QMF_NOTIFY );
--		menu_video->AddButton( L( "Video modes" ), L( "Set video modes and configure 3D accelerators." ), PC_VID_MODES, UI_VidModes_Menu, QMF_NOTIFY );
--		menu_video->AddButton( L( "Done" ), L( "Go back to the previous menu." ), PC_DONE, VoidCb( &CMenuFramework::Hide ), QMF_NOTIFY );
-+// weapon view presets: fov, x, y, z
-+static const float s_vmPresets[3][4] = { { 0, 0, 0, 0 }, { 68, 1.5f, 0, -1.0f }, { 54, 0.5f, -1.0f, -1.0f } };
-+static float GetViewmodelPreset()
-+{
-+	const float v[4] = { EngFuncs::GetCvarFloat( "viewmodel_fov" ), EngFuncs::GetCvarFloat( "viewmodel_offset_x" ),
-+		EngFuncs::GetCvarFloat( "viewmodel_offset_y" ), EngFuncs::GetCvarFloat( "viewmodel_offset_z" ) };
-+	for( int p = 0; p < 3; p++ )
-+	{
-+		bool same = true;
-+		for( int k = 0; k < 4; k++ )
-+			if( fabsf( v[k] - s_vmPresets[p][k] ) > 0.01f ) same = false;
-+		if( same ) return (float)p;
-+	}
-+	return 3.0f;
-+}
-+static void SetViewmodelPreset( float v )
-+{
-+	const int p = (int)v;
-+	if( p < 0 || p > 2 )
-+		return; // Custom: the sliders below
-+	EngFuncs::CvarSetValue( "viewmodel_fov", s_vmPresets[p][0] );
-+	EngFuncs::CvarSetValue( "viewmodel_offset_x", s_vmPresets[p][1] );
-+	EngFuncs::CvarSetValue( "viewmodel_offset_y", s_vmPresets[p][2] );
-+	EngFuncs::CvarSetValue( "viewmodel_offset_z", s_vmPresets[p][3] );
-+}
 +
 +void CMenuVideo::_Init()
-+{
+ {
+-	if( !menu_video->WasInit() )
 +	typedef CMenuSettingsList L;
 +	CMenuSettingsList::Row *r;
 +
@@ -13033,14 +13004,14 @@ index c8713a1..cf0b37c 100644
 +	r = list.AddChoice( "Resolution", "vid_mode", 0 );
 +	r->set = SetVidMode;
 +	for( int i = 0; ; i++ )
-+	{
+ 	{
+-		menu_video->banner.SetPicture( ART_BANNER );
 +		const char *mode = EngFuncs::GetModeString( i );
 +		if( !mode )
 +			break;
 +		L::AddOption( r, mode, i );
- 	}
- 
--	menu_video->Show();
++	}
++
 +	list.AddToggle( "Vertical sync", "gl_vsync", false );
 +
 +	r = list.AddChoice( "FPS limit", "fps_max", 144 );
@@ -13067,7 +13038,11 @@ index c8713a1..cf0b37c 100644
 +	L::AddOption( r, "2x", 2 );
 +	L::AddOption( r, "4x", 4 );
 +	L::AddOption( r, "8x", 8 );
-+
+ 
+-		menu_video->AddItem( menu_video->banner );
+-		menu_video->AddButton( L( "Video options" ), L( "Set video options such as screen size, gamma and image quality." ), PC_VID_OPT, UI_VidOptions_Menu, QMF_NOTIFY );
+-		menu_video->AddButton( L( "Video modes" ), L( "Set video modes and configure 3D accelerators." ), PC_VID_MODES, UI_VidModes_Menu, QMF_NOTIFY );
+-		menu_video->AddButton( L( "Done" ), L( "Go back to the previous menu." ), PC_DONE, VoidCb( &CMenuFramework::Hide ), QMF_NOTIFY );
 +	r = list.AddChoice( "Anisotropic filtering", "gl_anisotropy", 1 );
 +	L::AddOption( r, "Off", 1 );
 +	L::AddOption( r, "2x", 2 );
@@ -13085,24 +13060,10 @@ index c8713a1..cf0b37c 100644
 +	{
 +		list.AddToggle( "Water ripples", "r_ripple", false );
 +		list.AddToggle( "Overbright lighting", "gl_overbright", false );
-+	}
-+
-+	// weapon view: viewmodel_fov / viewmodel_offset_x,y,z (client + renderer), presets like CS:GO
-+	list.AddHeader( "Weapon view" );
-+	r = list.AddChoice( "Weapon hand", "cl_righthand", 1 ); // was in Settings > Game
-+	L::AddOption( r, "Left", 0 );
-+	L::AddOption( r, "Right", 1 );
-+	r = list.AddChoice( "Weapon position", "viewmodel_fov", 0 );
-+	L::AddOption( r, "Classic", 0 );
-+	L::AddOption( r, "Desktop", 1 );
-+	L::AddOption( r, "Couch", 2 );
-+	L::AddOption( r, "Custom", 3 );
-+	r->get = GetViewmodelPreset;
-+	r->set = SetViewmodelPreset;
-+	list.AddSlider( "Weapon FOV (0 = classic)", "viewmodel_fov", 0, 110, 1, 0, 0 );
-+	list.AddSlider( "Weapon offset X (right)", "viewmodel_offset_x", -3, 3, 0.25f, 2, 0 );
-+	list.AddSlider( "Weapon offset Y (forward)", "viewmodel_offset_y", -3, 3, 0.25f, 2, 0 );
-+	list.AddSlider( "Weapon offset Z (up)", "viewmodel_offset_z", -3, 3, 0.25f, 2, 0 );
+ 	}
+ 
+-	menu_video->Show();
++	// the weapon view has its own page (Settings > Weapon, live preview)
 +
 +	EndPage();
 +
@@ -13939,6 +13900,266 @@ index 69dd50a..0000000
 -}
 -
 -ADD_MENU( menu_vidoptions, CMenuVidOptions, UI_VidOptions_Menu );
+diff --git a/menus/Weapon.cpp b/menus/Weapon.cpp
+new file mode 100644
+index 0000000..6b3ae51
+--- /dev/null
++++ b/menus/Weapon.cpp
+@@ -0,0 +1,254 @@
++/*
++Weapon.cpp -- CS:OPS Settings > Weapon: the weapon in the view (hand, position, FOV, offsets, bob,
++sway), seen live: the panel on the side opposite to the weapon, the game behind it (in a game, or
++the map kept running behind the menu), and a preview weapon (AK-47, M4A1, AWP, Desert Eagle) that
++can idle, walk, run, shoot and reload (client: _vmp_weapon, _vmp_motion, vmp_shoot, vmp_reload).
++*/
++
++#include "Framework.h"
++#include "SettingsList.h"
++#include "ModernUI.h"
++#include "Utils.h"
++
++// weapon view presets: fov, x, y, z (moved here from Settings > Video)
++static const float s_vmPresets[3][4] = { { 0, 0, 0, 0 }, { 68, 1.5f, 0, -1.0f }, { 54, 0.5f, -1.0f, -1.0f } };
++static float GetViewmodelPreset()
++{
++	const float v[4] = { EngFuncs::GetCvarFloat( "viewmodel_fov" ), EngFuncs::GetCvarFloat( "viewmodel_offset_x" ),
++		EngFuncs::GetCvarFloat( "viewmodel_offset_y" ), EngFuncs::GetCvarFloat( "viewmodel_offset_z" ) };
++	for( int p = 0; p < 3; p++ )
++	{
++		bool same = true;
++		for( int k = 0; k < 4; k++ )
++			if( fabsf( v[k] - s_vmPresets[p][k] ) > 0.01f ) same = false;
++		if( same ) return (float)p;
++	}
++	return 3.0f;
++}
++static void SetViewmodelPreset( float v )
++{
++	const int p = (int)v;
++	if( p < 0 || p > 2 )
++		return; // Custom: the sliders below
++	EngFuncs::CvarSetValue( "viewmodel_fov", s_vmPresets[p][0] );
++	EngFuncs::CvarSetValue( "viewmodel_offset_x", s_vmPresets[p][1] );
++	EngFuncs::CvarSetValue( "viewmodel_offset_y", s_vmPresets[p][2] );
++	EngFuncs::CvarSetValue( "viewmodel_offset_z", s_vmPresets[p][3] );
++}
++
++class CMenuWeapon : public CMenuSettingsPage
++{
++public:
++	CMenuWeapon() : CMenuSettingsPage( "CMenuWeapon" ) { }
++	void Draw() override;
++	bool KeyDown( int key ) override;
++	void Show() override;
++	void Hide() override;
++
++private:
++	void _Init() override;
++	void Layout();
++	void SetPreview( bool on );
++
++	CMenuModernButton btnClose;
++	bool open = false, live = false;
++	int weapon = 1, motion = 0;       // preview choices (kept while the game runs)
++	int px = 24;                       // panel, virtual units
++	static const int PW = 480, PY0 = MM_BAR_H + MM_TAB_H + 8, PREV = 118, LH = 430, BH = 40;
++
++	struct Hit { int x, y, w, h, id; };
++	Hit hits[16];
++	int nhits = 0;
++	void Chip( int vx, int vy, int vw, int vh, const char *label, bool sel, int id, bool action = false );
++	enum { ID_WEAPON0 = 1, ID_MOTION0 = 10, ID_SHOOT = 20, ID_RELOAD };
++};
++
++void CMenuWeapon::SetPreview( bool on )
++{
++	// in a game, or on the map kept running behind the menu: the game is seen behind the page
++	const bool menuMap = EngFuncs::ClientInGame() && EngFuncs::GetCvarFloat( "cl_background" ) != 0.0f;
++	const bool show = on && ( CL_IsActive() || menuMap );
++	g_uiSeeThrough = show;
++	live = show;
++
++	// the engine renders the world behind the menu: in a game with its HUD (1), on the menu map without (3)
++	const float mode = !show ? 0.0f : ( menuMap ? 3.0f : 1.0f );
++	if( EngFuncs::GetCvarFloat( "hud_editor" ) != mode )
++		EngFuncs::CvarSetValue( "hud_editor", mode );
++
++	const float w = show ? (float)weapon : 0.0f;
++	if( EngFuncs::GetCvarFloat( "_vmp_weapon" ) != w )
++		EngFuncs::CvarSetValue( "_vmp_weapon", w );
++	if( EngFuncs::GetCvarFloat( "_vmp_motion" ) != ( show ? motion : 0 ))
++		EngFuncs::CvarSetValue( "_vmp_motion", show ? (float)motion : 0.0f );
++}
++
++void CMenuWeapon::Show()
++{
++	CMenuSettingsPage::Show();
++	open = true;
++	SetPreview( true );
++}
++
++void CMenuWeapon::Hide()
++{
++	open = false;
++	// changes are seen live: leaving without applying puts the old values back
++	if( list.Dirty( ))
++		list.Discard();
++	SetPreview( false );
++	CMenuSettingsPage::Hide();
++}
++
++void CMenuWeapon::Layout()
++{
++	// the panel on the side opposite to the weapon
++	const float vw = ( ScreenWidth - 2 * uiStatic.xOffset ) / uiStatic.scaleX;
++	const bool rightHand = EngFuncs::GetCvarFloat( "cl_righthand" ) != 0.0f;
++	px = rightHand ? 24 : (int)( vw - 24 - PW );
++
++	list.LX = px + 20;
++	list.LW = PW - 40;
++	list.SetRect( 0, PY0 + PREV, (int)vw, LH );
++	list.CalcPosition(); list.CalcSizes();
++
++	CMenuModernButton *b[4] = { &btnReset, &btnDiscard, &btnApply, &btnClose };
++	const int gap = 8, bw = ( PW - 40 - gap * 3 ) / 4, by = PY0 + PREV + LH + 10;
++	for( int i = 0; i < 4; i++ )
++	{
++		b[i]->SetRect( px + 20 + i * ( bw + gap ), by, bw, BH );
++		b[i]->CalcPosition(); b[i]->CalcSizes();
++	}
++}
++
++void CMenuWeapon::Chip( int vx, int vy, int vw, int vh, const char *label, bool sel, int id, bool action )
++{
++	const int x = MM_X( vx ), y = MM_Y( vy ), w = (int)( vw * uiStatic.scaleX ), h = (int)( vh * uiStatic.scaleY );
++	const bool hot = live && UI_CursorInRect( x, y, w, h );
++	unsigned int bg = sel ? 0xFF233140U : ( hot ? MM_PANEL_HOT : 0xFF141C25U );
++	if( action )
++		bg = hot ? MM_ACCENT_HOT : MM_ACCENT;
++	UI_FillRect( x, y, w, h, live ? bg : 0x80141C25U );
++	if( !action )
++		UI_DrawRectangle( x, y, w, h, sel ? MM_ACCENT : ( hot ? MM_MUTED : MM_SEP ));
++	char text[64];
++	MM_Upper( L( label ), text, sizeof( text ));
++	UI_DrawString( uiStatic.hDefaultFont, x + 4, y, w - 8, h, text, action ? 0xFF101318U : ( sel ? MM_ACCENT : MM_TEXT ),
++		(int)( 15 * uiStatic.scaleY ), QM_CENTER, ETF_NO_WRAP );
++	if( nhits < 16 )
++	{
++		Hit &t = hits[nhits++];
++		t.x = x; t.y = y; t.w = w; t.h = h; t.id = id;
++	}
++}
++
++void CMenuWeapon::Draw()
++{
++	SetPreview( open ); // still drawn while it fades out: the preview is turned off by Hide
++	Layout();
++	nhits = 0;
++
++	// the panel
++	const float sx = uiStatic.scaleX, sy = uiStatic.scaleY;
++	const int x = MM_X( px ), w = (int)( PW * sx ), y = MM_Y( PY0 ), h = MM_Y( PY0 + PREV + LH + BH + 20 ) - y;
++	UI_FillRect( x, y, w, h, live ? 0xE60C1117U : 0xF00C1117U );
++	UI_FillRect( x, y, w, 2, MM_ACCENT );
++	UI_DrawRectangle( x, y, w, h, 0x30FFFFFFU );
++
++	// preview controls
++	UI_DrawString( uiStatic.hBoldFont, x + (int)( 20 * sx ), y + (int)( 8 * sy ), w, (int)( 26 * sy ), L( "PREVIEW" ), MM_MUTED,
++		(int)( 16 * sy ), QM_LEFT, ETF_NO_WRAP );
++	if( !live )
++		UI_DrawString( uiStatic.hDefaultFont, x + (int)( 120 * sx ), y + (int)( 8 * sy ), w - (int)( 140 * sx ), (int)( 26 * sy ),
++			L( "Shown in a game, or once the map behind the menu is loaded" ), MM_MUTED, (int)( 14 * sy ), QM_RIGHT, ETF_NO_WRAP );
++
++	static const char *weapons[4] = { "AK-47", "M4A1", "AWP", "Desert Eagle" };
++	const int cw = ( PW - 40 - 3 * 8 ) / 4;
++	for( int i = 0; i < 4; i++ )
++		Chip( px + 20 + i * ( cw + 8 ), PY0 + 36, cw, 32, weapons[i], weapon == i + 1, ID_WEAPON0 + i );
++
++	static const char *motions[3] = { "Idle", "Walk", "Run" };
++	const int mw = 70;
++	for( int i = 0; i < 3; i++ )
++		Chip( px + 20 + i * ( mw + 6 ), PY0 + 76, mw, 32, motions[i], motion == i, ID_MOTION0 + i );
++	const int aw = ( PW - 40 - 3 * ( mw + 6 ) - 12 - 8 ) / 2;
++	const int ax = px + 20 + 3 * ( mw + 6 ) + 12;
++	Chip( ax, PY0 + 76, aw, 32, "Shoot", false, ID_SHOOT, true );
++	Chip( ax + aw + 8, PY0 + 76, aw, 32, "Reload", false, ID_RELOAD, true );
++
++	CMenuSettingsPage::Draw();
++}
++
++bool CMenuWeapon::KeyDown( int key )
++{
++	if( key == K_MOUSE1 && live && list.openRow < 0 )
++	{
++		for( int i = 0; i < nhits; i++ )
++		{
++			const Hit &t = hits[i];
++			if( !UI_CursorInRect( t.x, t.y, t.w, t.h ))
++				continue;
++			if( t.id >= ID_WEAPON0 && t.id < ID_WEAPON0 + 4 )
++				weapon = t.id - ID_WEAPON0 + 1;
++			else if( t.id >= ID_MOTION0 && t.id < ID_MOTION0 + 3 )
++				motion = t.id - ID_MOTION0;
++			else if( t.id == ID_SHOOT )
++				EngFuncs::ClientCmd( false, "vmp_shoot\n" );
++			else if( t.id == ID_RELOAD )
++				EngFuncs::ClientCmd( false, "vmp_reload\n" );
++			EngFuncs::PlayLocalSound( uiStatic.sounds[SND_KEY] );
++			SetPreview( true );
++			return true;
++		}
++	}
++	return CMenuSettingsPage::KeyDown( key );
++}
++
++void CMenuWeapon::_Init()
++{
++	typedef CMenuSettingsList L;
++	CMenuSettingsList::Row *r;
++
++	BeginPage( MMTAB_WEAPON );
++
++	list.AddHeader( "Position" );
++	r = list.AddChoice( "Weapon hand", "cl_righthand", 1 );
++	L::AddOption( r, "Left", 0 );
++	L::AddOption( r, "Right", 1 );
++	r = list.AddChoice( "Weapon position", "viewmodel_fov", 0 );
++	L::AddOption( r, "Classic", 0 );
++	L::AddOption( r, "Desktop", 1 );
++	L::AddOption( r, "Couch", 2 );
++	L::AddOption( r, "Custom", 3 );
++	r->get = GetViewmodelPreset;
++	r->set = SetViewmodelPreset;
++	list.AddSlider( "Weapon FOV (0 = classic)", "viewmodel_fov", 0, 110, 1, 0, 0 );
++	list.AddSlider( "Offset X (right)", "viewmodel_offset_x", -3, 3, 0.25f, 2, 0 );
++	list.AddSlider( "Offset Y (forward)", "viewmodel_offset_y", -3, 3, 0.25f, 2, 0 );
++	list.AddSlider( "Offset Z (up)", "viewmodel_offset_z", -3, 3, 0.25f, 2, 0 );
++	list.AddToggle( "Centered weapon", "cl_quakeguns", false );
++
++	list.AddHeader( "Movement" );
++	list.AddSlider( "Bob amount", "cl_bob", 0, 0.03f, 0.001f, 3, 0.01f );
++	list.AddSlider( "Bob speed (cycle, s)", "cl_bobcycle", 0.4f, 1.2f, 0.05f, 2, 0.8f );
++	list.AddSlider( "Bob rise", "cl_bobup", 0.2f, 0.8f, 0.05f, 2, 0.5f );
++	list.AddSlider( "Sway when turning (0 = off)", "cl_weaponlag", 0, 3, 0.1f, 1, 0 );
++
++	list.AddHeader( "Display" );
++	list.AddToggle( "Show the weapon", "r_drawviewmodel", true );
++
++	list.live = true;
++	EndPage();
++
++	// the buttons go in the panel (see Layout); Close = Escape (keeps the changes)
++	list.drawBar = false;
++	btnReset.SetNameAndStatus( "Reset", NULL );
++	btnDiscard.SetNameAndStatus( "Discard", NULL );
++	btnApply.SetNameAndStatus( "Apply", NULL );
++	btnClose.style = CMenuModernButton::STYLE_NAV;
++	btnClose.SetNameAndStatus( "Close", NULL );
++	SET_EVENT_MULTI( btnClose.onReleased, { ((CMenuWeapon *)pSelf->Parent())->SaveAndPopMenu(); });
++	AddItem( btnClose );
++}
++
++ADD_MENU( menu_weapon, CMenuWeapon, UI_Weapon_Menu );
 diff --git a/menus/client/BuyMenu.cpp b/menus/client/BuyMenu.cpp
 index 35f984c..e0e4555 100644
 --- a/menus/client/BuyMenu.cpp
