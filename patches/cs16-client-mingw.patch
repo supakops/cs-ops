@@ -315,22 +315,19 @@ index 39ae6c6..e993ca2 100644
  	r = 255;
 diff --git a/cl_dll/damage_recap.cpp b/cl_dll/damage_recap.cpp
 new file mode 100644
-index 0000000..46ecba5
+index 0000000..c94a643
 --- /dev/null
 +++ b/cl_dll/damage_recap.cpp
-@@ -0,0 +1,600 @@
+@@ -0,0 +1,598 @@
 +/*
 +damage_recap.cpp - CS:OPS: round damage recap (shown when you die and at the end of the round)
 +
 +Per opponent: the damage you dealt (and in how many hits), the damage you took from him (and in
-+how many hits), who killed whom.
-+
-+- Damage taken is exact: the server's "Damage" message (health lost), given to the opponent
-+  standing at the place the damage came from.
-+- Damage dealt is not sent to the shooter by the game. It comes from your own shots (their trace
-+  uses the server's spread, the same as the bullet holes): a hit on a player, its hit group and its
-+  distance give the damage with the game's formulas (armor assumed). When the server sends the
-+  players' health (HealthInfo, recent servers), the real health lost is used instead.
++how many hits), who killed whom. Only exact numbers are shown:
++- in a game this client hosts (local game with bots, listen server), the engine sees every hit on
++  the server and passes it here (CSOPS_HostDamage);
++- on another server, only when it sends the players' health (HealthInfo): the health an opponent
++  loses right after one of our hits is our damage. A server that does not send it gets no recap.
 +
 +hud_dmgrecap 0/1
 +*/
@@ -339,6 +336,7 @@ index 0000000..46ecba5
 +#include "cl_util.h"
 +#include "draw_util.h"
 +#include "triangleapi.h"
++#include "net_api.h"
 +#include "com_model.h"
 +#include "vgui_parser.h"
 +#include "event_api.h"
@@ -365,7 +363,8 @@ index 0000000..46ecba5
 +static float s_newRoundTime;
 +static float s_hideTime;                 // fade-out start (0: shown)
 +static int s_lastRound;                  // number of the round shown
-+static bool s_bloodSeen;                 // the server sends hit effects (blood): hits are confirmed with them
++static bool s_bloodSeen;                 // the server sends hit effects (blood)
++static bool s_exact;                     // this round's numbers come from an exact source (host feed, HealthInfo)
 +
 +// our hits: predicted by our shot, confirmed by the server's hit effect at that place
 +struct dr_pending_t
@@ -395,6 +394,13 @@ index 0000000..46ecba5
 +	{ WEAPON_TMP, 20, 0.85f, 1.0f }, { WEAPON_P90, 21, 0.885f, 1.5f }, { WEAPON_MAC10, 29, 0.82f, 1.0f },
 +	{ WEAPON_UMP45, 30, 0.82f, 1.0f }, { WEAPON_M3, 20, 0.9f, 1.0f }, { WEAPON_XM1014, 20, 0.9f, 1.0f },
 +};
++
++static bool DR_IsHost( void )
++{
++	net_status_t st = {};
++	gEngfuncs.pNetAPI->Status( &st );
++	return st.connected && st.remote_address.type == NA_LOOPBACK;
++}
 +
 +static int DR_Local( void )
 +{
@@ -428,7 +434,8 @@ index 0000000..46ecba5
 +	memcpy( s_last, s_foe, sizeof( s_last ));
 +	memset( s_foe, 0, sizeof( s_foe ));
 +	memset( s_pending, 0, sizeof( s_pending ));
-+	s_show = any;
++	s_show = any && s_exact;
++	s_exact = false;
 +	s_newRoundTime = gHUD.m_flTime;
 +	s_hideTime = 0.0f;
 +	extern int g_iTeamScoreT, g_iTeamScoreCT;
@@ -456,7 +463,7 @@ index 0000000..46ecba5
 +// one of our bullets hit a player (ev_cs16.cpp, local shots only)
 +void DmgRecap_LocalHit( int victim, int hitgroup, float distance, int walls, const float *pos )
 +{
-+	if( !DR_IsFoe( victim ))
++	if( !DR_IsFoe( victim ) || DR_IsHost( ))
 +		return;
 +
 +	const int id = gHUD.m_Ammo.CurrentWeaponId();
@@ -554,7 +561,9 @@ index 0000000..46ecba5
 +	if( idx < 1 || idx > MAX_PLAYERS )
 +		return;
 +	s_hiTime[idx] = gHUD.m_flTime;
-+	if( oldHealth <= 0 || health >= oldHealth || !DR_IsFoe( idx ))
++	if( DR_IsFoe( idx ) && !DR_IsHost( ))
++		s_exact = true; // the server sends the opponents' health: exact damage
++	if( DR_IsHost( ) || oldHealth <= 0 || health >= oldHealth || !DR_IsFoe( idx ))
 +		return;
 +
 +	int hits = 0;
@@ -579,7 +588,7 @@ index 0000000..46ecba5
 +// damage we took (health lost), from a point (the attacker's origin, or the grenade's)
 +void DmgRecap_Received( int damage, const float *from )
 +{
-+	if( damage <= 0 )
++	if( damage <= 0 || DR_IsHost( )) // hosting: the exact feed below
 +		return;
 +
 +	int best = 0;
@@ -623,17 +632,6 @@ index 0000000..46ecba5
 +	{
 +		s_foe[victim].iKilled = true;
 +		s_foe[victim].hsKill = headshot != 0;
-+		// the kill shot: our hits on him not yet confirmed are (he died), each at most what he had left
-+		for( int k = 0; k < DR_PENDING; k++ )
-+		{
-+			dr_pending_t &p = s_pending[k];
-+			if( !p.state || p.victim != victim )
-+				continue;
-+			DR_AddGiven( victim, p.state == 2 ? p.dmg : DR_HealthLost( p ));
-+			p.state = 0;
-+		}
-+		if( !s_foe[victim].givenHits )
-+			DR_AddGiven( victim, 100 - s_foe[victim].given ); // grenade, knife: nothing traced
 +	}
 +}
 +
@@ -642,34 +640,34 @@ index 0000000..46ecba5
 +	// the recap waits for the next round's freeze time (DmgRecap_NewRound)
 +}
 +
-+// confirmed hits are counted a moment later (a HealthInfo with the exact health may follow);
-+// hits the server never confirmed were misses on the server
++// our predicted hits only serve to give a HealthInfo drop to us; they expire after a second
 +static void DR_Update( void )
 +{
 +	for( int k = 0; k < DR_PENDING; k++ )
 +	{
 +		dr_pending_t &p = s_pending[k];
-+		if( !p.state )
-+			continue;
 +		const float age = gHUD.m_flTime - p.time;
-+		if( age < 0.0f )
-+		{
-+			p.state = 0; // new map
-+			continue;
-+		}
-+		const bool liveHealth = gHUD.m_flTime - s_hiTime[p.victim] < 3.0f;
-+		if( p.state == 2 && age > ( liveHealth ? 0.5f : 0.15f ))
-+		{
-+			DR_AddGiven( p.victim, p.dmg );
++		if( p.state && ( age < 0.0f || age > 1.0f ))
 +			p.state = 0;
-+		}
-+		else if( p.state == 1 && age > 1.0f )
-+		{
-+			// no hit effect from this server at all (blood off): the estimate is all we have
-+			if( !s_bloodSeen && !liveHealth )
-+				DR_AddGiven( p.victim, DR_HealthLost( p ));
-+			p.state = 0;
-+		}
++	}
++}
++
++// exact damage from the server this game hosts (engine, sv_main.c): attacker, victim, health lost
++extern "C" DLLEXPORT void CSOPS_HostDamage( int attacker, int victim, int amount )
++{
++	const int me = DR_Local();
++	if( !me || amount <= 0 )
++		return;
++	if( attacker == me && DR_IsFoe( victim ))
++	{
++		DR_AddGiven( victim, amount );
++		s_exact = true;
++	}
++	else if( victim == me && DR_IsFoe( attacker ))
++	{
++		s_foe[attacker].taken += amount;
++		s_foe[attacker].takenHits++;
++		s_exact = true;
 +	}
 +}
 +
