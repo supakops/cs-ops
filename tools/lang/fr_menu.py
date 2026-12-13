@@ -235,4 +235,7 @@ FR = {
 'damage / hits': 'dégâts / touches',
 'Round damage recap (during the next freeze time)': 'Récap des dégâts du round (pendant le freezetime suivant)',
 'LAST ROUND': 'ROUND PRÉCÉDENT',
+'in': 'en',
+'ROUND': 'ROUND',
+'DAMAGE': 'DÉGÂTS',
 }
