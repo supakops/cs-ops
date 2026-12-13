@@ -224,4 +224,7 @@ FR = {
 'M4A1': 'M4A1',
 'AWP': 'AWP',
 'Desert Eagle': 'Desert Eagle',
+'Search': 'Rechercher',
+'Search a setting (radar, fov, sensitivity...)': 'Rechercher un paramètre (radar, fov, sensibilité...)',
+'No setting found': 'Aucun paramètre trouvé',
 }

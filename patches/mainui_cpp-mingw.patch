@@ -5870,10 +5870,10 @@ index 3f1fa58..348a46e 100644
  	CMenuFramework::Think();
 diff --git a/menus/ModernUI.h b/menus/ModernUI.h
 new file mode 100644
-index 0000000..203da88
+index 0000000..5e2a8f1
 --- /dev/null
 +++ b/menus/ModernUI.h
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,462 @@
 +#ifndef MODERNUI_H
 +#define MODERNUI_H
 +
@@ -6239,6 +6239,39 @@ index 0000000..203da88
 +	fw->AddItem( quit );
 +}
 +
++// CS:OPS: the search box of the settings tab bar: opens the search window (SettingsSearch.cpp)
++void UI_SettingsSearch_Open( CMenuBaseWindow *page );
++class CMenuSearchButton : public CMenuBaseItem
++{
++public:
++	void Draw() override
++	{
++		const bool hot = UI_CursorInRect( m_scPos, m_scSize );
++		UI_FillRect( m_scPos, m_scSize, hot ? MM_PANEL_HOT : 0xFF141C25U );
++		UI_DrawRectangle( m_scPos, m_scSize, hot ? MM_MUTED : MM_SEP );
++		// magnifier: a ring and its handle
++		const int r = m_scSize.h / 4, cx = m_scPos.x + m_scSize.h / 2, cy = m_scPos.y + m_scSize.h / 2 - 1;
++		UI_DrawRectangle( cx - r, cy - r, r * 2, r * 2, MM_MUTED );
++		UI_FillRect( cx + r - 1, cy + r - 1, 2, 2, MM_MUTED );
++		UI_FillRect( cx + r + 1, cy + r + 1, 2, 2, MM_MUTED );
++		UI_DrawString( uiStatic.hDefaultFont, m_scPos.x + m_scSize.h, m_scPos.y, m_scSize.w - m_scSize.h - 4, m_scSize.h,
++			L( "Search" ), hot ? MM_TEXT : MM_MUTED, (int)( 15 * uiStatic.scaleY ), QM_LEFT, ETF_NO_WRAP | ETF_NOSIZELIMIT );
++	}
++	bool KeyDown( int key ) override
++	{
++		if( UI::Key::IsMouse( key ) && key == K_MOUSE1 && UI_CursorInRect( m_scPos, m_scSize ))
++		{
++			_Event( QM_RELEASED );
++			return true;
++		}
++		return CMenuBaseItem::KeyDown( key );
++	}
++};
++static inline void MM_SearchClicked( CMenuBaseItem *pSelf, void * )
++{
++	UI_SettingsSearch_Open( (CMenuBaseWindow *)pSelf->Parent( ));
++}
++
 +// Call at the very beginning of _Init of a settings page, before any other AddItem.
 +static inline void UI_ModernChrome( CMenuFramework *fw, int tab )
 +{
@@ -6272,6 +6305,12 @@ index 0000000..203da88
 +		fw->AddItem( b );
 +		x += widths[i];
 +	}
++
++	// CS:OPS: search across all the settings, right of the tabs
++	CMenuSearchButton *sb = new CMenuSearchButton();
++	sb->SetRect( x + 12, MM_BAR_H + 7, 1024 - 24 - ( x + 12 ), MM_TAB_H - 14 );
++	sb->onReleased = MM_SearchClicked;
++	fw->AddItem( sb );
 +
 +	MM_AddTopNav( fw, MMNAV_SETTINGS );
 +}
@@ -10511,10 +10550,10 @@ index 4115084..f31ab79 100644
  /*
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..47d7a44
+index 0000000..5e58415
 --- /dev/null
 +++ b/menus/SettingsList.h
-@@ -0,0 +1,962 @@
+@@ -0,0 +1,986 @@
 +#ifndef SETTINGSLIST_H
 +#define SETTINGSLIST_H
 +
@@ -11413,11 +11452,35 @@ index 0000000..47d7a44
 +// ---------------------------------------------------------------------------
 +// Settings page: the list + "reset / discard / apply" at the bottom
 +// ---------------------------------------------------------------------------
++// CS:OPS: every settings page, for the search (SettingsSearch.cpp)
++class CMenuSettingsPage;
++#define MM_MAXPAGES 16
++inline CMenuSettingsPage **MM_SettingsPages( int **count )
++{
++	static CMenuSettingsPage *pages[MM_MAXPAGES];
++	static int n;
++	*count = &n;
++	return pages;
++}
++
 +class CMenuSettingsPage : public CMenuFramework
 +{
 +public:
 +	typedef CMenuFramework BaseClass;
-+	CMenuSettingsPage( const char *name ) : CMenuFramework( name ) { }
++	CMenuSettingsPage( const char *name ) : CMenuFramework( name )
++	{
++		int *n;
++		CMenuSettingsPage **pages = MM_SettingsPages( &n );
++		if( *n < MM_MAXPAGES )
++			pages[( *n )++] = this;
++	}
++	~CMenuSettingsPage()
++	{
++		int *n;
++		CMenuSettingsPage **pages = MM_SettingsPages( &n );
++		for( int i = 0; i < *n; i++ )
++			if( pages[i] == this ) { pages[i] = pages[--( *n )]; break; }
++	}
 +
 +	virtual void DoReset() { list.Defaults(); }
 +	virtual void DoDiscard() { list.Discard(); }
@@ -11477,6 +11540,339 @@ index 0000000..47d7a44
 +};
 +
 +#endif // SETTINGSLIST_H
+diff --git a/menus/SettingsSearch.cpp b/menus/SettingsSearch.cpp
+new file mode 100644
+index 0000000..5afff8d
+--- /dev/null
++++ b/menus/SettingsSearch.cpp
+@@ -0,0 +1,327 @@
++/*
++SettingsSearch.cpp -- CS:OPS: search across all the settings pages.
++
++The search box of the settings tab bar opens a small window: type a few letters ("radar", "fov",
++"bob", "sensibilit"), the matching options of every page show up with their page and section;
++Enter or a click opens that page, scrolls to the option and makes it flash.
++Accents and case are ignored, every word typed must match (label, section, page or cvar name).
++*/
++
++#include "Framework.h"
++#include "SettingsList.h"
++#include "ModernUI.h"
++#include "Field.h"
++#include "Utils.h"
++
++#define SS_MAXRES 10
++
++struct ss_result_t
++{
++	CMenuSettingsPage *page;
++	int row;
++	int score;
++	char label[96];
++	char where[96];
++};
++
++// lower case without accents (UTF-8 French letters), for the comparisons
++static void SS_Fold( const char *in, char *out, size_t size )
++{
++	size_t o = 0;
++	for( const unsigned char *p = (const unsigned char *)in; *p && o + 1 < size; p++ )
++	{
++		unsigned int c = *p;
++		if( c == 0xC3 && p[1] )
++		{
++			const unsigned int d = p[1] | 0x20; // upper -> lower (Latin-1 range)
++			char r = 0;
++			if( d >= 0xA0 && d <= 0xA5 ) r = 'a';
++			else if( d == 0xA7 ) r = 'c';
++			else if( d >= 0xA8 && d <= 0xAB ) r = 'e';
++			else if( d >= 0xAC && d <= 0xAF ) r = 'i';
++			else if( d == 0xB1 ) r = 'n';
++			else if(( d >= 0xB2 && d <= 0xB6 ) || d == 0xB8 ) r = 'o';
++			else if( d >= 0xB9 && d <= 0xBC ) r = 'u';
++			else if( d == 0xBD || d == 0xBF ) r = 'y';
++			if( r )
++			{
++				out[o++] = r;
++				p++;
++				continue;
++			}
++		}
++		if( c >= 'A' && c <= 'Z' ) c += 32;
++		out[o++] = (char)c;
++	}
++	out[o] = 0;
++}
++
++static const char *SS_TabName( int tab )
++{
++	static const char *names[MMTAB_COUNT] = { "Video", "Audio", "Game", "Controls", "Crosshair", "HUD", "Weapon", "Profile", "Training" };
++	return ( tab >= 0 && tab < MMTAB_COUNT ) ? L( names[tab] ) : "";
++}
++
++class CMenuSettingsSearch : public CMenuBaseWindow
++{
++public:
++	typedef CMenuBaseWindow BaseClass;
++	CMenuSettingsSearch() : CMenuBaseWindow( "CMenuSettingsSearch" ) { }
++
++	void Open( CMenuBaseWindow *page );
++	void Draw() override;
++	bool KeyDown( int key ) override;
++
++	CMenuField field;
++	ss_result_t res[SS_MAXRES];
++	int nres = 0, sel = 0;
++	void Search();
++	void Pick( int i );
++
++private:
++	void _Init() override;
++	void _VidInit() override;
++	static const int BX = 260, BY = MM_BAR_H + MM_TAB_H + 8, BW = 504, FH = 40, RH = 46;
++	int RowY( int i ) const { return MM_Y( BY + FH + 16 + i * RH ); }
++};
++
++static CMenuSettingsSearch *s_search;
++
++void CMenuSettingsSearch::_Init()
++{
++	SetRect( 0, 0, 1024, 768 );
++	field.SetRect( BX + 44, BY + 6, BW - 56, FH - 12 );
++	field.iMaxLength = 40;
++	field.onChanged = []( CMenuBaseItem *pSelf, void * ) { ((CMenuSettingsSearch *)pSelf->Parent())->Search(); };
++	AddItem( field );
++}
++
++void CMenuSettingsSearch::_VidInit()
++{
++	SetRect( 0, 0, 1024, 768 );
++	pos.x = 0; // full virtual screen (wide screens: xOffset)
++}
++
++void CMenuSettingsSearch::Open( CMenuBaseWindow *page )
++{
++	Link( page );
++	Show();
++	field.Clear();
++	nres = 0;
++	sel = 0;
++	SetCursor( 0 );
++}
++
++void CMenuSettingsSearch::Search()
++{
++	char q[64];
++	SS_Fold( field.GetBuffer(), q, sizeof( q ));
++
++	// the words typed
++	char *words[8];
++	int nw = 0;
++	for( char *t = strtok( q, " " ); t && nw < 8; t = strtok( NULL, " " ))
++		words[nw++] = t;
++
++	nres = 0;
++	sel = 0;
++	if( !nw )
++		return;
++
++	int *count;
++	CMenuSettingsPage **pages = MM_SettingsPages( &count );
++	for( int p = 0; p < *count; p++ )
++	{
++		CMenuSettingsPage *page = pages[p];
++		page->Init(); // builds its rows if it was never opened (nothing is applied)
++		if( page->settingsTab < 0 || page->settingsTab == MMTAB_TRAINING )
++			continue;
++		CMenuSettingsList &list = page->list;
++		const char *section = "";
++
++		for( int r = 0; r < list.nrows; r++ )
++		{
++			const CMenuSettingsList::Row &row = list.rows[r];
++			if( row.type == CMenuSettingsList::T_HEADER )
++			{
++				section = row.label;
++				continue;
++			}
++
++			// everything a word can match: label (shown and English), section, page, cvar, options
++			char hay[1024], tmp[256];
++			int len = 0;
++			const char *parts[5] = { L( row.label ), row.label, L( section ), SS_TabName( page->settingsTab ), row.cvar };
++			for( int k = 0; k < 5; k++ )
++			{
++				SS_Fold( parts[k], tmp, sizeof( tmp ));
++				len += snprintf( hay + len, sizeof( hay ) - len, "%s|", tmp );
++				if( len >= (int)sizeof( hay ) - 1 ) break;
++			}
++			for( int o = 0; o < row.nopt && row.opt && len < (int)sizeof( hay ) - 1; o++ )
++			{
++				SS_Fold( L( row.opt[o] ), tmp, sizeof( tmp ));
++				len += snprintf( hay + len, sizeof( hay ) - len, "%s|", tmp );
++			}
++
++			char lab[128];
++			SS_Fold( L( row.label ), lab, sizeof( lab ));
++			int score = 0;
++			bool all = true;
++			for( int w = 0; w < nw && all; w++ )
++			{
++				if( !strstr( hay, words[w] ))
++					all = false;
++				else if( !strncmp( lab, words[w], strlen( words[w] )))
++					score += 30;        // the label starts with it
++				else if( strstr( lab, words[w] ))
++					score += 20;        // in the label
++				else
++					score += 5;         // section, page, cvar or an option
++			}
++			if( !all )
++				continue;
++
++			// keep the best SS_MAXRES (insertion by score, then page order)
++			int at = nres;
++			while( at > 0 && res[at - 1].score < score )
++				at--;
++			if( at >= SS_MAXRES )
++				continue;
++			if( nres < SS_MAXRES )
++				nres++;
++			for( int m = nres - 1; m > at; m-- )
++				res[m] = res[m - 1];
++			ss_result_t &e = res[at];
++			e.page = page;
++			e.row = r;
++			e.score = score;
++			snprintf( e.label, sizeof( e.label ), "%s", L( row.label ));
++			if( section[0] )
++				snprintf( e.where, sizeof( e.where ), "%s  >  %s", SS_TabName( page->settingsTab ), L( section ));
++			else
++				snprintf( e.where, sizeof( e.where ), "%s", SS_TabName( page->settingsTab ));
++		}
++	}
++}
++
++void CMenuSettingsSearch::Pick( int i )
++{
++	if( i < 0 || i >= nres )
++		return;
++	CMenuSettingsPage *page = res[i].page;
++	const int row = res[i].row;
++	Hide();
++
++	// another page: close the settings pages (as a tab click does), then open it
++	CMenuBaseWindow *cur = uiStatic.menu.Current();
++	if( !cur || cur->settingsTab != page->settingsTab )
++	{
++		MM_CloseSettings();
++		MM_OpenTab( page->settingsTab );
++	}
++	page->list.FocusRows( row, row );
++	EngFuncs::PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
++}
++
++bool CMenuSettingsSearch::KeyDown( int key )
++{
++	switch( key )
++	{
++	case K_ESCAPE:
++		Hide();
++		return true;
++	case K_UPARROW:
++		if( sel > 0 ) sel--;
++		return true;
++	case K_DOWNARROW:
++		if( sel < nres - 1 ) sel++;
++		return true;
++	case K_ENTER:
++	case K_KP_ENTER:
++		Pick( sel );
++		return true;
++	case K_MOUSE1:
++	{
++		for( int i = 0; i < nres; i++ )
++			if( UI_CursorInRect( MM_X( BX ), RowY( i ), (int)( BW * uiStatic.scaleX ), (int)( RH * uiStatic.scaleY )))
++			{
++				Pick( i );
++				return true;
++			}
++		// a click outside the box closes it
++		const int bh = FH + 16 + ( nres ? nres * RH + 8 : 34 );
++		if( !UI_CursorInRect( MM_X( BX ), MM_Y( BY ), (int)( BW * uiStatic.scaleX ), (int)( bh * uiStatic.scaleY )))
++		{
++			Hide();
++			return true;
++		}
++		break;
++	}
++	}
++	return BaseClass::KeyDown( key );
++}
++
++void CMenuSettingsSearch::Draw()
++{
++	const float sx = uiStatic.scaleX, sy = uiStatic.scaleY;
++	UI_FillRect( 0, 0, ScreenWidth, ScreenHeight, 0x80000000U );
++
++	const int bh = FH + 16 + ( nres ? nres * RH + 8 : 34 );
++	const int x = MM_X( BX ), y = MM_Y( BY ), w = (int)( BW * sx ), h = (int)( bh * sy );
++	UI_FillRect( x, y, w, h, 0xF50C1117U );
++	UI_FillRect( x, y, w, 2, MM_ACCENT );
++	UI_DrawRectangle( x, y, w, h, 0x30FFFFFFU );
++
++	// the field line: magnifier, field, separator
++	const int fy = y + (int)( 6 * sy ), fh = (int)(( FH - 12 ) * sy );
++	const int r = fh / 4, cx = x + (int)( 24 * sx ), cy = fy + fh / 2 - 1;
++	UI_DrawRectangle( cx - r, cy - r, r * 2, r * 2, MM_ACCENT );
++	UI_FillRect( cx + r - 1, cy + r - 1, 2, 2, MM_ACCENT );
++	UI_FillRect( cx + r + 1, cy + r + 1, 2, 2, MM_ACCENT );
++	UI_FillRect( x + (int)( 12 * sx ), y + (int)(( FH + 4 ) * sy ), w - (int)( 24 * sx ), 1, MM_SEP );
++
++	const unsigned int bg = uiInputBgColor, fg = uiInputFgColor;
++	uiInputBgColor = uiInputFgColor = 0;
++	BaseClass::Draw(); // the field
++	uiInputBgColor = bg; uiInputFgColor = fg;
++	if( !field.GetBuffer()[0] )
++		UI_DrawString( uiStatic.hDefaultFont, MM_X( BX + 44 ), fy, w - (int)( 56 * sx ), fh, L( "Search a setting (radar, fov, sensitivity...)" ),
++			MM_MUTED, (int)( 16 * sy ), QM_LEFT, ETF_NO_WRAP | ETF_NOSIZELIMIT );
++
++	if( !nres )
++	{
++		if( field.GetBuffer()[0] )
++			UI_DrawString( uiStatic.hDefaultFont, x + (int)( 20 * sx ), RowY( 0 ), w - (int)( 40 * sx ), (int)( 30 * sy ), L( "No setting found" ),
++				MM_MUTED, (int)( 15 * sy ), QM_LEFT, ETF_NO_WRAP | ETF_NOSIZELIMIT );
++		return;
++	}
++
++	// hover follows the mouse
++	for( int i = 0; i < nres; i++ )
++		if( UI_CursorInRect( x, RowY( i ), w, (int)( RH * sy )) && uiStatic.mouseInRect )
++			sel = i;
++
++	for( int i = 0; i < nres; i++ )
++	{
++		const int ry = RowY( i ), rh = (int)( RH * sy );
++		if( i == sel )
++		{
++			UI_FillRect( x + 1, ry, w - 2, rh, 0xFF1E2A36U );
++			UI_FillRect( x + 1, ry, 3, rh, MM_ACCENT );
++		}
++		UI_DrawString( uiStatic.hDefaultFont, x + (int)( 20 * sx ), ry + (int)( 4 * sy ), w - (int)( 40 * sx ), (int)( 22 * sy ), res[i].label,
++			i == sel ? MM_TEXT : 0xFFD0D6DDU, (int)( 17 * sy ), QM_LEFT, ETF_NO_WRAP | ETF_NOSIZELIMIT );
++		char where[128];
++		MM_Upper( res[i].where, where, sizeof( where ));
++		UI_DrawString( uiStatic.hDefaultFont, x + (int)( 20 * sx ), ry + (int)( 25 * sy ), w - (int)( 40 * sx ), (int)( 16 * sy ), where,
++			i == sel ? MM_ACCENT : MM_MUTED, (int)( 12 * sy ), QM_LEFT, ETF_NO_WRAP | ETF_NOSIZELIMIT );
++	}
++}
++
++void UI_SettingsSearch_Open( CMenuBaseWindow *page )
++{
++	if( !s_search )
++		s_search = new CMenuSettingsSearch();
++	s_search->Open( page );
++}
 diff --git a/menus/Touch.cpp b/menus/Touch.cpp
 deleted file mode 100644
 index 6303a6e..0000000
