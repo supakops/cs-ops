@@ -11542,10 +11542,10 @@ index 0000000..5e58415
 +#endif // SETTINGSLIST_H
 diff --git a/menus/SettingsSearch.cpp b/menus/SettingsSearch.cpp
 new file mode 100644
-index 0000000..5afff8d
+index 0000000..fb2cf9b
 --- /dev/null
 +++ b/menus/SettingsSearch.cpp
-@@ -0,0 +1,327 @@
+@@ -0,0 +1,338 @@
 +/*
 +SettingsSearch.cpp -- CS:OPS: search across all the settings pages.
 +
@@ -11619,6 +11619,7 @@ index 0000000..5afff8d
 +	void Open( CMenuBaseWindow *page );
 +	void Draw() override;
 +	bool KeyDown( int key ) override;
++	void Hide() override;
 +
 +	CMenuField field;
 +	ss_result_t res[SS_MAXRES];
@@ -11658,6 +11659,16 @@ index 0000000..5afff8d
 +	nres = 0;
 +	sel = 0;
 +	SetCursor( 0 );
++	// typing goes to the field at once (the cursor was already on it: no focus event)
++	field.VidInit();
++	EngFuncs::SetTextInputRect( field.GetRenderPosition().x, field.GetRenderPosition().y, field.GetRenderSize().w, field.GetRenderSize().h );
++	UI_EnableTextInput( true );
++}
++
++void CMenuSettingsSearch::Hide()
++{
++	UI_EnableTextInput( false );
++	BaseClass::Hide();
 +}
 +
 +void CMenuSettingsSearch::Search()
