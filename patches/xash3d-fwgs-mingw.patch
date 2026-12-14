@@ -496,6 +496,23 @@ index ec7fdeb..f1b7fd2 100644
  
  		if( pent->visframe != framecount )
  		{
+diff --git a/engine/client/cl_font.c b/engine/client/cl_font.c
+index 35c2939..6c50aab 100644
+--- a/engine/client/cl_font.c
++++ b/engine/client/cl_font.c
+@@ -285,7 +285,11 @@ int CL_DrawString( float x, float y, const char *s, const rgba_t color, cl_font_
+ 		{
+ 			// don't copy alpha
+ 			if( !FBitSet( flags, FONT_DRAW_FORCECOL ))
+-				CL_SetFontColor( font, g_color_table[ColorIndex(*( s + 1 ))] );
++			{
++				if( FBitSet( flags, FONT_DRAW_BASECOL7 ) && *( s + 1 ) == '7' )
++					CL_SetFontColor( font, color );
++				else CL_SetFontColor( font, g_color_table[ColorIndex(*( s + 1 ))] );
++			}
+ 
+ 			s += 2;
+ 			continue;
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
 index 48a7c27..19586dd 100644
 --- a/engine/client/cl_main.c
@@ -1675,7 +1692,7 @@ index b428096..4b74484 100644
  
  	V_CalcViewRect ();	// compute viewport rectangle
 diff --git a/engine/client/client.h b/engine/client/client.h
-index ecb69a1..934a54b 100644
+index ecb69a1..dc7f3e1 100644
 --- a/engine/client/client.h
 +++ b/engine/client/client.h
 @@ -278,6 +278,17 @@ typedef struct
@@ -1696,7 +1713,15 @@ index ecb69a1..934a54b 100644
  	uint worldmapCRC;
  } client_t;
  
-@@ -648,6 +659,8 @@ typedef struct
+@@ -345,6 +356,7 @@ typedef struct
+ #define FONT_DRAW_NOLF     BIT( 4 ) // ignore \n
+ #define FONT_DRAW_RESETCOLORONLF BIT( 5 ) // yet another flag to simulate consecutive Con_DrawString calls...
+ #define FONT_DRAW_NOCOLOR  BIT( 6 ) // do not set color to draw this character
++#define FONT_DRAW_BASECOL7 BIT( 7 ) // CS:OPS: ^7 goes back to the color given to the function
+ 
+ typedef struct
+ {
+@@ -648,6 +660,8 @@ typedef struct
  	qboolean internetservers_pending; // if true, clean master server pings
  	qboolean internetservers_nat;
  	string   internetservers_customfilter;
@@ -1705,7 +1730,7 @@ index ecb69a1..934a54b 100644
  
  	// multiprotocol support
  	connprotocol_t net_protocol;
-@@ -699,6 +712,7 @@ extern convar_t	cl_timeout;
+@@ -699,6 +713,7 @@ extern convar_t	cl_timeout;
  extern convar_t	cl_interp;
  extern convar_t cl_nointerp;
  extern convar_t	cl_showerror;
@@ -1713,7 +1738,7 @@ index ecb69a1..934a54b 100644
  extern convar_t	cl_nosmooth;
  extern convar_t	cl_smoothtime;
  extern convar_t	cl_crosshair;
-@@ -1225,6 +1239,13 @@ void CL_GetSecuredClientAPI( CL_EXPORT_FUNCS F );
+@@ -1225,6 +1240,13 @@ void CL_GetSecuredClientAPI( CL_EXPORT_FUNCS F );
  void SteamBroker_Init( void );
  void SteamBroker_Shutdown( void );
  void SteamBroker_Frame( void );
@@ -1727,7 +1752,7 @@ index ecb69a1..934a54b 100644
  qboolean SteamBroker_InitiateGameConnection( netadr_t serveradr, int challenge );
  void SteamBroker_TerminateGameConnection( void );
  
-@@ -1254,6 +1275,13 @@ const char *Key_GetDefaultBinding( int keynum );
+@@ -1254,6 +1276,13 @@ const char *Key_GetDefaultBinding( int keynum );
  void Key_SetBinding( int keynum, const char *binding );
  const char *Key_LookupBinding( const char *pBinding );
  void Key_ClearStates( void );
@@ -1742,10 +1767,398 @@ index ecb69a1..934a54b 100644
  void Key_EnumCmds_f( void );
  void Key_SetKeyDest( int key_dest );
 diff --git a/engine/client/console.c b/engine/client/console.c
-index c7b35c5..217b2eb 100644
+index c7b35c5..5df89f5 100644
 --- a/engine/client/console.c
 +++ b/engine/client/console.c
-@@ -2195,6 +2195,10 @@ void Con_DrawDebug( void )
+@@ -34,6 +34,15 @@ static CVAR_DEFINE_AUTO( con_color, "240 180 24", FCVAR_ARCHIVE, "set a custom c
+ static CVAR_DEFINE_AUTO( scr_drawversion, "1", FCVAR_ARCHIVE, "draw version in menu or screenshots, doesn't affect console" );
+ static CVAR_DEFINE_AUTO( con_oldfont, "0", 0, "use legacy font from gfx.wad, might be missing or broken" );
+ static CVAR_DEFINE_AUTO( con_showcompletion, "1", FCVAR_ARCHIVE, "perform simplified autocompletion while typing" );
++// CS:OPS: readable console, every line has a kind (system, chat, server, kill...) with its own color and margin bar
++static CVAR_DEFINE_AUTO( con_kindcolors, "1", FCVAR_ARCHIVE, "color the console lines by kind (system, chat, server, kills, commands) with a bar in the left margin" );
++static CVAR_DEFINE_AUTO( con_timestamps, "0", FCVAR_ARCHIVE, "show the time [hh:mm] in front of the console lines" );
++static CVAR_DEFINE_AUTO( con_showkills, "1", FCVAR_ARCHIVE, "write the kills in the console" );
++static CVAR_DEFINE_AUTO( con_color_system, "190 190 190", FCVAR_ARCHIVE, "color of the engine and game messages in the console" );
++static CVAR_DEFINE_AUTO( con_color_chat, "255 255 255", FCVAR_ARCHIVE, "color of the chat (all) in the console" );
++static CVAR_DEFINE_AUTO( con_color_team, "140 230 140", FCVAR_ARCHIVE, "color of the team chat and radio in the console" );
++static CVAR_DEFINE_AUTO( con_color_server, "110 205 235", FCVAR_ARCHIVE, "color of the server messages (plugins) in the console" );
++static CVAR_DEFINE_AUTO( con_color_kill, "140 140 140", FCVAR_ARCHIVE, "color of the kills in the console" );
+ 
+ static int g_codepage = 0;
+ 
+@@ -64,7 +73,7 @@ rgba_t g_color_table[8] =
+ { 255,   0,   0, 255 },	// red
+ {   0, 255,   0, 255 },	// green
+ { 255, 255,   0, 255 },	// yellow
+-{   0,   0, 255, 255 },	// blue
++{  70, 130, 255, 255 },	// blue (CS:OPS: lighter, readable on the dark console)
+ {   0, 255, 255, 255 },	// cyan
+ { 255,   0, 255, 255 },	// magenta
+ { 240, 180,  24, 255 },	// default color (can be changed by user)
+@@ -99,8 +108,26 @@ typedef struct con_lineinfo_s
+ 	size_t		length;
+ 	double		addtime;		// notify stuff
+ 	qboolean	wrapped;		// line was cut at console width, text continues on the next line
++	byte		kind;		// CS:OPS: con_kind_t
++	short		stamp;		// CS:OPS: local time of the line, minutes since midnight
+ } con_lineinfo_t;
+ 
++// CS:OPS: line kinds, set by a CON_KIND_MARK byte and a letter in front of the printed text
++typedef enum
++{
++	CON_KIND_SYSTEM = 0,
++	CON_KIND_ECHO,
++	CON_KIND_CHAT,
++	CON_KIND_TEAM,
++	CON_KIND_SERVER,
++	CON_KIND_KILL,
++	CON_KIND_WARNING,
++	CON_KIND_ERROR,
++	CON_KIND_COUNT
++} con_kind_t;
++
++static rgba_t con_kindcolor[CON_KIND_COUNT];
++
+ typedef struct history_line_s
+ {
+ 	string buffer;
+@@ -186,6 +213,7 @@ static void Con_InvalidateFonts( void );
+ 
+ static void Con_LoadHistory( con_history_t *self );
+ static void Con_SaveHistory( con_history_t *self );
++static void Con_UpdateKindColors( void );
+ 
+ static qboolean Con_HasSelection( void )
+ {
+@@ -469,13 +497,94 @@ Con_AddLine
+ Appends a given string as a new line to the console.
+ ================
+ */
+-static void Con_AddLine( const char *line, int length, qboolean newline )
++/*
++================
++Con_PlainText
++
++CS:OPS: text of a line without color codes nor spaces at the ends, to compare lines
++================
++*/
++static void Con_PlainText( const char *in, int len, char *out, size_t size )
++{
++	size_t n = 0;
++
++	for( int i = 0; i < len && in[i] && n < size - 1; i++ )
++	{
++		if( IsColorString( in + i ))
++		{
++			i++;
++			continue;
++		}
++		if( n == 0 && ( in[i] == ' ' || in[i] == '\t' ))
++			continue;
++		out[n++] = in[i];
++	}
++	while( n > 0 && ( out[n - 1] == ' ' || out[n - 1] == '\t' || out[n - 1] == '\r' ))
++		n--;
++	out[n] = '\0';
++}
++
++static qboolean Con_IsChatKind( int kind )
++{
++	return kind == CON_KIND_CHAT || kind == CON_KIND_TEAM;
++}
++
++/*
++================
++Con_DropChatEcho
++
++CS:OPS: some servers send our own chat message back a second time, as plain text: keep only the chat line.
++Returns true when the new line must not be added.
++================
++*/
++static qboolean Con_DropChatEcho( const char *line, int length, int kind )
++{
++	char text[MAX_PRINT_MSG], other[MAX_PRINT_MSG];
++
++	if( kind == CON_KIND_ECHO || kind == CON_KIND_KILL || CON_LINES_COUNT == 0 )
++		return false;
++
++	Con_PlainText( line, length, text, sizeof( text ));
++	if( Q_strlen( text ) < 3 )
++		return false;
++
++	// look at the last few lines printed in the last two seconds
++	for( int i = CON_LINES_COUNT - 1; i >= 0 && i >= CON_LINES_COUNT - 6; i-- )
++	{
++		con_lineinfo_t *li = &CON_LINES( i );
++
++		if( li->addtime < cl.time - 2.0 || li->addtime > cl.time + 0.1 )
++			break;
++		if( li->start[0] == '\1' || Con_IsChatKind( li->kind ) == Con_IsChatKind( kind ))
++			continue;
++		if( li->kind == CON_KIND_ECHO || li->kind == CON_KIND_KILL )
++			continue;
++
++		Con_PlainText( li->start, li->length, other, sizeof( other ));
++		if( Q_strcmp( text, other ))
++			continue;
++
++		if( !Con_IsChatKind( kind ))
++			return true; // the chat line is already there
++
++		// the plain copy came first: take it away, the chat line replaces it
++		if( i == CON_LINES_COUNT - 1 && !li->wrapped )
++			Con_DeleteLastLine();
++		else li->start[0] = '\1'; // notify-only lines are not drawn in the console
++		return false;
++	}
++
++	return false;
++}
++
++static void Con_AddLine( const char *line, int length, qboolean newline, int kind )
+ {
+ 	char *putpos;
+ 
+ 	if( !con.initialized || !con.buffer )
+ 		return;
+ 
++
+ 	Con_FixTimes();
+ 	length++;	// reserve space for term
+ 
+@@ -496,6 +605,19 @@ static void Con_AddLine( const char *line, int length, qboolean newline )
+ 		p->length = length;
+ 		p->addtime = cl.time;
+ 		p->wrapped = false;
++
++		// warnings and errors are printed with their color code in front
++		if( kind == CON_KIND_SYSTEM && line[0] == '^' && line[1] == '1' )
++			kind = CON_KIND_ERROR;
++		else if( kind == CON_KIND_SYSTEM && line[0] == '^' && line[1] == '3' )
++			kind = CON_KIND_WARNING;
++		p->kind = kind;
++
++		{
++			time_t now = time( NULL );
++			const struct tm *t = localtime( &now );
++			p->stamp = t ? t->tm_hour * 60 + t->tm_min : -1;
++		}
+ 	}
+ 	else
+ 	{
+@@ -897,6 +1019,15 @@ void Con_Init( void )
+ 	Cvar_RegisterVariable( &scr_drawversion );
+ 	Cvar_RegisterVariable( &con_oldfont );
+ 	Cvar_RegisterVariable( &con_showcompletion );
++	Cvar_RegisterVariable( &con_kindcolors );
++	Cvar_RegisterVariable( &con_timestamps );
++	Cvar_RegisterVariable( &con_showkills );
++	Cvar_RegisterVariable( &con_color_system );
++	Cvar_RegisterVariable( &con_color_chat );
++	Cvar_RegisterVariable( &con_color_team );
++	Cvar_RegisterVariable( &con_color_server );
++	Cvar_RegisterVariable( &con_color_kill );
++	Con_UpdateKindColors();
+ 
+ 	// init the console buffer
+ 	con.bufsize = CON_TEXTSIZE;
+@@ -943,6 +1074,80 @@ void Con_Shutdown( void )
+ 	Con_SaveHistory( &con.history );
+ }
+ 
++/*
++================
++Con_KindFromLetter
++
++CS:OPS: letter that follows CON_KIND_MARK
++================
++*/
++static int Con_KindFromLetter( int c )
++{
++	switch( c )
++	{
++	case 'e': return CON_KIND_ECHO;
++	case 'c': return CON_KIND_CHAT;
++	case 't': return CON_KIND_TEAM;
++	case 'v': return CON_KIND_SERVER;
++	case 'k': return CON_KIND_KILL;
++	case 'w': return CON_KIND_WARNING;
++	case 'r': return CON_KIND_ERROR;
++	default: return CON_KIND_SYSTEM;
++	}
++}
++
++/*
++================
++Con_ParseKindColor
++
++================
++*/
++static void Con_ParseKindColor( convar_t *cv, int kind )
++{
++	int r, g, b;
++
++	if( sscanf( cv->string, "%i %i %i", &r, &g, &b ) != 3 )
++	{
++		if( sscanf( cv->def_string, "%i %i %i", &r, &g, &b ) != 3 )
++			r = g = b = 200;
++	}
++
++	MakeRGBA( con_kindcolor[kind], bound( 0, r, 255 ), bound( 0, g, 255 ), bound( 0, b, 255 ), 255 );
++}
++
++/*
++================
++Con_UpdateKindColors
++
++================
++*/
++static void Con_UpdateKindColors( void )
++{
++	Con_ParseKindColor( &con_color_system, CON_KIND_SYSTEM );
++	Con_ParseKindColor( &con_color_chat, CON_KIND_CHAT );
++	Con_ParseKindColor( &con_color_team, CON_KIND_TEAM );
++	Con_ParseKindColor( &con_color_server, CON_KIND_SERVER );
++	Con_ParseKindColor( &con_color_kill, CON_KIND_KILL );
++	memcpy( con_kindcolor[CON_KIND_ECHO], g_color_table[7], sizeof( rgba_t )); // con_color
++	MakeRGBA( con_kindcolor[CON_KIND_WARNING], 255, 220, 60, 255 );
++	MakeRGBA( con_kindcolor[CON_KIND_ERROR], 255, 90, 90, 255 );
++}
++
++/*
++================
++Con_LineColor
++
++text color of a console line
++================
++*/
++static const byte *Con_LineColor( const con_lineinfo_t *li )
++{
++	if( !con_kindcolors.value || li->kind >= CON_KIND_COUNT )
++		return g_color_table[7];
++
++	return con_kindcolor[li->kind];
++}
++
+ /*
+ ================
+ Con_Print
+@@ -961,6 +1166,10 @@ void Con_Print( const char *txt )
+ 	static int  bufpos = 0;
+ 	static int  charpos = 0;
+ 
++	static int  linekind = CON_KIND_SYSTEM;
++	static qboolean kindopen = false; // the kind holds until the end of the line, even printed in pieces
++	qboolean endedline = false;
++
+ 	qboolean norefresh = false;
+ 	int		c, mask = 0;
+ 
+@@ -968,6 +1177,37 @@ void Con_Print( const char *txt )
+ 	if( !con.initialized || !con.buffer )
+ 		return;
+ 
++	// CS:OPS: kind of the line, never shown nor logged (Sys_Print skips it for the other sinks)
++	if( txt[0] == CON_KIND_MARK && txt[1] )
++	{
++		linekind = Con_KindFromLetter( txt[1] );
++		kindopen = true;
++		txt += 2;
++	}
++	else if( bufpos == 0 && !kindopen )
++	{
++		linekind = CON_KIND_SYSTEM;
++	}
++
++	// the kills can be left out of the console, all the pieces of the line until its end
++	if( linekind == CON_KIND_KILL && !con_showkills.value )
++	{
++		const char *end = Q_strchr( txt, '\n' );
++
++		if( !end )
++		{
++			bufpos = charpos = 0;
++			return;
++		}
++
++		txt = end + 1;
++		bufpos = charpos = 0;
++		linekind = CON_KIND_SYSTEM;
++		kindopen = false;
++		if( !*txt )
++			return;
++	}
++
+ 	if( txt[0] == 2 )
+ 	{
+ 		// go to colored text
+@@ -998,7 +1238,7 @@ void Con_Print( const char *txt )
+ 		case '\r':
+ 			if( txt[1] != '\n' )
+ 			{
+-				Con_AddLine( buf, bufpos, true );
++				Con_AddLine( buf, bufpos, true, linekind );
+ 				lastlength = CON_LINES_LAST().length;
+ 				cr_pending = true;
+ 				bufpos = 0;
+@@ -1006,8 +1246,12 @@ void Con_Print( const char *txt )
+ 			}
+ 			break;
+ 		case '\n':
+-			Con_AddLine( buf, bufpos, true );
+-			lastlength = CON_LINES_LAST().length;
++			endedline = true;
++			if( !Con_DropChatEcho( buf, bufpos, linekind ))
++			{
++				Con_AddLine( buf, bufpos, true, linekind );
++				lastlength = CON_LINES_LAST().length;
++			}
+ 			bufpos = 0;
+ 			charpos = 0;
+ 			break;
+@@ -1032,8 +1276,9 @@ void Con_Print( const char *txt )
+ 
+ 			if(( bufpos >= sizeof( buf ) - 1 ) || charpos >= ( con.linewidth - 1 ))
+ 			{
+-				Con_AddLine( buf, bufpos, true );
++				Con_AddLine( buf, bufpos, true, linekind );
+ 				CON_LINES_LAST().wrapped = true;
++				linekind = CON_LINES_LAST().kind; // the rest of a warning or an error keeps its kind
+ 				lastlength = CON_LINES_LAST().length;
+ 				bufpos = 0;
+ 				charpos = 0;
+@@ -1042,6 +1287,12 @@ void Con_Print( const char *txt )
+ 		}
+ 	}
+ 
++	if( endedline && bufpos == 0 )
++	{
++		linekind = CON_KIND_SYSTEM;
++		kindopen = false;
++	}
++
+ 	if( norefresh ) return;
+ 
+ 	// custom renderer cause problems while updates screen on-loading
+@@ -1049,7 +1300,7 @@ void Con_Print( const char *txt )
+ 	{
+ 		if( bufpos != 0 )
+ 		{
+-			Con_AddLine( buf, bufpos, lastlength != 0 );
++			Con_AddLine( buf, bufpos, lastlength != 0, linekind );
+ 			lastlength = 0;
+ 			bufpos = 0;
+ 			charpos = 0;
+@@ -1911,7 +2162,7 @@ void Key_Console( int key )
+ 		Cbuf_AddText( "\n" );
+ 
+ 		// echo to console
+-		Con_Printf( ">%s\n", con.input.buffer );
++		Con_Printf( "%c%c>%s\n", CON_KIND_MARK, 'e', con.input.buffer );
+ 
+ 		// copy line to history buffer
+ 		// just in case, remove all CR and LF characters pushing it to the history
+@@ -2195,6 +2446,10 @@ void Con_DrawDebug( void )
  	if( !host.allow_console || Con_BackgroundMapActive( ))
  		return;
  
@@ -1756,7 +2169,7 @@ index c7b35c5..217b2eb 100644
  	if( con.draw_notify && !Con_Visible( ))
  	{
  		if( Con_DrawDebugLines() == 0 )
-@@ -2218,7 +2222,8 @@ static void Con_DrawNotify( void )
+@@ -2218,7 +2473,8 @@ static void Con_DrawNotify( void )
  
  	int x = con.curFont->charWidths[' ']; // offset one space at left screen side
  
@@ -1766,7 +2179,13 @@ index c7b35c5..217b2eb 100644
  	{
  		for( int i = Q_max( 0, CON_LINES_COUNT - con.num_times ); i < CON_LINES_COUNT; i++ )
  		{
-@@ -2232,7 +2237,24 @@ static void Con_DrawNotify( void )
+@@ -2227,12 +2483,29 @@ static void Con_DrawNotify( void )
+ 			if( l->addtime < ( time - con_notifytime.value ))
+ 				continue;
+ 
+-			Con_DrawString( x, y, l->start, g_color_table[7] );
++			Con_DrawString( x, y, l->start, Con_LineColor( l ));
+ 			y += con.curFont->charHeight;
  		}
  	}
  
@@ -1792,7 +2211,66 @@ index c7b35c5..217b2eb 100644
  	{
  		string	buf;
  		int	len;
-@@ -2500,6 +2522,10 @@ void Con_DrawVersion( void )
+@@ -2270,8 +2543,26 @@ static int Con_DrawConsoleLine( const wrect_t *safe, int y, int lineno )
+ 
+ 	if( y >= safe->top + con.curFont->charHeight )
+ 	{
+-		float x = safe->left + con.curFont->charWidths[' '];
++		float x = con.draw_x;
+ 		int from, to;
++		const byte *color = Con_LineColor( li );
++
++		// CS:OPS: a thin bar of the line's color in the left margin, for the chat, the server and the commands
++		if( con_kindcolors.value && li->kind != CON_KIND_SYSTEM && li->kind != CON_KIND_KILL )
++		{
++			int w = Q_max( 2, con.curFont->charWidths[' '] / 3 );
++			ref.dllFuncs.FillRGBA( kRenderTransTexture, safe->left + 1, y + 1, w, con.curFont->charHeight - 2, color[0], color[1], color[2], 200 );
++		}
++
++		// time of the line, in grey, before the text (wrapped lines show it once)
++		if( con_timestamps.value && li->stamp >= 0 && !( lineno > 0 && CON_LINES( lineno - 1 ).wrapped ))
++		{
++			rgba_t grey = { 120, 120, 120, 255 };
++			char stamp[16];
++
++			Q_snprintf( stamp, sizeof( stamp ), "[%02d:%02d]", li->stamp / 60, li->stamp % 60 );
++			CL_DrawString( safe->left + con.curFont->charWidths[' '], y, stamp, grey, con.curFont, FONT_DRAW_UTF8 );
++		}
+ 
+ 		if( Con_SelectionRange( lineno, &from, &to ) && from < to )
+ 		{
+@@ -2281,7 +2572,7 @@ static int Con_DrawConsoleLine( const wrect_t *safe, int y, int lineno )
+ 			ref.dllFuncs.FillRGBA( kRenderTransTexture, x + x1, y, x2 - x1, con.curFont->charHeight, 60, 100, 180, 160 );
+ 		}
+ 
+-		CL_DrawString( x, y, li->start, g_color_table[7], con.curFont, FONT_DRAW_UTF8 );
++		CL_DrawString( x, y, li->start, color, con.curFont, FONT_DRAW_UTF8 | ( con_kindcolors.value ? FONT_DRAW_BASECOL7 : 0 ));
+ 	}
+ 
+ 	return con.curFont->charHeight;
+@@ -2391,6 +2682,21 @@ static void Con_DrawSolidConsole( int lines )
+ 
+ 		con.draw_lastline = lastline;
+ 		con.draw_x = safe.left + con.curFont->charWidths[' '];
++		if( con_timestamps.value )
++		{
++			int w;
++			Con_DrawStringLen( "[00:00] ", &w, NULL );
++			con.draw_x += w;
++		}
++		if( FBitSet( con_color_system.flags|con_color_chat.flags|con_color_team.flags|con_color_server.flags|con_color_kill.flags|con_color.flags, FCVAR_CHANGED ) || memcmp( con_kindcolor[CON_KIND_ECHO], g_color_table[7], 3 ))
++		{
++			ClearBits( con_color_system.flags, FCVAR_CHANGED );
++			ClearBits( con_color_chat.flags, FCVAR_CHANGED );
++			ClearBits( con_color_team.flags, FCVAR_CHANGED );
++			ClearBits( con_color_server.flags, FCVAR_CHANGED );
++			ClearBits( con_color_kill.flags, FCVAR_CHANGED );
++			Con_UpdateKindColors();
++		}
+ 		con.draw_y = y;
+ 		x = lastline;
+ 
+@@ -2500,6 +2806,10 @@ void Con_DrawVersion( void )
  	if( !scr_drawversion.value )
  		return;
  
@@ -2015,7 +2493,7 @@ index 712a86e..38ff050 100644
  }
  
 diff --git a/engine/client/parse/cl_parse.c b/engine/client/parse/cl_parse.c
-index 61de1f4..f1a3285 100644
+index 61de1f4..3d85d88 100644
 --- a/engine/client/parse/cl_parse.c
 +++ b/engine/client/parse/cl_parse.c
 @@ -768,6 +768,86 @@ static void CL_ParseFileTransferFailed( sizebuf_t *msg )
@@ -2125,7 +2603,17 @@ index 61de1f4..f1a3285 100644
  	if( cl.playernum < 0 || cl.playernum >= MAX_CLIENTS || cl.maxclients <= 0 || cl.maxclients > MAX_CLIENTS )
  	{
  		Con_Printf( S_ERROR "%s: invalid playernum or maxclients (%d and %d must be less than %d)\n", __func__,
-@@ -2572,6 +2656,7 @@ void CL_ParseServerMessage( sizebuf_t *msg )
+@@ -2417,7 +2501,8 @@ qboolean CL_ParseCommonHLMessage( sizebuf_t *msg, connprotocol_t proto, int svc_
+ 		CL_ParseServerTime( msg, proto );
+ 		break;
+ 	case svc_print:
+-		Con_Printf( "%s", MSG_ReadString( msg ));
++		// CS:OPS: server messages (plugins...) get their own kind in the console
++		Con_Printf( "%c%c%s", CON_KIND_MARK, 'v', MSG_ReadString( msg ));
+ 		break;
+ 	case svc_stufftext:
+ 		s = MSG_ReadString( msg );
+@@ -2572,6 +2657,7 @@ void CL_ParseServerMessage( sizebuf_t *msg )
  		switch( cmd )
  		{
  		case svc_disconnect:
@@ -2279,7 +2767,7 @@ index d640a99..36e623d 100644
  	if( a )
  	{
 diff --git a/engine/common/common.h b/engine/common/common.h
-index 965ccc3..c63a0fd 100644
+index 965ccc3..5ee9a36 100644
 --- a/engine/common/common.h
 +++ b/engine/common/common.h
 @@ -323,6 +323,7 @@ typedef struct host_parm_s
@@ -2310,7 +2798,15 @@ index 965ccc3..c63a0fd 100644
  
  /*
  ==============================================================
-@@ -916,7 +923,10 @@ void NET_MasterClear( void );
+@@ -816,6 +823,7 @@ void SCR_BeginLoadingPlaque( qboolean is_background );
+ void SCR_CheckStartupVids( void );
+ void SCR_Shutdown( void );
+ void Con_Print( const char *txt );
++#define CON_KIND_MARK '\5' // CS:OPS: followed by a letter, sets the kind of the console line (see console.c), never shown nor logged
+ void Con_NPrintf( int idx, const char *fmt, ... ) FORMAT_CHECK( 2 );
+ void Con_NXPrintf( con_nprint_t *info, const char *fmt, ... ) FORMAT_CHECK( 2 );
+ void UI_NPrintf( int idx, const char *fmt, ... ) FORMAT_CHECK( 2 );
+@@ -916,7 +924,10 @@ void NET_MasterClear( void );
  void NET_MasterShutdown( void );
  qboolean NET_GetMaster( netadr_t from, uint *challenge, double *last_heartbeat );
  qboolean NET_MasterQuery( uint32_t key, qboolean net, const char *filter );
@@ -2615,6 +3111,25 @@ index d7cbec4..d7074ff 100644
  void NET_GetLocalAddress( netadr_t *ip4, netadr_t *ip6 );
  
  #if !XASH_DEDICATED
+diff --git a/engine/common/system.c b/engine/common/system.c
+index 76902a5..858b27f 100644
+--- a/engine/common/system.c
++++ b/engine/common/system.c
+@@ -491,6 +491,14 @@ void Sys_Print( const char *pMsg )
+ 	}
+ #endif
+ 
++	// CS:OPS: the kind of the console line is for the console only
++	if( pMsg[0] == CON_KIND_MARK && pMsg[1] )
++	{
++		pMsg += 2;
++		if( !*pMsg )
++			return;
++	}
++
+ #if XASH_WIN32
+ 	{
+ 		const char	*msg;
 diff --git a/engine/platform/sdl2/host_sdl2.c b/engine/platform/sdl2/host_sdl2.c
 index 1b7054d..82788b9 100644
 --- a/engine/platform/sdl2/host_sdl2.c

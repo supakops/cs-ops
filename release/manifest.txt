@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.13.3
+version 0.13.4
 base files/
 launcher 1dadcbce3b8b3f5231a3bc6c8ddb26ab227c00974cee5ccb3696714bc17e55a9 260608 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -46,8 +46,8 @@ file 1fce6cfcee22857ec0d560557baa17a32c3abfc4136f0ad627b74ce6242d1c26 60687 cstr
 file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstrike/addons/yapb/data/graph/de_torn.graph
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
-file 3b9be35e26c2eb11fd8155da9b4ea3d1e5656499106c74dbd82159d72dc1736e 1557626 cstrike/cl_dlls/client.dll
-file ce6407483c0bc88943f15a5aea783eee1af767ce7971e2123685831a945731c9 1849628 cstrike/cl_dlls/menu.dll
+file af61fd68384e01b53f0537f613526fafad2d2391c4a063e75de3cd13b1fd8cc7 1558138 cstrike/cl_dlls/client.dll
+file 540224f4eb0cd20e851c4e41e241aced05ab707021fd1571a199b8962ea17206 1851676 cstrike/cl_dlls/menu.dll
 file f81159ffecb40699c193ab9e1662ace71a9a7cd8eb21aa1b5a56325bef5e96ed 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
@@ -61,7 +61,7 @@ file 0e96c142480018e57877ed17e55728cbc3c8f8ecba0c441ed9d61bd7de1e6c7a 769841 cst
 file 4e52da9a28fbf07c81bf20588d04fa0e81fccfed484c7e33a1ab16db8d76a20b 766948 cstrike/gfx/csops/onb_sb_csops.png
 file 23d419f6371a42392a9ffca59ce724bf7f74b428ba20c90a8164be5c50d87e11 855 cstrike/mm_server.cfg
 file 410aece43892944f36b8afbaa217f0681e68bf0f4db58671b56826e6599dfa9e 305 cstrike/mm_warmup.cfg
-file 1589ee2c2c18acc67df2114e2e6ee2f5811e7a65ece84d6a785474c3e018a505 25336 cstrike/resource/csops_french.txt
+file 10e8bbc2d84182a97deeddb989eaa4ef6fc3428a0e6e7608817c557fc492ac89 25684 cstrike/resource/csops_french.txt
 file 0ae6da43d6ae51b5ac5f1a4ff8109987423530f0eb7d9fccda55c31a259c5c81 261268 filesystem_stdio.dll
 file 385f505be71c0127d12b8fbd0cdc14541becbe513102a603e313b5b37ab56da5 211951 libgcc_s_dw2-1.dll
 file 947039d528d9684a4ba08e601a9ef98a6a58b1f0e7bd568ff749adf0332ac116 4170878 libstdc++-6.dll
@@ -72,8 +72,12 @@ file c715b864a748d13a9ede99d765e233b7d05d57f1ac760d09298b87b5cb366998 482318 ste
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 valve/extras.pk3
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
-file 76d48847c4f453e052fe5df49b4f920b95e0bd310fd337ce6f505f4f44472498 4009013 xash.dll
+file 2220d937b59c4555406be65c52d5ec1cf42c24cb85e0dbef81344da9a35770d9 4015104 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
+note # 0.13.4
+note Readable console: every line has its own color and a margin mark by kind (system, chat, team chat, server, kills, your commands), so you see at a glance who wrote what. Warnings and errors stand out.
+note Console options: in Settings > Game: colors by kind, the time of each message [hh:mm], kills shown or hidden, text size.
+note Cleaner menus: in the buy, team and class menus, the key digits are centered in their badges and the labels in their rows.
 note # 0.13.3
 note Settings search: a search box next to the settings tabs finds any option on every page. Pick a result to jump straight to it.
 note Steam overlay: Shift+Tab opens the Steam overlay in game, without adding the game to Steam. Can be turned off in Settings > Game.
@@ -92,6 +96,10 @@ note New HUD editor: Settings > HUD in full screen, with your real HUD around th
 note Real game behind the menu: out of a game, a map runs hidden behind the menu, so the HUD editor shows the real HUD over the real game.
 note Settings applied at once: the HUD size no longer needs a restart. Options that still do (renderer, anti-aliasing) offer to restart the game for you.
 note KZ / Bhop servers: the game limits itself to 100 FPS there to avoid being kicked, with a notice on screen. Your own limit comes back when you leave. Option in Settings > Game.
+notefr # 0.13.4
+notefr Console lisible : chaque ligne a sa couleur et une marque dans la marge selon son type (système, chat, chat d'équipe, serveur, éliminations, vos commandes), pour voir d'un coup d'œil qui a écrit quoi. Avertissements et erreurs ressortent.
+notefr Options de la console : dans Paramètres > Jeu : couleurs par type, heure de chaque message [hh:mm], éliminations affichées ou masquées, taille du texte.
+notefr Menus plus propres : dans les menus d'achat, d'équipe et de classe, les chiffres sont centrés dans leurs pastilles et les libellés dans leurs lignes.
 notefr # 0.13.3
 notefr Recherche dans les paramètres : un champ à côté des onglets trouve n'importe quelle option sur toutes les pages. Choisissez un résultat pour y aller directement.
 notefr Overlay Steam : Maj+Tab ouvre l'overlay Steam en jeu, sans ajouter le jeu à Steam. Désactivable dans Paramètres > Jeu.

@@ -1,3 +1,7 @@
+# 0.13.4
+Console lisible : chaque ligne a sa couleur et une marque dans la marge selon son type (système, chat, chat d'équipe, serveur, éliminations, vos commandes), pour voir d'un coup d'œil qui a écrit quoi. Avertissements et erreurs ressortent.
+Options de la console : dans Paramètres > Jeu : couleurs par type, heure de chaque message [hh:mm], éliminations affichées ou masquées, taille du texte.
+Menus plus propres : dans les menus d'achat, d'équipe et de classe, les chiffres sont centrés dans leurs pastilles et les libellés dans leurs lignes.
 # 0.13.3
 Recherche dans les paramètres : un champ à côté des onglets trouve n'importe quelle option sur toutes les pages. Choisissez un résultat pour y aller directement.
 Overlay Steam : Maj+Tab ouvre l'overlay Steam en jeu, sans ajouter le jeu à Steam. Désactivable dans Paramètres > Jeu.

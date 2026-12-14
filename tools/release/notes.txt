@@ -1,3 +1,7 @@
+# 0.13.4
+Readable console: every line has its own color and a margin mark by kind (system, chat, team chat, server, kills, your commands), so you see at a glance who wrote what. Warnings and errors stand out.
+Console options: in Settings > Game: colors by kind, the time of each message [hh:mm], kills shown or hidden, text size.
+Cleaner menus: in the buy, team and class menus, the key digits are centered in their badges and the labels in their rows.
 # 0.13.3
 Settings search: a search box next to the settings tabs finds any option on every page. Pick a result to jump straight to it.
 Steam overlay: Shift+Tab opens the Steam overlay in game, without adding the game to Steam. Can be turned off in Settings > Game.

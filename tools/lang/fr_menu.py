@@ -228,4 +228,9 @@ FR = {
 'Search a setting (radar, fov, sensitivity...)': 'Rechercher un paramètre (radar, fov, sensibilité...)',
 'No setting found': 'Aucun paramètre trouvé',
 'Steam overlay (Shift+Tab, at next game start)': 'Overlay Steam (Maj+Tab, au prochain démarrage du jeu)',
+'Console': 'Console',
+'Colors by message kind (chat, server, commands...)': 'Couleurs par type de message (chat, serveur, commandes...)',
+'Show the time of the messages [hh:mm]': "Afficher l'heure des messages [hh:mm]",
+'Show the kills in the console': 'Afficher les éliminations dans la console',
+'Console text size': 'Taille du texte de la console',
 }

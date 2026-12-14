@@ -3446,10 +3446,10 @@ index 0000000..8aaeb11
 +
 +#endif
 diff --git a/menus/GameOptions.cpp b/menus/GameOptions.cpp
-index 202e98b..706d260 100644
+index 202e98b..a96546b 100644
 --- a/menus/GameOptions.cpp
 +++ b/menus/GameOptions.cpp
-@@ -19,187 +19,138 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,187 +19,145 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -3567,6 +3567,13 @@ index 202e98b..706d260 100644
 +
 +	list.AddHeader( "Accessibility" );
 +	list.AddToggle( "Colorblind team colors (orange / blue)", "cl_colorblind", false );
++
++	// CS:OPS: readable console (engine: kind of each line, colors, margin bar, time)
++	list.AddHeader( "Console" );
++	list.AddToggle( "Colors by message kind (chat, server, commands...)", "con_kindcolors", true );
++	list.AddToggle( "Show the time of the messages [hh:mm]", "con_timestamps", false );
++	list.AddToggle( "Show the kills in the console", "con_showkills", true );
++	list.AddSlider( "Console text size", "con_fontscale", 0.5f, 2.0f, 0.1f, 1, 1.0f );
 +
 +	list.AddHeader( "Network" );
 +	// CS:OPS: one choice that sets rate, cl_cmdrate and cl_updaterate together
@@ -8984,7 +8991,7 @@ index 0000000..afe8671
 +}
 diff --git a/menus/RankedSig.h b/menus/RankedSig.h
 new file mode 100644
-index 0000000..a2b57d1
+index 0000000..48082de
 --- /dev/null
 +++ b/menus/RankedSig.h
 @@ -0,0 +1,138 @@
