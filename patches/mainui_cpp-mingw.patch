@@ -14620,7 +14620,7 @@ index 0000000..6b3ae51
 +
 +ADD_MENU( menu_weapon, CMenuWeapon, UI_Weapon_Menu );
 diff --git a/menus/client/BuyMenu.cpp b/menus/client/BuyMenu.cpp
-index 35f984c..e0e4555 100644
+index 35f984c..e371fc1 100644
 --- a/menus/client/BuyMenu.cpp
 +++ b/menus/client/BuyMenu.cpp
 @@ -16,6 +16,7 @@ GNU General Public License for more details.
@@ -14706,7 +14706,7 @@ index 35f984c..e0e4555 100644
 +	{
 +		char money[32];
 +		snprintf( money, sizeof( money ), "$ %d", (int)EngFuncs::GetCvarFloat( "cscl_currentmoney" ) );
-+		UI_DrawString( uiStatic.hBoldFont, x, y, right - x, h, money, MM_OK, (int)( 19 * uiStatic.scaleY ), QM_RIGHT, ETF_NOSIZELIMIT );
++		UI_DrawString( uiStatic.hBoldFont, x, CB_TextY( y, (int)( 19 * uiStatic.scaleY )), right - x, h, money, MM_OK, (int)( 19 * uiStatic.scaleY ), QM_RIGHT, ETF_NOSIZELIMIT );
 +	}
 +
 +	// open directly on a category (buy submenus asked by the game: "buy pistol"...)
@@ -15022,7 +15022,7 @@ index 35f984c..e0e4555 100644
  void CClientMainBuyMenu::_Init()
  {
 diff --git a/menus/client/ClientWindow.cpp b/menus/client/ClientWindow.cpp
-index 7d67022..df044ea 100644
+index 7d67022..a597789 100644
 --- a/menus/client/ClientWindow.cpp
 +++ b/menus/client/ClientWindow.cpp
 @@ -1,3 +1,6 @@
@@ -15055,7 +15055,7 @@ index 7d67022..df044ea 100644
 +		UI_FillRect( m_scPos.x, m_scPos.y + bar - line, m_scSize.w, line, MM_ACCENT );
 +		UI_DrawRectangleExt( m_scPos, m_scSize, MM_SEP, 1 );
 +		MM_Upper( szName, title, sizeof( title ) );
-+		UI_DrawString( uiStatic.hBoldFont, m_scPos.x + (int)( 24 * uiStatic.scaleX ), m_scPos.y, m_scSize.w, bar - line, title, MM_TEXT, (int)( 19 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
++		UI_DrawString( uiStatic.hBoldFont, m_scPos.x + (int)( 24 * uiStatic.scaleX ), CB_TextY( m_scPos.y, (int)( 19 * uiStatic.scaleY )), m_scSize.w, bar - line, title, MM_TEXT, (int)( 19 * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
 +		DrawTitleExtra( m_scPos.x, m_scPos.y, m_scSize.w - (int)( 24 * uiStatic.scaleX ), bar - line );
 +
 +		BaseClass::Draw();
@@ -15188,7 +15188,7 @@ index 7d67022..df044ea 100644
  		{
  			int lower = key - 'A' + 'a';
  			keys[lower] = callback;
-@@ -143,3 +255,155 @@ CMenuAction *CClientWindow::AddButton( int key, const char *name, Point pos, CEv
+@@ -143,3 +255,156 @@ CMenuAction *CClientWindow::AddButton( int key, const char *name, Point pos, CEv
  
  	return act;
  }
@@ -15244,7 +15244,7 @@ index 7d67022..df044ea 100644
 +{
 +	char k[2] = { key, 0 };
 +	UI_FillRect( x, y, sz, sz, hot ? MM_ACCENT : MM_SURFACE );
-+	UI_DrawString( uiStatic.hBoldFont, x, y, sz, sz, k, hot ? 0xFF101318U : MM_TEXT, chH, QM_CENTER, ETF_NOSIZELIMIT );
++	UI_DrawString( uiStatic.hBoldFont, x, CB_TextY( y, chH ), sz, sz, k, hot ? 0xFF101318U : MM_TEXT, chH, QM_CENTER, ETF_NOSIZELIMIT );
 +}
 +
 +void CClientButton::Draw()
@@ -15308,7 +15308,7 @@ index 7d67022..df044ea 100644
 +			const int tw = g_FontMgr->GetTextWideScaled( uiStatic.hSmallFont, label, chH );
 +			if( tw > avail && tw > 0 )
 +				chH = Q_max( (int)( 9 * uiStatic.scaleY ), chH * avail / tw );
-+			UI_DrawString( uiStatic.hSmallFont, m_scPos.x + line * 2, ly + line, avail, labelH - line * 2, label,
++			UI_DrawString( uiStatic.hSmallFont, m_scPos.x + line * 2, CB_TextY( ly + line, chH ), avail, labelH - line * 2, label,
 +				grayed ? MM_MUTED : MM_TEXT, chH, QM_CENTER, ETF_NOSIZELIMIT );
 +			return;
 +		}
@@ -15319,7 +15319,7 @@ index 7d67022..df044ea 100644
 +			CB_DrawKey( x, ly + ( labelH - ksz ) / 2, ksz, key, focused, chH );
 +			x += ksz + (int)( 10 * uiStatic.scaleX );
 +		}
-+		UI_DrawString( uiStatic.hBoldFont, x, ly, m_scPos.x + m_scSize.w - x, labelH, label, grayed ? MM_MUTED : MM_TEXT, chH, QM_LEFT, ETF_NOSIZELIMIT );
++		UI_DrawString( uiStatic.hBoldFont, x, CB_TextY( ly, chH ), m_scPos.x + m_scSize.w - x, labelH, label, grayed ? MM_MUTED : MM_TEXT, chH, QM_LEFT, ETF_NOSIZELIMIT );
 +		return;
 +	}
 +
@@ -15335,8 +15335,9 @@ index 7d67022..df044ea 100644
 +		CB_DrawKey( x, m_scPos.y + ( m_scSize.h - ksz ) / 2, ksz, key, focused || selected, (int)( 13 * uiStatic.scaleY ) );
 +		x += ksz + (int)( 10 * uiStatic.scaleX );
 +	}
-+	UI_DrawString( compact ? uiStatic.hSmallFont : uiStatic.hDefaultFont, x, m_scPos.y, m_scPos.x + m_scSize.w - x, m_scSize.h, label,
-+		( grayed || dimmed ) ? MM_DISABLED : ( focused || selected ? MM_TEXT : 0xFFD5DCE4U ), (int)( ( compact ? 12 : 14 ) * uiStatic.scaleY ), QM_LEFT, ETF_NOSIZELIMIT );
++	const int rowChH = (int)( ( compact ? 12 : 14 ) * uiStatic.scaleY );
++	UI_DrawString( compact ? uiStatic.hSmallFont : uiStatic.hDefaultFont, x, CB_TextY( m_scPos.y, rowChH ), m_scPos.x + m_scSize.w - x, m_scSize.h, label,
++		( grayed || dimmed ) ? MM_DISABLED : ( focused || selected ? MM_TEXT : 0xFFD5DCE4U ), rowChH, QM_LEFT, ETF_NOSIZELIMIT );
 +}
 +
 +// keys typed while the engine is in text mode arrive only as characters: treat digits as key presses
@@ -15345,10 +15346,10 @@ index 7d67022..df044ea 100644
 +	BaseClass::Char( ch );
 +}
 diff --git a/menus/client/ClientWindow.h b/menus/client/ClientWindow.h
-index 1683dca..0a620ff 100644
+index 1683dca..1f59d57 100644
 --- a/menus/client/ClientWindow.h
 +++ b/menus/client/ClientWindow.h
-@@ -19,6 +19,35 @@ GNU General Public License for more details.
+@@ -19,6 +19,47 @@ GNU General Public License for more details.
  #include "BaseClientWindow.h"
  #include "Action.h"
  
@@ -15369,6 +15370,18 @@ index 1683dca..0a620ff 100644
 +}
 +
 +// button of the client menus: classic look, or flat dark row / big card in the Custom style
++/*
++CS:OPS: the menu font draws its letters about 13 units (virtual 768 screen) below the top of the
++text box whatever the text height, while UI_DrawString centers the box on the text height: centered
++text came out too low (the digits under their badge, the labels under the middle of their row).
++Measured on 1080p screenshots: letters centered 18 px under the box top for text heights of 18 to 27 px.
++This moves the box so the letters themselves sit in the middle.
++*/
++static inline int CB_TextY( int y, int chH )
++{
++	return y + chH / 2 - (int)( 12.9f * uiStatic.scaleY + 0.5f );
++}
++
 +class CClientButton : public CMenuAction
 +{
 +public:
@@ -15384,7 +15397,7 @@ index 1683dca..0a620ff 100644
  class CClientWindow : public CMenuBaseClientWindow
  {
  public:
-@@ -41,18 +70,53 @@ public:
+@@ -41,18 +82,53 @@ public:
  		}
  	}
  
@@ -15439,7 +15452,7 @@ index 1683dca..0a620ff 100644
  			EngFuncs::KEY_SetDest( KEY_GAME );
  			EngFuncs::ClientCmd( false, "touch_setclientonly 0" );
  		}
-@@ -69,6 +133,7 @@ public:
+@@ -69,6 +145,7 @@ public:
  	CMenuAction *AddButton( int key, const char *name, Point pos, CEventCallback callback );
  
  	bool KeyUp( int key ) override;
@@ -15447,7 +15460,7 @@ index 1683dca..0a620ff 100644
  	bool KeyDown( int key ) override;
  	void VidInit() override;
  	void Draw() override;
-@@ -80,6 +145,14 @@ protected:
+@@ -80,6 +157,14 @@ protected:
  	int m_iNumBtns;
  
  private:
