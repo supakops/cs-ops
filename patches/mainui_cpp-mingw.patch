@@ -4355,7 +4355,7 @@ index 1ed8bbd..0000000
 -	menu_gyro->Show();
 -}
 diff --git a/menus/Main.cpp b/menus/Main.cpp
-index 3f1fa58..636448d 100644
+index 3f1fa58..00cf8e1 100644
 --- a/menus/Main.cpp
 +++ b/menus/Main.cpp
 @@ -38,6 +38,350 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -4489,7 +4489,7 @@ index 3f1fa58..636448d 100644
 +	scroll = 0;
 +	wrapW = -1; // wrap again on the next frame
 +	int len = 0;
-+	char *buf = (char *)EngFuncs::COM_LoadFile( "csops_whatsnew.txt", &len );
++	char *buf = (char *)EngFuncs::COM_LoadFile( Dash_NotesFile( ), &len );
 +	if( !buf )
 +		return false;
 +
@@ -4709,7 +4709,7 @@ index 3f1fa58..636448d 100644
  class CMenuMain: public CMenuFramework
  {
  public:
-@@ -63,6 +407,20 @@ private:
+@@ -63,6 +407,22 @@ private:
  	CMenuMovieBanner movieBanner;
  
  	CMenuPicButton	console;
@@ -4724,13 +4724,15 @@ index 3f1fa58..636448d 100644
 +	CMenuDashPanels dashPanels;
 +	CMenuDashTile tPlay, tBrowser, tRanked, tNews, tRankedChip;
 +	CMenuModernButton mmNewsAll, mmRankedGo, mmShortCrosshair, mmShortHud, mmShortWeapon, mmShortControls;
++	CMenuDashParty dParty;      // group card / strip (Steam party for ranked)
++	CMenuDashFriends dFriends;  // Steam friends list
 +	int dashLayout = -1;
 +	void ShowNewsCb();
 +	void DashStrings( bool connected );
  	CMenuPicButton	resumeGame;
  	CMenuPicButton	disconnect;
  	CMenuPicButton	newGame;
-@@ -82,6 +440,9 @@ private:
+@@ -82,6 +442,9 @@ private:
  
  	// quit dialog
  	CMenuYesNoMessageBox dialog;
@@ -4740,7 +4742,7 @@ index 3f1fa58..636448d 100644
  
  	bool bTrainMap;
  	bool bCustomGame;
-@@ -182,6 +543,92 @@ void CMenuMain::_Init( void )
+@@ -182,6 +545,93 @@ void CMenuMain::_Init( void )
  		EngFuncs::KEY_SetDest( KEY_CONSOLE );
  	});
  
@@ -4813,6 +4815,7 @@ index 3f1fa58..636448d 100644
 +
 +	// CS:OPS dashboard
 +	EngFuncs::CvarRegister( "ui_mainlayout", "0", FCVAR_ARCHIVE );
++	EngFuncs::ClientCmd( false, "mm_presence\n" ); // background helper: friends list, party invites
 +	tBrowser.onReleased = UI_InternetGames_Menu;
 +	tRanked.onReleased = UI_Ranked_Menu;
 +	tRankedChip.onReleased = UI_Ranked_Menu;
@@ -4833,7 +4836,7 @@ index 3f1fa58..636448d 100644
  	resumeGame.SetNameAndStatus( L( "GameUI_GameMenu_ResumeGame" ), L( "StringsList_188" ) );
  	resumeGame.SetPicture( PC_RESUME_GAME );
  	resumeGame.iFlags |= QMF_NOTIFY;
-@@ -291,36 +738,178 @@ void CMenuMain::_Init( void )
+@@ -291,36 +741,188 @@ void CMenuMain::_Init( void )
  	}
  
  	dialog.Link( this );
@@ -4842,6 +4845,8 @@ index 3f1fa58..636448d 100644
 +	// the old picture buttons are no longer added: the modern layout replaces them
 +	AddItem( backdrop );
 +	AddItem( dashPanels );
++	AddItem( dParty );
++	AddItem( dFriends );
 +
 +	AddItem( mmNavPlay );
 +	AddItem( mmNavRanked );
@@ -4972,21 +4977,22 @@ index 3f1fa58..636448d 100644
 +
 +	// everything hidden first, each layout shows its own
 +	CMenuBaseItem *all[] = { &mmQuickPlay, &mmResume, &mmDisconnect, &mmBrowser, &mmCreate, &tPlay, &tBrowser, &tRanked, &tNews,
-+		&tRankedChip, &mmNewsAll, &mmRankedGo, &mmShortCrosshair, &mmShortHud, &mmShortWeapon, &mmShortControls };
++		&tRankedChip, &mmNewsAll, &mmRankedGo, &mmShortCrosshair, &mmShortHud, &mmShortWeapon, &mmShortControls, &dParty, &dFriends };
 +	for( CMenuBaseItem *it : all )
 +		it->SetVisibility( false );
 +
 +	if( layout == 0 || layout == 1 )
 +	{
 +		const int bx = layout == 0 ? geo.lx + 14 : 70, bw = layout == 0 ? geo.lw - 28 : 280;
-+		int y = layout == 0 ? geo.top + 128 + 34 + 14 : 196;
-+		mmQuickPlay.SetRect( bx, y, bw, 70 );
-+		mmResume.SetRect( bx, y, bw, 70 );
-+		y += 70 + 12;
-+		mmDisconnect.SetRect( bx, y, bw, 42 );
-+		if( showDisc ) y += 50;
-+		mmBrowser.SetRect( bx, y, bw, 42 ); y += 50;
-+		mmCreate.SetRect( bx, y, bw, 42 ); y += 42;
++		const int qh = layout == 0 ? 76 : 70, bh = layout == 0 ? 46 : 42, step = bh + 8;
++		int y = layout == 0 ? geo.top + 312 + 34 + 14 : 196;
++		mmQuickPlay.SetRect( bx, y, bw, qh );
++		mmResume.SetRect( bx, y, bw, qh );
++		y += qh + 12;
++		mmDisconnect.SetRect( bx, y, bw, bh );
++		if( showDisc ) y += step;
++		mmBrowser.SetRect( bx, y, bw, bh ); y += step;
++		mmCreate.SetRect( bx, y, bw, bh ); y += bh;
 +		dashPanels.playCardBottom = y + ( layout == 0 ? 14 : 22 );
 +		mmQuickPlay.SetVisibility( !connected );
 +		mmResume.SetVisibility( connected );
@@ -5006,17 +5012,21 @@ index 3f1fa58..636448d 100644
 +		mmNewsAll.SetVisibility( true );
 +		mmRankedGo.SetRect( geo.rx + 14, geo.top + 236 - 14 - 44, geo.rw - 28, 44 );
 +		mmRankedGo.SetVisibility( true );
-+		CMenuModernButton *sc[4] = { &mmShortCrosshair, &mmShortHud, &mmShortWeapon, &mmShortControls };
-+		for( int i = 0; i < 4; i++ )
-+		{
-+			sc[i]->SetRect( geo.rx + 14, geo.top + 384 + 34 + 14 + i * 52, geo.rw - 28, 44 );
-+			sc[i]->SetVisibility( true );
-+		}
++		dParty.compact = false;
++		dParty.SetRect( geo.lx, geo.top, geo.lw, 300 );
++		dParty.SetVisibility( true );
++		dFriends.SetRect( geo.rx, geo.top + 250, geo.rw, geo.bot - geo.top - 250 );
++		dFriends.SetVisibility( true );
 +	}
 +	else if( layout == 1 )
 +	{
-+		tRankedChip.SetRect( geo.vw - 28 - 420, 76, 420, 100 );
-+		tRankedChip.SetVisibility( true );
++		mmRankedGo.SetRect( geo.vw - 28 - 420 + 14, 76 + 166 - 14 - 38, 392, 38 );
++		mmRankedGo.SetVisibility( true );
++		dParty.compact = true;
++		dParty.SetRect( 50, 76, 320, 84 );
++		dParty.SetVisibility( true );
++		dFriends.SetRect( geo.vw - 28 - 420, 254, 420, 250 );
++		dFriends.SetVisibility( true );
 +		mmNewsAll.SetRect( geo.vw - 28 - 420 + 14, 694, 392, 34 );
 +		mmNewsAll.SetVisibility( true );
 +	}
@@ -5029,6 +5039,9 @@ index 3f1fa58..636448d 100644
 +			tiles[i]->SetRect( 28 + i * ( tw + gap ), ty, tw, th );
 +			tiles[i]->SetVisibility( true );
 +		}
++		dParty.compact = true;
++		dParty.SetRect( 28, 76, 420, 70 );
++		dParty.SetVisibility( true );
 +		mmCreate.SetRect( geo.vw - 28 - tw, 472, tw, 36 );
 +		mmCreate.SetVisibility( true );
 +		mmDisconnect.SetRect( geo.vw - 28 - tw * 2 - gap, 472, tw, 36 );
@@ -5037,7 +5050,7 @@ index 3f1fa58..636448d 100644
  }
  
  /*
-@@ -330,6 +919,8 @@ UI_Main_Init
+@@ -330,6 +932,8 @@ UI_Main_Init
  */
  void CMenuMain::VidInit( bool connected )
  {
@@ -5046,7 +5059,7 @@ index 3f1fa58..636448d 100644
  	int hoffset = ( 70 / 640.0 ) * 1024.0;
  
  	// in original menu Previews is located at specific point
-@@ -432,15 +1023,64 @@ void CMenuMain::_VidInit()
+@@ -432,15 +1036,64 @@ void CMenuMain::_VidInit()
  
  void CMenuMain::Think()
  {
@@ -5117,10 +5130,10 @@ index 3f1fa58..636448d 100644
  	CMenuFramework::Think();
 diff --git a/menus/MainDash.h b/menus/MainDash.h
 new file mode 100644
-index 0000000..12fee35
+index 0000000..3174712
 --- /dev/null
 +++ b/menus/MainDash.h
-@@ -0,0 +1,493 @@
+@@ -0,0 +1,925 @@
 +/*
 +MainDash.h -- CS:OPS main menu dashboard (included by Main.cpp only)
 +
@@ -5251,6 +5264,14 @@ index 0000000..12fee35
 +};
 +static dashData_t g_dash;
 +
++// the notes in the language of the game (the launcher writes both), else the launcher's
++static const char *Dash_NotesFile( void )
++{
++	const char *lang = EngFuncs::GetCvarString( "ui_language" );
++	const char *f = lang && !strncmp( lang, "french", 6 ) ? "csops_whatsnew_fr.txt" : "csops_whatsnew_en.txt";
++	return EngFuncs::FileExists( f ) ? f : "csops_whatsnew.txt";
++}
++
 +static void Dash_Load( void )
 +{
 +	dashData_t &d = g_dash;
@@ -5261,7 +5282,7 @@ index 0000000..12fee35
 +	d.version[0] = 0;
 +	d.nNews = 0;
 +	int len = 0;
-+	char *buf = (char *)EngFuncs::COM_LoadFile( "csops_whatsnew.txt", &len );
++	char *buf = (char *)EngFuncs::COM_LoadFile( Dash_NotesFile( ), &len );
 +	if( buf )
 +	{
 +		char *p = buf, *end = buf + len;
@@ -5307,62 +5328,501 @@ index 0000000..12fee35
 +		d.newsPic = EngFuncs::PIC_Load( "gfx/csops/news.png", PIC_NOMIPMAP );
 +	if( !d.newsPic )
 +		d.newsPic = EngFuncs::PIC_Load( "gfx/csops/onb_editor.png", PIC_NOMIPMAP );
-+	d.tip = (int)( uiStatic.realTime / 1000 ) % 6;
 +}
 +
-+static const char *Dash_Tip( int i )
++// ---------------------------------------------------------------------------
++// Steam friends and party (group for ranked)
++//   friends: <gamedir>/steam_friends.lst, written every 5 s by the broker helper:
++//            "me|<id>|<name>", then "<id>|<kind o/c/g/s>|<state>|<ip:port or ->|<name>"
++//   party:   cvars mm_party ("none" | "<leader> <me-leader> <n> <id:name,...>") and
++//            mm_invite ("none" | "<lobby> <leader name>")
++//   avatars: avatars/<id>.tga (saved by the broker)
++// ---------------------------------------------------------------------------
++#define SOC_FRIENDS 64
++#define SOC_PARTY   5
++struct socFriend_t { char id[24]; char kind; int state; char server[48]; char name[48]; };
++struct socData_t
 +{
-+	static const char *tips[] = {
-+		"Shift+Tab opens the Steam overlay in game.",
-+		"Type a few letters in the settings search box to find any option.",
-+		"Share your crosshair with a code: Settings > Crosshair.",
-+		"Settings > Weapon: tune the weapon in your hands with a live preview.",
-+		"The console shows chat, server messages and kills in their own colors.",
-+		"Ranked: play your 5 placement matches to get your rank.",
-+	};
-+	return L( tips[i % 6] );
-+}
++	bool haveList;            // the broker wrote the list (Steam is there)
++	char meId[24], meName[48];
++	int n;
++	socFriend_t f[SOC_FRIENDS];
++	bool inParty, leader;
++	char leaderId[24];
++	int nParty;
++	char partyId[SOC_PARTY][24], partyName[SOC_PARTY][48];
++	bool invite;
++	char inviteFrom[64];
++	double nextRead;
++	char invited[8][24];
++	double invitedAt[8];
++};
++static socData_t g_soc;
 +
-+// monogram + name + rank: the profile block (also used as a strip)
-+static void Dash_DrawProfile( int x, int y, int w, int h, bool compact )
++static void Soc_ParseParty( void )
 +{
-+	const dashData_t &d = g_dash;
-+	const int pad = DS( 14 );
-+	const int av = h - pad * 2;
-+	// avatar: the first letter of the name on the rank color
-+	const unsigned int tc = d.rk.color ? d.rk.color : MM_MUTED;
-+	UI_FillRect( x + pad, y + pad, av, av, 0xFF151F2AU );
-+	UI_FillRect( x + pad, y + pad + av - DS( 3 ), av, DS( 3 ), tc );
-+	char letter[8] = { 0 };
-+	letter[0] = d.name[0] ? (char)toupper( (unsigned char)d.name[0] ) : '?';
-+	DText( uiStatic.hBoldFont, x + pad, y + pad, av, av, letter, MM_TEXT, compact ? 22 : 30, QM_CENTER );
-+
-+	const int tx = x + pad * 2 + av, tw = x + w - pad - tx;
-+	if( compact )
++	socData_t &s = g_soc;
++	s.inParty = s.leader = false;
++	s.nParty = 0;
++	const char *p = EngFuncs::GetCvarString( "mm_party" );
++	int me = 0, n = 0, off = 0;
++	if( p && *p && strcmp( p, "none" ) && sscanf( p, "%23s %d %d %n", s.leaderId, &me, &n, &off ) >= 3 )
 +	{
-+		DText( uiStatic.hBoldFont, tx, y, tw, h / 2 + DS( 4 ), d.name, MM_TEXT, 18 );
-+		char line[96];
-+		if( d.rk.placementsLeft )
-+			snprintf( line, sizeof( line ), "%s %d/5", L( "Placement" ), 5 - d.rk.placementsLeft );
-+		else
-+			snprintf( line, sizeof( line ), "%s  -  %d ELO", d.rk.tier, d.rk.elo );
-+		DText( uiStatic.hSmallFont, tx, y + h / 2 - DS( 2 ), tw, h / 2, line, tc, 13 );
++		s.inParty = true;
++		s.leader = me != 0;
++		const char *src = p + off;
++		while( src && *src && s.nParty < SOC_PARTY )
++		{
++			const char *end = strchr( src, ',' );
++			size_t len = end ? (size_t)( end - src ) : strlen( src );
++			const char *colon = (const char *)memchr( src, ':', len );
++			if( colon )
++			{
++				snprintf( s.partyId[s.nParty], sizeof( s.partyId[0] ), "%.*s", (int)( colon - src ), src );
++				snprintf( s.partyName[s.nParty], sizeof( s.partyName[0] ), "%.*s", (int)( len - ( colon - src ) - 1 ), colon + 1 );
++				s.nParty++;
++			}
++			src = end ? end + 1 : NULL;
++		}
++	}
++	const char *inv = EngFuncs::GetCvarString( "mm_invite" );
++	s.invite = inv && *inv && strcmp( inv, "none" );
++	if( s.invite )
++	{
++		const char *sp = strchr( inv, ' ' );
++		snprintf( s.inviteFrom, sizeof( s.inviteFrom ), "%s", sp ? sp + 1 : "?" );
++	}
++}
++
++static void Soc_Refresh( bool force = false )
++{
++	socData_t &s = g_soc;
++	Soc_ParseParty( );
++	if( !force && uiStatic.realTime < s.nextRead )
++		return;
++	s.nextRead = uiStatic.realTime + 2000.0;
++	int len = 0;
++	char *buf = (char *)EngFuncs::COM_LoadFile( "steam_friends.lst", &len );
++	if( !buf )
++		return;
++	s.haveList = true;
++	s.n = 0;
++	char *p = buf, *end = buf + len;
++	while( p < end )
++	{
++		char *e = (char *)memchr( p, '\n', end - p );
++		if( !e ) e = end;
++		*e = 0;
++		char *fld[5] = { 0 };
++		int nf = 0;
++		for( char *q = p; nf < 5; )
++		{
++			fld[nf++] = q;
++			char *bar = nf < 5 ? strchr( q, '|' ) : NULL;
++			if( !bar ) break;
++			*bar = 0;
++			q = bar + 1;
++		}
++		if( nf >= 3 && !strcmp( fld[0], "me" ))
++		{
++			snprintf( s.meId, sizeof( s.meId ), "%s", fld[1] );
++			snprintf( s.meName, sizeof( s.meName ), "%s", fld[2] );
++		}
++		else if( nf == 5 && s.n < SOC_FRIENDS )
++		{
++			socFriend_t &f = s.f[s.n++];
++			snprintf( f.id, sizeof( f.id ), "%s", fld[0] );
++			f.kind = fld[1][0];
++			f.state = atoi( fld[2] );
++			snprintf( f.server, sizeof( f.server ), "%s", strcmp( fld[3], "-" ) ? fld[3] : "" );
++			snprintf( f.name, sizeof( f.name ), "%s", fld[4] );
++		}
++		p = e + 1;
++	}
++	EngFuncs::COM_FreeFile( buf );
++	// CS:OPS players first, then Counter-Strike, other games, online; by name in each
++	qsort( s.f, s.n, sizeof( s.f[0] ), []( const void *a, const void *b ) -> int {
++		const socFriend_t *fa = (const socFriend_t *)a, *fb = (const socFriend_t *)b;
++		static const char order[] = "ocgs";
++		const char *ka = strchr( order, fa->kind ), *kb = strchr( order, fb->kind );
++		const int ia = ka ? (int)( ka - order ) : 4, ib = kb ? (int)( kb - order ) : 4;
++		if( ia != ib ) return ia - ib;
++		return strcasecmp( fa->name, fb->name );
++	});
++}
++
++static bool Soc_InParty( const char *id )
++{
++	for( int i = 0; i < g_soc.nParty; i++ )
++		if( !strcmp( g_soc.partyId[i], id ))
++			return true;
++	return false;
++}
++
++static bool Soc_RecentlyInvited( const char *id )
++{
++	for( int i = 0; i < 8; i++ )
++		if( !strcmp( g_soc.invited[i], id ) && uiStatic.realTime - g_soc.invitedAt[i] < 60000.0 )
++			return true;
++	return false;
++}
++
++static void Soc_Invite( const char *id )
++{
++	int slot = 0;
++	for( int i = 1; i < 8; i++ )
++		if( g_soc.invitedAt[i] < g_soc.invitedAt[slot] ) slot = i;
++	snprintf( g_soc.invited[slot], sizeof( g_soc.invited[0] ), "%s", id );
++	g_soc.invitedAt[slot] = uiStatic.realTime;
++	char cmd[64];
++	snprintf( cmd, sizeof( cmd ), "mm_party_invite %s\n", id );
++	EngFuncs::ClientCmd( false, cmd );
++}
++
++// avatars/<id>.tga, loaded once it exists (looked for again every few seconds)
++static HIMAGE Soc_Avatar( const char *id )
++{
++	static struct { char id[24]; HIMAGE h; double next; } cache[96];
++	static int n;
++	if( !id || !id[0] )
++		return 0;
++	int i;
++	for( i = 0; i < n; i++ )
++		if( !strcmp( cache[i].id, id ))
++			break;
++	if( i == n )
++	{
++		if( n == 96 ) return 0;
++		snprintf( cache[n].id, sizeof( cache[0].id ), "%s", id );
++		cache[n].h = 0;
++		cache[n].next = 0;
++		n++;
++	}
++	if( !cache[i].h && uiStatic.realTime >= cache[i].next )
++	{
++		char path[64];
++		snprintf( path, sizeof( path ), "avatars/%s.tga", id );
++		cache[i].next = uiStatic.realTime + 5000.0;
++		if( EngFuncs::FileExists( path ))
++			cache[i].h = EngFuncs::PIC_Load( path, PIC_NOMIPMAP );
++	}
++	return cache[i].h;
++}
++
++// avatar square: the Steam picture, or the first letter of the name
++static void Soc_DrawAvatar( const char *id, const char *name, int x, int y, int sz, unsigned int edge = 0 )
++{
++	HIMAGE h = Soc_Avatar( id );
++	if( h )
++		DPicCover( h, x, y, sz, sz );
++	else
++	{
++		UI_FillRect( x, y, sz, sz, 0xFF1A2633U );
++		char letter[2] = { name && name[0] ? (char)toupper( (unsigned char)name[0] ) : '?', 0 };
++		DText( uiStatic.hBoldFont, x, y, sz, sz, letter, MM_TEXT, (int)( sz * 0.55f / uiStatic.scaleY ), QM_CENTER );
++	}
++	if( edge )
++		UI_FillRect( x, y + sz - DS( 2 ), sz, DS( 2 ), edge );
++}
++
++// small text button drawn by the panels (clicks are hit-tested by the item)
++static bool Soc_Pill( int x, int y, int w, int h, const char *label, bool primary, bool enabled = true )
++{
++	const bool hot = enabled && uiStatic.cursorX >= x && uiStatic.cursorX < x + w && uiStatic.cursorY >= y && uiStatic.cursorY < y + h;
++	if( primary )
++		UI_FillRect( x, y, w, h, !enabled ? 0x60606A75U : ( hot ? MM_ACCENT_HOT : MM_ACCENT ));
++	else
++	{
++		UI_FillRect( x, y, w, h, hot ? 0x40FFFFFFU : 0x1EFFFFFFU );
++		UI_DrawRectangle( x, y, w, h, hot ? MM_ACCENT : 0x30FFFFFFU );
++	}
++	DTextUpper( uiStatic.hBoldFont, x, y, w, h, label, primary ? 0xFF101318U : ( enabled ? MM_TEXT : MM_DISABLED ), 12, QM_CENTER );
++	return hot;
++}
++
++struct socHit_t { int x, y, w, h; int act; int idx; };
++enum { SOC_JOIN = 1, SOC_INVITE, SOC_ACCEPT, SOC_DECLINE, SOC_LEAVE };
++
++// a clickable panel: draws itself, remembers where its buttons are, runs them on click
++class CMenuDashSocial : public CMenuBaseItem
++{
++public:
++	CMenuDashSocial() { iFlags = QMF_MOUSEONLY; size.w = size.h = 1; }
++	bool KeyDown( int key ) override
++	{
++		if( key == K_MWHEELUP ) { scroll = scroll > 0 ? scroll - 1 : 0; return true; }
++		if( key == K_MWHEELDOWN ) { scroll++; return true; }
++		return key == K_MOUSE1 && Hit( ) >= 0;
++	}
++	bool KeyUp( int key ) override
++	{
++		if( key != K_MOUSE1 ) return false;
++		const int h = Hit( );
++		if( h < 0 ) return false;
++		Run( hits[h] );
++		PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
++		return true;
++	}
++
++	int scroll = 0;
++protected:
++	socHit_t hits[48];
++	int nhits = 0;
++	void AddHit( int x, int y, int w, int h, int act, int idx )
++	{
++		if( nhits < 48 ) hits[nhits++] = { x, y, w, h, act, idx };
++	}
++	int Hit( void ) const
++	{
++		for( int i = 0; i < nhits; i++ )
++			if( uiStatic.cursorX >= hits[i].x && uiStatic.cursorX < hits[i].x + hits[i].w
++				&& uiStatic.cursorY >= hits[i].y && uiStatic.cursorY < hits[i].y + hits[i].h )
++				return i;
++		return -1;
++	}
++	static void Run( const socHit_t &h )
++	{
++		char cmd[96];
++		switch( h.act )
++		{
++		case SOC_JOIN:
++			if( h.idx < g_soc.n && g_soc.f[h.idx].server[0] )
++			{
++				snprintf( cmd, sizeof( cmd ), "connect %s\n", g_soc.f[h.idx].server );
++				EngFuncs::ClientCmd( false, cmd );
++			}
++			break;
++		case SOC_INVITE:
++			if( h.idx < g_soc.n ) Soc_Invite( g_soc.f[h.idx].id );
++			break;
++		case SOC_ACCEPT: EngFuncs::ClientCmd( false, "mm_party_accept\n" ); break;
++		case SOC_DECLINE: EngFuncs::ClientCmd( false, "mm_party_decline\n" ); break;
++		case SOC_LEAVE: EngFuncs::ClientCmd( false, "mm_party_leave\n" ); break;
++		}
++	}
++};
++
++// friends list: CS:OPS players (invite to the group, join), Counter-Strike players (join), others
++class CMenuDashFriends : public CMenuDashSocial
++{
++public:
++	void Draw() override;
++};
++
++static const char *Soc_Status( const socFriend_t &f, unsigned int &col )
++{
++	switch( f.kind )
++	{
++	case 'o': col = MM_OK; return f.server[0] ? L( "CS:OPS - on a server" ) : L( "CS:OPS - in the menu" );
++	case 'c': col = 0xFF8FB8DEU; return f.server[0] ? L( "Counter-Strike - on a server" ) : L( "Counter-Strike" );
++	case 'g': col = MM_MUTED; return L( "In another game" );
++	default:
++		col = MM_MUTED;
++		return f.state == 2 ? L( "Busy" ) : ( f.state == 3 || f.state == 4 ) ? L( "Away" ) : L( "Online" );
++	}
++}
++
++inline void CMenuDashFriends::Draw()
++{
++	Soc_Refresh( );
++	nhits = 0;
++	const socData_t &s = g_soc;
++	const int x = m_scPos.x, y = m_scPos.y, w = m_scSize.w, h = m_scSize.h;
++	const int pad = DS( 14 );
++	char right[48];
++	snprintf( right, sizeof( right ), L( "%d online" ), s.n );
++	const int top = DCard( x, y, w, h, L( "Friends" ), s.haveList ? right : NULL );
++
++	if( !s.haveList || !s.n )
++	{
++		DText( uiStatic.hSmallFont, x + pad, top + pad, w - pad * 2, DS( 60 ),
++			!s.haveList ? L( "Steam friends appear here when Steam is running." ) : L( "No friend online." ),
++			MM_MUTED, 13, QM_LEFT | QM_TOP, true );
 +		return;
 +	}
 +
-+	DText( uiStatic.hBoldFont, tx, y + pad - DS( 2 ), tw, DS( 30 ), d.name, MM_TEXT, 22 );
-+	DText( uiStatic.hBoldFont, tx, y + pad + DS( 28 ), tw, DS( 22 ), d.rk.tier, tc, 15 );
++	const int rowH = DS( 48 ), av = DS( 32 );
++	const int rows = ( y + h - top - DS( 6 )) / rowH;
++	if( scroll > s.n - rows ) scroll = s.n - rows;
++	if( scroll < 0 ) scroll = 0;
++	int ry = top + DS( 4 );
++	for( int i = scroll; i < s.n && i < scroll + rows; i++, ry += rowH )
++	{
++		const socFriend_t &f = s.f[i];
++		const bool hot = uiStatic.cursorX >= x && uiStatic.cursorX < x + w && uiStatic.cursorY >= ry && uiStatic.cursorY < ry + rowH;
++		if( hot )
++			UI_FillRect( x, ry, w, rowH, 0x14FFFFFFU );
++		unsigned int col;
++		const char *status = Soc_Status( f, col );
++		const bool dim = f.kind == 'g' || f.kind == 's';
++		Soc_DrawAvatar( f.id, f.name, x + pad, ry + ( rowH - av ) / 2, av, f.kind == 'o' ? MM_OK : ( f.kind == 'c' ? 0xFF8FB8DEU : 0 ));
 +
-+	// progress bar to the next division (or the placements)
-+	const int by = y + pad + DS( 56 ), bw = tw;
-+	UI_FillRect( tx, by, bw, DS( 4 ), 0x60FFFFFFU & 0x40FFFFFFU );
-+	UI_FillRect( tx, by, (int)( bw * d.rk.progress ), DS( 4 ), tc );
-+	char line[96];
-+	if( d.rk.placementsLeft )
-+		snprintf( line, sizeof( line ), "%s %d/5", L( "Placement" ), 5 - d.rk.placementsLeft );
++		// buttons on the right: join (a server to go to), invite (CS:OPS, not in our group yet)
++		int bx = x + w - pad;
++		const int bh = DS( 26 ), by = ry + ( rowH - bh ) / 2;
++		if( f.server[0] )
++		{
++			const int bw = DS( 54 );
++			bx -= bw;
++			Soc_Pill( bx, by, bw, bh, L( "Join" ), true );
++			AddHit( bx, by, bw, bh, SOC_JOIN, i );
++			bx -= DS( 6 );
++		}
++		if( f.kind == 'o' )
++		{
++			if( Soc_InParty( f.id ))
++			{
++				const int bw = DS( 64 );
++				bx -= bw;
++				DTextUpper( uiStatic.hSmallFont, bx, by, bw, bh, L( "In group" ), MM_ACCENT, 11, QM_CENTER );
++			}
++			else if( Soc_RecentlyInvited( f.id ))
++			{
++				const int bw = DS( 64 );
++				bx -= bw;
++				DTextUpper( uiStatic.hSmallFont, bx, by, bw, bh, L( "Invited" ), MM_MUTED, 11, QM_CENTER );
++			}
++			else if( !s.inParty || s.leader )
++			{
++				const int bw = DS( 64 );
++				bx -= bw;
++				Soc_Pill( bx, by, bw, bh, L( "Invite" ), false );
++				AddHit( bx, by, bw, bh, SOC_INVITE, i );
++			}
++		}
++		const int tx = x + pad + av + DS( 10 ), tw = bx - DS( 8 ) - tx;
++		DText( uiStatic.hBoldFont, tx, ry + DS( 4 ), tw, DS( 22 ), f.name, dim ? MM_MUTED : MM_TEXT, 15 );
++		DText( uiStatic.hSmallFont, tx, ry + DS( 27 ), tw, DS( 18 ), status, col, 12 );
++	}
++	// scroll hint
++	if( s.n > rows )
++	{
++		const int trackH = y + h - top - DS( 8 ), th = trackH * rows / s.n;
++		const int ty = top + DS( 4 ) + ( trackH - th ) * scroll / ( s.n - rows );
++		UI_FillRect( x + w - DS( 5 ), top + DS( 4 ), DS( 3 ), trackH, 0x12FFFFFFU );
++		UI_FillRect( x + w - DS( 5 ), ty, DS( 3 ), th, 0x60FFFFFFU );
++	}
++}
++
++// group: our player and the friends searching ranked matches with us (5 places), the invite
++// we received; compact = one strip (classic layout)
++class CMenuDashParty : public CMenuDashSocial
++{
++public:
++	void Draw() override;
++	bool compact = false;
++};
++
++inline void CMenuDashParty::Draw()
++{
++	Soc_Refresh( );
++	nhits = 0;
++	const socData_t &s = g_soc;
++	const int x = m_scPos.x, y = m_scPos.y, w = m_scSize.w, h = m_scSize.h;
++	const int pad = DS( 14 );
++	const char *myName = s.meName[0] ? s.meName : g_dash.name;
++
++	char sub[64];
++	if( s.inParty )
++		snprintf( sub, sizeof( sub ), "%s %d/5%s", L( "Group" ), s.nParty, s.leader ? L( " - leader" ) : "" );
 +	else
-+		snprintf( line, sizeof( line ), "%d ELO", d.rk.elo );
-+	DText( uiStatic.hSmallFont, tx, by + DS( 8 ), tw, DS( 18 ), line, MM_MUTED, 12 );
++		snprintf( sub, sizeof( sub ), "%s", L( "Solo" ));
++
++	if( compact )
++	{
++		const int av = h - pad * 2;
++		Soc_DrawAvatar( s.meId, myName, x + pad, y + pad, av );
++		int rx = x + w - pad;
++		const int bh = DS( 26 ), by = y + ( h - bh ) / 2;
++		if( s.invite )
++		{
++			int bw = DS( 30 );
++			rx -= bw; Soc_Pill( rx, by, bw, bh, "X", false ); AddHit( rx, by, bw, bh, SOC_DECLINE, 0 );
++			bw = DS( 70 );
++			rx -= bw + DS( 6 ); Soc_Pill( rx, by, bw, bh, L( "Accept" ), true ); AddHit( rx, by, bw, bh, SOC_ACCEPT, 0 );
++			snprintf( sub, sizeof( sub ), L( "%s invites you" ), s.inviteFrom );
++		}
++		else if( s.inParty )
++		{
++			const int bw = DS( 60 );
++			rx -= bw; Soc_Pill( rx, by, bw, bh, L( "Leave" ), false ); AddHit( rx, by, bw, bh, SOC_LEAVE, 0 );
++			// the other members, small
++			const int ps = DS( 22 );
++			for( int i = s.nParty - 1; i >= 0; i-- )
++			{
++				if( !strcmp( s.partyId[i], s.meId )) continue;
++				rx -= ps + DS( 4 );
++				Soc_DrawAvatar( s.partyId[i], s.partyName[i], rx, y + ( h - ps ) / 2, ps );
++			}
++		}
++		const int tx = x + pad * 2 + av, tw = rx - DS( 8 ) - tx;
++		DText( uiStatic.hBoldFont, tx, y, tw, h / 2 + DS( 4 ), myName, MM_TEXT, 18 );
++		DText( uiStatic.hSmallFont, tx, y + h / 2 - DS( 2 ), tw, h / 2, sub, s.invite ? MM_ACCENT : MM_MUTED, 12 );
++		return;
++	}
++
++	// full card: header, us, then the 4 other places
++	char right[16];
++	snprintf( right, sizeof( right ), "%d/5", s.inParty ? s.nParty : 1 );
++	int top = DCard( x, y, w, h, L( "Group" ), right, 0xB0 );
++	if( s.inParty )
++	{
++		const int bw = DS( 60 ), bh = DS( 22 ), bx = x + w - pad - bw - DS( 40 ), by = y + ( DS( 34 ) - bh ) / 2;
++		Soc_Pill( bx, by, bw, bh, L( "Leave" ), false );
++		AddHit( bx, by, bw, bh, SOC_LEAVE, 0 );
++	}
++
++	// us
++	const int av = DS( 44 );
++	int yy = top + DS( 10 );
++	Soc_DrawAvatar( s.meId, myName, x + pad, yy, av, MM_ACCENT );
++	DText( uiStatic.hBoldFont, x + pad + av + DS( 12 ), yy, w - pad * 2 - av - DS( 12 ), DS( 26 ), myName, MM_TEXT, 20 );
++	DText( uiStatic.hSmallFont, x + pad + av + DS( 12 ), yy + DS( 24 ), w - pad * 2 - av - DS( 12 ), DS( 20 ), sub, MM_MUTED, 12 );
++	yy += av + DS( 12 );
++
++	// invite received
++	if( s.invite )
++	{
++		const int bh = DS( 64 );
++		UI_FillRect( x + pad, yy, w - pad * 2, bh, ( MM_ACCENT & 0xFFFFFFU ) | 0x22000000U );
++		UI_DrawRectangle( x + pad, yy, w - pad * 2, bh, MM_ACCENT );
++		char t[96];
++		snprintf( t, sizeof( t ), L( "%s invites you to their group" ), s.inviteFrom );
++		DText( uiStatic.hSmallFont, x + pad * 2, yy + DS( 4 ), w - pad * 4, DS( 22 ), t, MM_TEXT, 13 );
++		const int pbw = ( w - pad * 4 - DS( 8 )) / 2, pby = yy + DS( 30 ), pbh = DS( 26 );
++		Soc_Pill( x + pad * 2, pby, pbw, pbh, L( "Accept" ), true );
++		AddHit( x + pad * 2, pby, pbw, pbh, SOC_ACCEPT, 0 );
++		Soc_Pill( x + pad * 2 + pbw + DS( 8 ), pby, pbw, pbh, L( "Decline" ), false );
++		AddHit( x + pad * 2 + pbw + DS( 8 ), pby, pbw, pbh, SOC_DECLINE, 0 );
++		yy += bh + DS( 10 );
++	}
++
++	// the other places
++	const int sh = DS( 40 ), sav = DS( 28 );
++	int slot = 0;
++	for( int i = 0; i < s.nParty && slot < 4; i++ )
++	{
++		if( !strcmp( s.partyId[i], s.meId )) continue;
++		if( yy + sh > y + h - DS( 6 )) break;
++		Soc_DrawAvatar( s.partyId[i], s.partyName[i], x + pad, yy + ( sh - sav ) / 2, sav, !strcmp( s.partyId[i], s.leaderId ) ? MM_ACCENT : 0 );
++		DText( uiStatic.hDefaultFont, x + pad + sav + DS( 10 ), yy, w - pad * 2 - sav - DS( 10 ), sh, s.partyName[i], MM_TEXT, 15 );
++		yy += sh + DS( 4 );
++		slot++;
++	}
++	for( ; slot < 4 && yy + sh <= y + h - DS( 6 ); slot++ )
++	{
++		// empty place, dashed
++		for( int k = 0; k < sav; k += DS( 6 ))
++		{
++			UI_FillRect( x + pad + k, yy + ( sh - sav ) / 2, DS( 3 ), 1, 0x40FFFFFFU );
++			UI_FillRect( x + pad + k, yy + ( sh + sav ) / 2 - 1, DS( 3 ), 1, 0x40FFFFFFU );
++			UI_FillRect( x + pad, yy + ( sh - sav ) / 2 + k, 1, DS( 3 ), 0x40FFFFFFU );
++			UI_FillRect( x + pad + sav - 1, yy + ( sh - sav ) / 2 + k, 1, DS( 3 ), 0x40FFFFFFU );
++		}
++		DText( uiStatic.hBoldFont, x + pad, yy, sav, sh, "+", 0x60FFFFFFU, 16, QM_CENTER );
++		DText( uiStatic.hSmallFont, x + pad + sav + DS( 10 ), yy, w - pad * 2 - sav - DS( 10 ), sh, L( "Free place" ), 0x70FFFFFFU, 13 );
++		yy += sh + DS( 4 );
++	}
 +}
 +
 +// ---------------------------------------------------------------------------
@@ -5457,7 +5917,7 @@ index 0000000..12fee35
 +	if( d.newsTitle[0][0] )
 +	{
 +		DText( uiStatic.hBoldFont, x, yy, w, DS( 30 ), d.newsTitle[0], MM_TEXT, full ? 24 : 18 );
-+		yy += DS( full ? 32 : 27 );
++		yy += DS( full ? 32 : 30 );
 +	}
 +	const int textLines = 3;
 +	DText( uiStatic.hSmallFont, x, yy, w, DS( 18 * textLines ), d.newsText[0], 0xFFC4CDD7U, 14, QM_LEFT | QM_TOP, true );
@@ -5496,29 +5956,6 @@ index 0000000..12fee35
 +	}
 +}
 +
-+static void Dash_DrawLastMatch( int x, int y, int w, int h )
-+{
-+	const dashData_t &d = g_dash;
-+	const int top = DCard( x, y, w, h, L( "Last ranked match" ));
-+	const int pad = DS( 14 );
-+	if( !d.rk.hasLast )
-+	{
-+		DText( uiStatic.hSmallFont, x + pad, top + pad, w - pad * 2, DS( 40 ), L( "No ranked match played yet." ), MM_MUTED, 13, QM_LEFT | QM_TOP, true );
-+		return;
-+	}
-+	const bool win = d.rk.lastResult == 'W', draw = d.rk.lastResult == 'D';
-+	const unsigned int rc = win ? MM_OK : ( draw ? MM_MUTED : MM_ERR );
-+	UI_FillRect( x, top, DS( 4 ), y + h - top, rc );
-+	char sc[32], dl[32];
-+	snprintf( sc, sizeof( sc ), "%d : %d", d.rk.lastMy, d.rk.lastEnemy );
-+	snprintf( dl, sizeof( dl ), "%+d ELO", d.rk.lastDelta );
-+	DText( uiStatic.hBoldFont, x + pad, top + DS( 8 ), w - pad * 2, DS( 30 ), sc, rc, 26 );
-+	DText( uiStatic.hSmallFont, x + pad, top + DS( 8 ), w - pad * 2, DS( 30 ), dl, rc, 14, QM_RIGHT );
-+	char mp[48];
-+	MM_Upper( d.rk.lastMap, mp, sizeof( mp ));
-+	DText( uiStatic.hSmallFont, x + pad, top + DS( 40 ), w - pad * 2, DS( 18 ), mp, MM_MUTED, 12 );
-+}
-+
 +inline void CMenuDashPanels::Draw()
 +{
 +	const dashData_t &d = g_dash;
@@ -5533,13 +5970,8 @@ index 0000000..12fee35
 +		const int pad = DS( 14 );
 +		const unsigned int rc = d.rk.color ? d.rk.color : MM_MUTED;
 +
-+		// left column: profile, play card (the buttons are items), last match
-+		DCard( MM_X( g.lx ), MM_Y( g.top ), DS( g.lw ), DS( 116 ), NULL, NULL, 0xC0 );
-+		UI_FillRect( MM_X( g.lx ), MM_Y( g.top ), DS( g.lw ), DS( 2 ), rc );
-+		Dash_DrawProfile( MM_X( g.lx ), MM_Y( g.top ), DS( g.lw ), DS( 116 ), false );
-+		DCard( MM_X( g.lx ), MM_Y( g.top + 128 ), DS( g.lw ), DS( playCardBottom - g.top - 128 ), connected ? L( "Current game" ) : L( "Play" ));
-+		if( g.bot - ( playCardBottom + 12 ) >= 96 )
-+			Dash_DrawLastMatch( MM_X( g.lx ), MM_Y( playCardBottom + 12 ), DS( g.lw ), DS( g.bot - playCardBottom - 12 ));
++		// left column: the group card is an item (CMenuDashParty), then the play card (buttons are items)
++		DCard( MM_X( g.lx ), MM_Y( g.top + 312 ), DS( g.lw ), DS( playCardBottom - g.top - 312 ), connected ? L( "Current game" ) : L( "Play" ));
 +
 +		// middle: news (hero picture, the first note, the others as a list)
 +		{
@@ -5549,12 +5981,12 @@ index 0000000..12fee35
 +			int ih = iw * 9 / 16;
 +			if( ih > DS( 330 )) ih = DS( 330 );
 +			DPicCover( d.newsPic, x + pad, top + pad, iw, ih );
-+			DGradientV( x + pad, top + pad + ih * 2 / 3, iw, ih - ih * 2 / 3, 0x0A1018U, 0x00, 0x90 );
++			DGradientV( x + pad, top + pad + ih * 2 / 3, iw, ih - ih * 2 / 3, 0x0B1420U, 0x00, 0x90 );
 +			UI_DrawRectangle( x + pad, top + pad, iw, ih, 0x30FFFFFFU );
 +			Dash_DrawNewsBody( x + pad, top + pad * 2 + ih, iw, MM_Y( g.bot - 64 ), true );
 +		}
 +
-+		// right: ranked, tip, shortcuts (buttons are items)
++		// right: ranked (the friends card below is an item, CMenuDashFriends)
 +		{
 +			const int x = MM_X( g.rx ), w = DS( g.rw );
 +			int top = DCard( x, MM_Y( g.top ), w, DS( 236 ), L( "Ranked" ), "5v5" );
@@ -5567,11 +5999,6 @@ index 0000000..12fee35
 +				snprintf( elo, sizeof( elo ), "%d ELO", d.rk.elo );
 +			DText( uiStatic.hSmallFont, x + pad + DS( 4 ), top + DS( 42 ), w - pad * 2, DS( 20 ), elo, MM_MUTED, 13 );
 +			Dash_DrawRankedStats( x + pad, top + DS( 78 ), w - pad * 2 );
-+
-+			top = DCard( x, MM_Y( g.top + 250 ), w, DS( 120 ), L( "Tip" ));
-+			DText( uiStatic.hSmallFont, x + pad, top + DS( 12 ), w - pad * 2, DS( 72 ), Dash_Tip( d.tip ), 0xFFC4CDD7U, 14, QM_LEFT | QM_TOP, true );
-+
-+			DCard( x, MM_Y( g.top + 384 ), w, DS( g.bot - g.top - 384 ), L( "Shortcuts" ));
 +		}
 +		break;
 +	}
@@ -5580,9 +6007,28 @@ index 0000000..12fee35
 +		// left card with the profile strip on top
 +		DCard( MM_X( 50 ), MM_Y( 76 ), DS( 320 ), DS( playCardBottom - 76 ), NULL, NULL, 0xC8 );
 +		UI_FillRect( MM_X( 50 ), MM_Y( 76 ), DS( 320 ), DS( 2 ), MM_ACCENT );
-+		Dash_DrawProfile( MM_X( 50 ), MM_Y( 76 ), DS( 320 ), DS( 84 ), true );
 +		UI_FillRect( MM_X( 64 ), MM_Y( 160 ), DS( 292 ), 1, 0x20FFFFFFU );
 +		DTextUpper( uiStatic.hSmallFont, MM_X( 70 ), MM_Y( 168 ), DS( 280 ), DS( 24 ), connected ? L( "Current game" ) : L( "Play" ), MM_MUTED, 14 );
++
++		// ranked card, top right: rank, ELO or placements, stats (the search button is an item)
++		{
++			const dashGeo_t g = Dash_Geo();
++			const int x = MM_X( g.vw - 28 - 420 ), w = DS( 420 ), pad = DS( 14 );
++			const unsigned int rc = d.rk.color ? d.rk.color : MM_MUTED;
++			const int top = DCard( x, MM_Y( 76 ), w, DS( 166 ), L( "Ranked" ), "5v5", 0xB8 );
++			UI_FillRect( x, top + DS( 10 ), DS( 4 ), DS( 52 ), rc );
++			const int lw = DS( 180 );
++			DText( uiStatic.hBoldFont, x + pad + DS( 4 ), top + DS( 8 ), lw, DS( 30 ), d.rk.tier, rc, 22 );
++			char elo[64];
++			if( d.rk.placementsLeft )
++				snprintf( elo, sizeof( elo ), "%s %d/5", L( "Placement" ), 5 - d.rk.placementsLeft );
++			else
++				snprintf( elo, sizeof( elo ), "%d ELO", d.rk.elo );
++			DText( uiStatic.hSmallFont, x + pad + DS( 4 ), top + DS( 36 ), lw, DS( 18 ), elo, MM_MUTED, 13 );
++			UI_FillRect( x + pad + DS( 4 ), top + DS( 56 ), lw - DS( 10 ), DS( 4 ), 0x30FFFFFFU );
++			UI_FillRect( x + pad + DS( 4 ), top + DS( 56 ), (int)(( lw - DS( 10 )) * d.rk.progress ), DS( 4 ), rc );
++			Dash_DrawRankedStats( x + w - pad - DS( 200 ), top + DS( 8 ), DS( 200 ));
++		}
 +
 +		// news card, bottom right
 +		{
@@ -5600,7 +6046,6 @@ index 0000000..12fee35
 +	{
 +		DCard( MM_X( 28 ), MM_Y( 76 ), DS( 420 ), DS( 70 ), NULL, NULL, 0xC0 );
 +		UI_FillRect( MM_X( 28 ), MM_Y( 76 ), DS( 3 ), DS( 70 ), d.rk.color ? d.rk.color : MM_MUTED );
-+		Dash_DrawProfile( MM_X( 28 ), MM_Y( 76 ), DS( 420 ), DS( 70 ), true );
 +
 +		// the latest news, as a caption above the tiles on the left
 +		if( d.nNews && d.newsTitle[0][0] )

@@ -106,6 +106,7 @@ static struct
 	const char *(__cdecl *GetFriendRichPresence)( void *, uint64_t, const char * );
 	int      (__cdecl *DeleteLobbyData)( void *, uint64_t, const char * );
 	void     (__cdecl *RequestFriendRichPresence)( void *, uint64_t );
+	unsigned char (__cdecl *GetFriendGamePlayed)( void *, uint64_t, void * ); /* CS:OPS: friends list of the menu */
 
 	/* favorite servers (server browser import) */
 	int      (__cdecl *GetFavoriteGameCount)( void * );
@@ -266,6 +267,7 @@ static int SteamInit( int app_id )
 		MM_SYM( GetFriendRichPresence, "SteamAPI_ISteamFriends_GetFriendRichPresence" );
 		MM_SYM( DeleteLobbyData, "SteamAPI_ISteamMatchmaking_DeleteLobbyData" );
 		MM_SYM( RequestFriendRichPresence, "SteamAPI_ISteamFriends_RequestFriendRichPresence" );
+		MM_SYM( GetFriendGamePlayed, "SteamAPI_ISteamFriends_GetFriendGamePlayed" );
 		MM_SYM( GetFavoriteGameCount, "SteamAPI_ISteamMatchmaking_GetFavoriteGameCount" );
 		MM_SYM( GetFavoriteGame, "SteamAPI_ISteamMatchmaking_GetFavoriteGame" );
 		MM_SYM( RequestUserInformation, "SteamAPI_ISteamFriends_RequestUserInformation" );
@@ -1960,10 +1962,118 @@ static void Party_Command( const char *line )
 	}
 }
 
+/* ===================== friends list of the menu (CS:OPS) =====================
+ Every 5 s the helper writes <game>\<gamedir>\steam_friends.lst: "me|<steamid64>|<name>", then
+ one online friend per line, CS:OPS players first:
+     <steamid64>|<kind>|<state>|<server ip:port or ->|<name>
+ kind: o = running CS:OPS, c = in Counter-Strike (Steam), g = in another game, s = online
+ state: Steam persona state (1 online, 2 busy, 3 away, 4 snooze...)
+ server: where the friend plays, when it can be joined: rich presence "cstest_srv" published by
+ CS:OPS ("where" from the game), else the server Steam shows for Counter-Strike.
+ Avatars of the listed friends are saved like the scoreboard ones (avatars\<steamid64>.tga). */
+#pragma pack( push, 8 )
+typedef struct { uint64_t game; uint32_t ip; uint16_t port, qport; uint64_t lobby; } friendgame_t;
+#pragma pack( pop )
+
+static int Avatar_Fresh( uint64_t id );
+static int Avatar_Save( uint64_t id, int img );
+static void Avatar_Path( uint64_t id, char *out, size_t len, int dironly );
+
+static char fl_last[8192];
+static DWORD fl_tick;
+
+static void Friends_Write( void )
+{
+	if( !steam.GetFriendCount || GetTickCount( ) - fl_tick < 5000 )
+		return;
+	fl_tick = GetTickCount( );
+
+	char buf[8192], rows[4][4096];
+	int rl[4] = { 0, 0, 0, 0 }, saved = 0, total = 0;
+	const int nf = steam.GetFriendCount( steam.friends, 4 /* immediate */ );
+	for( int i = 0; i < nf && total < 64; i++ )
+	{
+		const uint64_t id = steam.GetFriendByIndex( steam.friends, i, 4 );
+		const int st = steam.GetFriendPersonaState( steam.friends, id );
+		if( !st )
+			continue; /* offline */
+		const char *rp = steam.GetFriendRichPresence ? steam.GetFriendRichPresence( steam.friends, id, "cstest" ) : NULL;
+		friendgame_t g;
+		memset( &g, 0, sizeof( g ));
+		const int ingame = steam.GetFriendGamePlayed && steam.GetFriendGamePlayed( steam.friends, id, &g ) && g.game;
+		int kind = 3; /* online */
+		char srv[48] = "-";
+		if( rp && *rp )
+		{
+			kind = 0;
+			const char *w = steam.GetFriendRichPresence( steam.friends, id, "cstest_srv" );
+			if( w && *w && strlen( w ) < sizeof( srv ))
+				snprintf( srv, sizeof( srv ), "%s", w );
+		}
+		else if( ingame && ( g.game & 0xFFFFFF ) == 10 )
+			kind = 1;
+		else if( ingame )
+			kind = 2;
+		if(( kind == 1 || ( kind == 0 && srv[0] == '-' )) && ingame && g.ip && g.port && ( g.ip >> 24 ) != 127 )
+			snprintf( srv, sizeof( srv ), "%u.%u.%u.%u:%u", g.ip >> 24, ( g.ip >> 16 ) & 255, ( g.ip >> 8 ) & 255, g.ip & 255, g.port );
+		char clean[64];
+		Party_CleanName( clean, sizeof( clean ), steam.GetFriendPersonaName( steam.friends, id ));
+		for( char *c = clean; *c; c++ ) if( *c == '|' ) *c = ' ';
+		if( rl[kind] < (int)sizeof( rows[0] ) - 160 )
+			rl[kind] += snprintf( rows[kind] + rl[kind], sizeof( rows[0] ) - rl[kind], "%llu|%c|%d|%s|%s\n",
+				(unsigned long long)id, "ocgs"[kind], st, srv, clean );
+		total++;
+		/* avatar for the list (a few per pass, Steam has the friends' ones in its cache) */
+		if( saved < 3 && steam.GetMediumFriendAvatar && steam.GetImageRGBA && !Avatar_Fresh( id ))
+		{
+			const int img = steam.GetMediumFriendAvatar( steam.friends, id );
+			if( img > 0 && Avatar_Save( id, img ))
+				saved++;
+		}
+	}
+	int l = 0;
+	{
+		/* first line: ourselves (the menu shows our avatar and finds us in the party) */
+		const uint64_t me = steam.GetSteamID( steam.user );
+		char clean[64];
+		Party_CleanName( clean, sizeof( clean ), steam.GetFriendPersonaName( steam.friends, me ));
+		for( char *c = clean; *c; c++ ) if( *c == '|' ) *c = ' ';
+		l = snprintf( buf, sizeof( buf ), "me|%llu|%s\n", (unsigned long long)me, clean );
+		if( saved < 3 && steam.GetMediumFriendAvatar && steam.GetImageRGBA && !Avatar_Fresh( me ))
+		{
+			const int img = steam.GetMediumFriendAvatar( steam.friends, me );
+			if( img > 0 ) Avatar_Save( me, img );
+		}
+	}
+	for( int k = 0; k < 4; k++ )
+	{
+		memcpy( buf + l, rows[k], rl[k] );
+		l += rl[k];
+	}
+	buf[l] = 0;
+	if( !strcmp( buf, fl_last ))
+		return;
+	snprintf( fl_last, sizeof( fl_last ), "%s", buf );
+
+	char dir[MAX_PATH], path[MAX_PATH], tmp[MAX_PATH + 8], *slash;
+	Avatar_Path( 0, dir, sizeof( dir ), 1 ); /* <game>\<gamedir>\avatars */
+	if(( slash = strrchr( dir, '\\' ))) *slash = 0;
+	snprintf( path, sizeof( path ), "%s\\steam_friends.lst", dir );
+	snprintf( tmp, sizeof( tmp ), "%s.part", path );
+	FILE *f = fopen( tmp, "wb" );
+	if( !f )
+		return;
+	fwrite( buf, 1, l, f );
+	fclose( f );
+	MoveFileExA( tmp, path, MOVEFILE_REPLACE_EXISTING );
+}
+
 static void Party_Frame( void )
 {
 	const uint64_t me = steam.GetSteamID( steam.user );
 	char line[600];
+
+	Friends_Write( );
 
 	/* party lobby creation / join */
 	if( party.state == P_CREATE )
@@ -2625,6 +2735,13 @@ static int RunMMHelper( void )
 				Party_Command( line );
 			else if( !strcmp( line, "presence" ))
 				;
+			else if( !strncmp( line, "where ", 6 ))
+			{
+				/* CS:OPS: the server we play on, for the friends' "join" button (none = menu) */
+				if( steam.SetRichPresence )
+					steam.SetRichPresence( steam.friends, "cstest_srv", strcmp( line + 6, "none" ) ? line + 6 : "" );
+				fl_tick = 0;
+			}
 			else if( !strncmp( line, "favs", 4 ))
 				Favs_List( line[4] == ' ' ? line + 5 : "cstrike" );
 			else if( !strncmp( line, "slist", 5 ))
@@ -3116,6 +3233,17 @@ static result_t HandleCommand( session_t *s, char *text )
 		{
 			const char *msg = "sb_mm\nsldone -1";
 			SendFrame( s->sock, msg, (uint16_t)strlen( msg ));
+		}
+		return RES_CONTINUE;
+	}
+
+	if( !strcmp( text, "sb_mm_where" ))
+	{
+		char line[80];
+		if( Helper_Start( ))
+		{
+			snprintf( line, sizeof( line ), "where %.60s", rest && *rest ? rest : "none" );
+			Helper_Write( line );
 		}
 		return RES_CONTINUE;
 	}

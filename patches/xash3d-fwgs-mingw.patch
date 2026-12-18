@@ -753,7 +753,7 @@ index 7422042..da75861 100644
  	{
  		int levelshot = ref.dllFuncs.GL_LoadTexture( cl_levelshot_name.string, NULL, 0, TF_IMAGE );
 diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
-index 51b5def..e7c9359 100644
+index 51b5def..6cccacc 100644
 --- a/engine/client/cl_steam.c
 +++ b/engine/client/cl_steam.c
 @@ -14,6 +14,7 @@ GNU General Public License for more details.
@@ -1117,7 +1117,7 @@ index 51b5def..e7c9359 100644
  		return;
  	}
  
-@@ -501,6 +827,96 @@ void SteamBroker_Frame( void )
+@@ -501,6 +827,118 @@ void SteamBroker_Frame( void )
  	if( Q_stricmp( cl_ticket_generator.string, "steam" ) != 0 )
  		return;
  
@@ -1131,6 +1131,28 @@ index 51b5def..e7c9359 100644
 +		host_ranked_lock = true;
 +		SV_RankedStart( (int)bound( 1, mm_size.value, 32 ));
 +		Con_Printf( S_NOTE "Matchmaking: you are hosting, players are joining through the Steam relay. Server rules are locked.\n" );
++	}
++
++	// CS:OPS: tell the friends where we play (their menu shows a "join" button): a public
++	// server only, never a ranked match (relayed) nor a local or LAN one
++	{
++		static char where_sent[64];
++		char where[64] = "none";
++		if( broker.state != SBRK_STATE_CONNECTED )
++			where_sent[0] = 0; // new broker (and helper): say it again
++		else
++		{
++			if( cls.state == ca_active && !mm_inmatch.value && !NET_IsLocalAddress( cls.netchan.remote_address )
++				&& !NET_IsReservedAdr( cls.netchan.remote_address ))
++				Q_strncpy( where, NET_AdrToString( cls.netchan.remote_address ), sizeof( where ));
++			if( Q_strcmp( where, where_sent ))
++			{
++				char buf[96];
++				Q_snprintf( buf, sizeof( buf ), "sb_mm_where %s", where );
++				SteamBroker_SendText( buf );
++				Q_strncpy( where_sent, where, sizeof( where_sent ));
++			}
++		}
 +	}
 +
 +	// cstest: ranked match bookkeeping
@@ -1214,7 +1236,7 @@ index 51b5def..e7c9359 100644
  	// update state machine
  	switch( broker.state )
  	{
-@@ -519,8 +935,164 @@ void SteamBroker_Frame( void )
+@@ -519,8 +957,164 @@ void SteamBroker_Frame( void )
  	}
  }
  

@@ -720,19 +720,29 @@ static void ReadInstalledVersion( void )
 	LeaveCriticalSection( &ui.cs );
 }
 
-/* the game shows these notes once on its main menu (cstrike/csops_whatsnew.txt) */
-static void WriteWhatsNew( const char *v, const char *notes )
+/* the game shows these notes on its main menu: cstrike/csops_whatsnew.txt in the launcher language,
+   and csops_whatsnew_en.txt / csops_whatsnew_fr.txt so the game picks the one of its own language */
+static void WriteNotesFile( const wchar_t *name, const char *v, const char *notes )
 {
 	wchar_t path[MAX_PATH];
 	FILE *f;
-	if( !v || !v[0] || !notes || !notes[0] )
+	if( !notes || !notes[0] )
 		return;
-	swprintf( path, MAX_PATH, L"%ls\\cstrike\\csops_whatsnew.txt", g_game );
+	swprintf( path, MAX_PATH, L"%ls\\cstrike\\%ls", g_game, name );
 	if(( f = _wfopen( path, L"wb" )))
 	{
 		fprintf( f, "%s\n%s", v, notes );
 		fclose( f );
 	}
+}
+
+static void WriteWhatsNew( const char *v, const char *en, const char *fr )
+{
+	if( !v || !v[0] || !en || !en[0] )
+		return;
+	WriteNotesFile( L"csops_whatsnew.txt", v, ( g_fr && fr && fr[0] ) ? fr : en );
+	WriteNotesFile( L"csops_whatsnew_en.txt", v, en );
+	WriteNotesFile( L"csops_whatsnew_fr.txt", v, ( fr && fr[0] ) ? fr : en );
 }
 
 /* release notes of the last manifest read, in both languages */
@@ -1188,7 +1198,7 @@ static int UpdateFromManifest( void )
 		}
 		LogLine( L"update %ls installed", wver );
 	}
-	WriteWhatsNew( man.version, ( g_fr && man.notes_fr[0] ) ? man.notes_fr : man.notes );
+	WriteWhatsNew( man.version, man.notes, man.notes_fr );
 	WriteInstalledVersion( man.version );
 	return 1;
 }
@@ -1320,7 +1330,7 @@ static void RefreshWhatsNew( void )
 	int same = !wcscmp( v, ui.version );
 	LeaveCriticalSection( &ui.cs );
 	if( same )
-		WriteWhatsNew( g_notesVer, ( g_fr && g_notesFr[0] ) ? g_notesFr : g_notesEn );
+		WriteWhatsNew( g_notesVer, g_notesEn, g_notesFr );
 }
 
 static int Play( void )
