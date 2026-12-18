@@ -571,6 +571,8 @@ static struct
 	uint64_t ignored[16];
 	int nignored;
 	char last_friends_line[600], last_party_line[600], last_invite_line[160];
+	char where[64];            /* CS:OPS: public server we play on ("" = none), from the game */
+	char followed[64];         /* member: leader server we already followed */
 } party;
 
 static int Party_Size( void );
@@ -2075,6 +2077,28 @@ static void Party_Frame( void )
 
 	Friends_Write( );
 
+	/* CS:OPS: the group follows its leader on public servers: the leader publishes its server
+	   ("srv" of the party lobby), the members connect to it once ("follow" to the game) */
+	if( party.state == P_IN && party.lobby )
+	{
+		const char *srv = steam.GetLobbyData( steam.mm, party.lobby, "srv" );
+		if( !srv ) srv = "";
+		if( Party_IsLeader( ))
+		{
+			if( strcmp( srv, party.where ))
+				steam.SetLobbyData( steam.mm, party.lobby, "srv", party.where );
+		}
+		else if( !*srv )
+			party.followed[0] = 0;
+		else if( strcmp( srv, party.where ) && strcmp( srv, party.followed ) && mm.state == MM_IDLE )
+		{
+			snprintf( party.followed, sizeof( party.followed ), "%s", srv );
+			printf( "follow %s\n", srv );
+			fflush( stdout );
+			Log( "party: following the leader to %s", srv );
+		}
+	}
+
 	/* party lobby creation / join */
 	if( party.state == P_CREATE )
 	{
@@ -2738,8 +2762,9 @@ static int RunMMHelper( void )
 			else if( !strncmp( line, "where ", 6 ))
 			{
 				/* CS:OPS: the server we play on, for the friends' "join" button (none = menu) */
+				snprintf( party.where, sizeof( party.where ), "%s", strcmp( line + 6, "none" ) ? line + 6 : "" );
 				if( steam.SetRichPresence )
-					steam.SetRichPresence( steam.friends, "cstest_srv", strcmp( line + 6, "none" ) ? line + 6 : "" );
+					steam.SetRichPresence( steam.friends, "cstest_srv", party.where );
 				fl_tick = 0;
 			}
 			else if( !strncmp( line, "favs", 4 ))

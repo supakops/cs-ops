@@ -242,7 +242,7 @@ index 71f79ee..7dc0f72 100644
  	// make sure we have the right sprite handles
  	SPR_Set( m_hFull[m_enArmorType].spr, r, g, b );
 diff --git a/cl_dll/cdll_int.cpp b/cl_dll/cdll_int.cpp
-index 4f5a9e8..77a49ee 100644
+index 4f5a9e8..133362b 100644
 --- a/cl_dll/cdll_int.cpp
 +++ b/cl_dll/cdll_int.cpp
 @@ -271,10 +271,14 @@ the hud variables.
@@ -268,6 +268,379 @@ index 4f5a9e8..77a49ee 100644
  
  	return 1;
  }
+@@ -344,8 +349,11 @@ Called by engine every frame that client .dll is loaded
+ ==========================
+ */
+ 
++void Challenges_Frame( void ); // challenges.cpp
++
+ void DLLEXPORT HUD_Frame( double time )
+ {
++	Challenges_Frame( ); // CS:OPS: daily challenges (day change, rounds)
+ #ifdef _CS16CLIENT_ENABLE_GSRC_SUPPORT
+ 	gEngfuncs.VGui_ViewportPaintBackground(HUD_GetRect());
+ #endif
+diff --git a/cl_dll/challenges.cpp b/cl_dll/challenges.cpp
+new file mode 100644
+index 0000000..b1a3af0
+--- /dev/null
++++ b/cl_dll/challenges.cpp
+@@ -0,0 +1,355 @@
++/*
++challenges.cpp - CS:OPS: daily challenges and the streak badge
++
++Every day (local date) the player gets 5 challenges drawn from the date, the same for everyone:
++kills, headshots, kills with a weapon, rounds won / played / survived, a 3-kill round,
++rounds on a map, opening kills. Completing the 5 of a day adds a day to the streak; a day
++without the 5 challenges done resets it. The menu shows the challenges and the badge of the
++streak (mainui menus/MainDash.h).
++
++Only real games count: a server of another machine (or a ranked match), kills of human players
++(bots don't count). The state is cstrike/challenges.txt:
++  v2|chal|<date>|<p0>|<p1>|<p2>|<p3>|<p4>|<streak>|<last day done>|<best>|<signature>
++  defs|<type>,<param>,<target>|...   (the challenges of the day, for the menu)
++The first line is signed like the ranked history (ranked_sig.h): an edited file starts over.
++*/
++#include "hud.h"
++#include "cl_util.h"
++#include "ranked_sig.h"
++#include <stdio.h>
++#include <string.h>
++#include <stdlib.h>
++#include <time.h>
++
++extern extra_player_info_t g_PlayerExtraInfo[MAX_PLAYERS+1];
++extern hud_player_info_t   g_PlayerInfoList[MAX_PLAYERS+1];
++extern int g_iTeamScoreT, g_iTeamScoreCT; // hud/scoreboard.cpp
++
++enum
++{
++	CH_KILLS, CH_HEADSHOTS, CH_WEAPON, CH_WINS, CH_ROUNDS, CH_SURVIVE, CH_TRIPLE, CH_MAP, CH_OPENING,
++	CH_TYPES
++};
++
++// weapons of CH_WEAPON (death message names, '/' separated)
++static const struct { const char *names; int target; } s_weapons[] = {
++	{ "ak47", 10 }, { "m4a1", 10 }, { "awp", 5 }, { "deagle", 5 },
++	{ "usp/glock18/p228/fiveseven/elite", 8 }, { "mp5navy", 6 }, { "knife", 1 }, { "grenade", 2 },
++	{ "famas/galil", 6 },
++};
++#define CH_NWEAPONS ( sizeof( s_weapons ) / sizeof( s_weapons[0] ))
++
++// maps of CH_MAP
++static const char *s_maps[] = { "de_dust2", "de_inferno", "de_nuke", "de_train", "de_aztec", "de_dust", "cs_office", "cs_italy" };
++#define CH_NMAPS ( sizeof( s_maps ) / sizeof( s_maps[0] ))
++
++struct chal_t { int type, param, target, progress; };
++
++static struct
++{
++	int date;          // YYYYMMDD of the challenges
++	chal_t c[5];
++	int streak, lastDone, best;
++	bool loaded;
++} ch;
++
++// round tracking
++static int s_lastT = -1, s_lastCT = -1;
++static int s_roundKills;
++static bool s_roundOpened;  // someone already died this round
++static bool s_tripleDone;
++
++static int Ch_Today( int daysAgo = 0 )
++{
++	time_t t = time( NULL ) - (time_t)daysAgo * 86400;
++	struct tm *lt = localtime( &t );
++	return lt ? ( lt->tm_year + 1900 ) * 10000 + ( lt->tm_mon + 1 ) * 100 + lt->tm_mday : 0;
++}
++
++static unsigned int Ch_Rand( unsigned int &s )
++{
++	s ^= s << 13; s ^= s >> 17; s ^= s << 5;
++	return s;
++}
++
++// the 5 challenges of a day (the same for every player)
++static void Ch_Generate( int date )
++{
++	unsigned int seed = (unsigned int)date * 2654435761u ^ 0x5EEDC0DEu;
++	if( !seed ) seed = 1;
++	for( int i = 0; i < 8; i++ ) Ch_Rand( seed );
++	int types[CH_TYPES];
++	for( int i = 0; i < CH_TYPES; i++ ) types[i] = i;
++	for( int i = CH_TYPES - 1; i > 0; i-- )
++	{
++		const int j = Ch_Rand( seed ) % ( i + 1 );
++		const int t = types[i]; types[i] = types[j]; types[j] = t;
++	}
++	for( int i = 0; i < 5; i++ )
++	{
++		chal_t &c = ch.c[i];
++		const int lvl = Ch_Rand( seed ) % 3;
++		c.type = types[i];
++		c.param = 0;
++		c.progress = 0;
++		switch( c.type )
++		{
++		case CH_KILLS:     c.target = 15 + lvl * 10; break;
++		case CH_HEADSHOTS: c.target = 5 + lvl * 4; break;
++		case CH_WEAPON:    c.param = Ch_Rand( seed ) % CH_NWEAPONS; c.target = s_weapons[c.param].target; break;
++		case CH_WINS:      c.target = 8 + lvl * 4; break;
++		case CH_ROUNDS:    c.target = 20 + lvl * 5; break;
++		case CH_SURVIVE:   c.target = 5 + lvl * 2; break;
++		case CH_TRIPLE:    c.target = 1 + ( lvl == 2 ); break;
++		case CH_MAP:       c.param = Ch_Rand( seed ) % CH_NMAPS; c.target = 10; break;
++		case CH_OPENING:   c.target = 2 + lvl; break;
++		}
++	}
++	// easiest first
++	static const int rank[CH_TYPES] = { 3, 6, 5, 1, 0, 2, 8, 4, 7 }; // by type
++	for( int i = 0; i < 5; i++ )
++		for( int j = i + 1; j < 5; j++ )
++			if( rank[ch.c[j].type] < rank[ch.c[i].type] )
++			{
++				chal_t t = ch.c[i]; ch.c[i] = ch.c[j]; ch.c[j] = t;
++			}
++	ch.date = date;
++}
++
++static void Ch_Path( char *out, size_t len )
++{
++	snprintf( out, len, "%s/challenges.txt", gEngfuncs.pfnGetGameDirectory( ));
++}
++
++// the streak counts while the last completed day is today or yesterday
++static void Ch_CheckStreak( void )
++{
++	if( ch.streak && ch.lastDone != Ch_Today( ) && ch.lastDone != Ch_Today( 1 ))
++		ch.streak = 0;
++}
++
++static void Ch_Save( void )
++{
++	char body[256], sig[33], path[256];
++	snprintf( body, sizeof( body ), "v2|chal|%d|%d|%d|%d|%d|%d|%d|%d|%d", ch.date,
++		ch.c[0].progress, ch.c[1].progress, ch.c[2].progress, ch.c[3].progress, ch.c[4].progress,
++		ch.streak, ch.lastDone, ch.best );
++	rsig_sign( body, strlen( body ), sig );
++	Ch_Path( path, sizeof( path ));
++	FILE *f = fopen( path, "w" );
++	if( !f )
++		return;
++	fprintf( f, "%s|%s\ndefs", body, sig );
++	for( int i = 0; i < 5; i++ )
++		fprintf( f, "|%d,%d,%d", ch.c[i].type, ch.c[i].param, ch.c[i].target );
++	fprintf( f, "\n" );
++	fclose( f );
++}
++
++static void Ch_Load( void )
++{
++	char path[256], line[512];
++	int date = 0, p[5] = { 0 }, streak = 0, last = 0, best = 0;
++	bool ok = false;
++	Ch_Path( path, sizeof( path ));
++	FILE *f = fopen( path, "r" );
++	if( f )
++	{
++		if( fgets( line, sizeof( line ), f ))
++		{
++			line[strcspn( line, "\r\n" )] = 0;
++			ok = rsig_check( line ) && sscanf( line, "v2|chal|%d|%d|%d|%d|%d|%d|%d|%d|%d", &date,
++				&p[0], &p[1], &p[2], &p[3], &p[4], &streak, &last, &best ) == 9;
++		}
++		fclose( f );
++	}
++	ch.loaded = true;
++	ch.streak = ok ? streak : 0;
++	ch.lastDone = ok ? last : 0;
++	ch.best = ok ? best : 0;
++	const int today = Ch_Today( );
++	Ch_Generate( today );
++	if( ok && date == today )
++		for( int i = 0; i < 5; i++ )
++			ch.c[i].progress = p[i] < 0 ? 0 : ( p[i] > ch.c[i].target ? ch.c[i].target : p[i] );
++	Ch_CheckStreak( );
++	Ch_Save( );
++}
++
++static bool Ch_AllDone( void )
++{
++	for( int i = 0; i < 5; i++ )
++		if( ch.c[i].progress < ch.c[i].target )
++			return false;
++	return true;
++}
++
++static void Ch_Add( int type, int amount, int param = -1 )
++{
++	bool changed = false, completed = false;
++	const bool wasDone = Ch_AllDone( );
++	for( int i = 0; i < 5; i++ )
++	{
++		chal_t &c = ch.c[i];
++		if( c.type != type || c.progress >= c.target || ( param >= 0 && c.param != param ))
++			continue;
++		c.progress += amount;
++		if( c.progress >= c.target )
++		{
++			c.progress = c.target;
++			completed = true;
++		}
++		changed = true;
++	}
++	if( !changed )
++		return;
++	if( !wasDone && Ch_AllDone( ))
++	{
++		const int today = Ch_Today( );
++		if( ch.lastDone != today )
++		{
++			ch.streak = ( ch.lastDone == Ch_Today( 1 )) ? ch.streak + 1 : 1;
++			ch.lastDone = today;
++			if( ch.streak > ch.best ) ch.best = ch.streak;
++		}
++		char msg[128];
++		snprintf( msg, sizeof( msg ), "Daily challenges complete! Streak: %d day%s", ch.streak, ch.streak > 1 ? "s" : "" );
++		CenterPrint( msg );
++		gEngfuncs.pfnPlaySoundByName( "buttons/bell1.wav", 1.0f );
++	}
++	else if( completed )
++	{
++		CenterPrint( "Challenge complete!" );
++		gEngfuncs.pfnPlaySoundByName( "buttons/blip1.wav", 1.0f );
++	}
++	Ch_Save( );
++}
++
++static int Ch_Local( void )
++{
++	for( int i = 1; i <= MAX_PLAYERS; i++ )
++		if( g_PlayerInfoList[i].thisplayer )
++			return i;
++	return -1;
++}
++
++// real games only: a server of another machine, or a ranked match
++static bool Ch_Eligible( void )
++{
++	if( gEngfuncs.pfnGetCvarFloat( "mm_inmatch" ) != 0.0f )
++		return true;
++	return gEngfuncs.pfnGetCvarFloat( "host_serverstate" ) == 0.0f && gEngfuncs.GetMaxClients( ) > 1;
++}
++
++static bool Ch_IsBot( int i )
++{
++	const char *v = gEngfuncs.PlayerInfo_ValueForKey( i, "*bot" );
++	return v && v[0] && v[0] != '0';
++}
++
++static bool Ch_WeaponIs( const char *weapon, const char *list )
++{
++	const size_t wl = strlen( weapon );
++	for( const char *p = list; *p; )
++	{
++		const char *e = strchr( p, '/' );
++		const size_t l = e ? (size_t)( e - p ) : strlen( p );
++		if( l == wl && !strncmp( p, weapon, l ))
++			return true;
++		p = e ? e + 1 : p + l;
++	}
++	return false;
++}
++
++void Challenges_OnDeath( int killer, int victim, int headshot, const char *weapon )
++{
++	if( !ch.loaded || victim < 1 || victim > MAX_PLAYERS )
++		return;
++	const bool opening = !s_roundOpened;
++	s_roundOpened = true;
++	const int me = Ch_Local( );
++	if( me < 1 || killer != me || victim == me || !Ch_Eligible( ))
++		return;
++	if( g_PlayerExtraInfo[killer].teamnumber == g_PlayerExtraInfo[victim].teamnumber || Ch_IsBot( victim ))
++		return;
++	Ch_Add( CH_KILLS, 1 );
++	if( headshot )
++		Ch_Add( CH_HEADSHOTS, 1 );
++	for( int i = 0; i < 5; i++ )
++		if( ch.c[i].type == CH_WEAPON && weapon && Ch_WeaponIs( weapon, s_weapons[ch.c[i].param].names ))
++			Ch_Add( CH_WEAPON, 1, ch.c[i].param );
++	if( opening )
++		Ch_Add( CH_OPENING, 1 );
++	if( ++s_roundKills == 3 && !s_tripleDone )
++	{
++		s_tripleDone = true;
++		Ch_Add( CH_TRIPLE, 1 );
++	}
++}
++
++static void Ch_EndRound( int winner )
++{
++	const int me = Ch_Local( );
++	const int side = me > 0 ? g_PlayerExtraInfo[me].teamnumber : 0;
++	if(( side == 1 || side == 2 ) && Ch_Eligible( ))
++	{
++		Ch_Add( CH_ROUNDS, 1 );
++		if( winner == side )
++			Ch_Add( CH_WINS, 1 );
++		if( !g_PlayerExtraInfo[me].dead )
++			Ch_Add( CH_SURVIVE, 1 );
++		char map[64];
++		snprintf( map, sizeof( map ), "%s", gEngfuncs.pfnGetLevelName( ));
++		char *base = strrchr( map, '/' );
++		base = base ? base + 1 : map;
++		char *dot = strrchr( base, '.' );
++		if( dot ) *dot = 0;
++		for( int i = 0; i < 5; i++ )
++			if( ch.c[i].type == CH_MAP && !strcmp( base, s_maps[ch.c[i].param] ))
++				Ch_Add( CH_MAP, 1, ch.c[i].param );
++	}
++	s_roundKills = 0;
++	s_roundOpened = false;
++	s_tripleDone = false;
++}
++
++// every frame (HUD_Frame): day change, rounds (from the team scores)
++void Challenges_Frame( void )
++{
++	if( !ch.loaded )
++		Ch_Load( );
++	static float nextDayCheck;
++	const float now = gEngfuncs.GetClientTime( );
++	if( now < nextDayCheck - 5.0f ) nextDayCheck = 0; // new map: the client time starts over
++	if( now >= nextDayCheck )
++	{
++		nextDayCheck = now + 10.0f;
++		if( ch.date != Ch_Today( ))
++			Ch_Load( ); // a new day: new challenges, the streak goes on or breaks
++	}
++
++	const char *level = gEngfuncs.pfnGetLevelName( );
++	if( !level || !level[0] || gHUD.m_iIntermission )
++	{
++		s_lastT = s_lastCT = -1;
++		return;
++	}
++	const int t = g_iTeamScoreT, ct = g_iTeamScoreCT;
++	if( t < 0 || ct < 0 )
++		return;
++	if( s_lastT < 0 || t + ct < s_lastT + s_lastCT || t + ct > s_lastT + s_lastCT + 1 )
++	{
++		// first look at the scores, or a new map / restart: no round end
++		s_lastT = t; s_lastCT = ct;
++		s_roundKills = 0; s_roundOpened = false; s_tripleDone = false;
++		return;
++	}
++	if( t > s_lastT ) Ch_EndRound( 1 );
++	else if( ct > s_lastCT ) Ch_EndRound( 2 );
++	s_lastT = t; s_lastCT = ct;
++}
++
++void Challenges_Disconnected( void )
++{
++	s_lastT = s_lastCT = -1;
++}
 diff --git a/cl_dll/cl_util.h b/cl_dll/cl_util.h
 index 39ae6c6..e993ca2 100644
 --- a/cl_dll/cl_util.h
@@ -302,7 +675,7 @@ index 39ae6c6..e993ca2 100644
  {
  	r = 255;
 diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
-index 4a47e75..1d7e221 100644
+index 4a47e75..92df42d 100644
 --- a/cl_dll/death.cpp
 +++ b/cl_dll/death.cpp
 @@ -82,6 +82,21 @@ int CHudDeathNotice :: Draw( float flTime )
@@ -340,24 +713,26 @@ index 4a47e75..1d7e221 100644
  
  			if ( !rgDeathNoticeList[i].bSuicide )
  			{
-@@ -162,6 +179,8 @@ int CHudDeathNotice :: Draw( float flTime )
+@@ -162,6 +179,9 @@ int CHudDeathNotice :: Draw( float flTime )
  }
  
  // This message handler may be better off elsewhere
 +void RankedStats_OnDeath( int killer, int victim, int headshot ); // ranked_stats.cpp
++void Challenges_OnDeath( int killer, int victim, int headshot, const char *weapon ); // challenges.cpp
 +
  int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbuf )
  {
  	m_iFlags |= HUD_DRAW;
-@@ -179,6 +198,7 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
+@@ -179,6 +199,8 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
  	//if (gViewPort)
  	//	gViewPort->DeathMsg( killer, victim );
  	gHUD.m_Scoreboard.DeathMsg( killer, victim );
 +	RankedStats_OnDeath( killer, victim, headshot ); // CS:OPS: ranked match stats
++	Challenges_OnDeath( killer, victim, headshot, killedwith + 2 ); // CS:OPS: daily challenges
  
  	gHUD.m_Spectator.DeathMessage(victim);
  	int i;
-@@ -270,6 +290,9 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
+@@ -270,6 +292,9 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
  		PlaySound(cl_killsound_path->string, cl_killsound->value);
  	}
  

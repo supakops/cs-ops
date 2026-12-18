@@ -753,7 +753,7 @@ index 7422042..da75861 100644
  	{
  		int levelshot = ref.dllFuncs.GL_LoadTexture( cl_levelshot_name.string, NULL, 0, TF_IMAGE );
 diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
-index 51b5def..6cccacc 100644
+index 51b5def..959346d 100644
 --- a/engine/client/cl_steam.c
 +++ b/engine/client/cl_steam.c
 @@ -14,6 +14,7 @@ GNU General Public License for more details.
@@ -764,7 +764,7 @@ index 51b5def..6cccacc 100644
  #include "common.h"
  #include "client.h"
  #include "net_ws.h"
-@@ -45,6 +46,26 @@ GNU General Public License for more details.
+@@ -45,6 +46,27 @@ GNU General Public License for more details.
  #define SBRK_CONNECT_RETRY_DELAY	5.0
  #define SBRK_TICKET_SIZE_MAX 		2048
  
@@ -783,6 +783,7 @@ index 51b5def..6cccacc 100644
 +static CVAR_DEFINE_AUTO( mm_party, "none", FCVAR_READ_ONLY, "party (Steam lobby of friends searching together): none | <leader> <me-leader> <n> <id:name,...>" );
 +static CVAR_DEFINE_AUTO( mm_favs, "", FCVAR_READ_ONLY, "import of the Steam favorite servers: busy | <count> (written to steam_favorites.lst) | -1 (not available)" );
 +static CVAR_DEFINE_AUTO( mm_friends, "", FCVAR_READ_ONLY, "online Steam friends running cstest: <id:name,...>" );
++static CVAR_DEFINE_AUTO( mm_party_follow, "1", FCVAR_ARCHIVE, "party: join the public server of the party leader automatically (CS:OPS)" );
 +static CVAR_DEFINE_AUTO( mm_invite, "none", FCVAR_READ_ONLY, "pending party invite: none | <lobby> <leader name>" );
 +static CVAR_DEFINE_AUTO( mm_inmatch, "0", FCVAR_READ_ONLY, "1 while playing a ranked (matchmaking) match, read by the client to record the result" );
 +static CVAR_DEFINE_AUTO( mm_matchdone, "0", 0, "1 once the client recorded the end of the ranked match (set by client.dll)" );
@@ -791,7 +792,7 @@ index 51b5def..6cccacc 100644
  static CVAR_DEFINE_AUTO( cl_steam_broker_addr, "127.0.0.1:27420", FCVAR_PRIVILEGED|FCVAR_ARCHIVE, "address of steam broker instance" );
  
  typedef enum
-@@ -210,6 +231,286 @@ static qboolean SteamBroker_SendFrame( const char *payload, size_t payload_size
+@@ -210,6 +232,300 @@ static qboolean SteamBroker_SendFrame( const char *payload, size_t payload_size
  	return true;
  }
  
@@ -940,6 +941,20 @@ index 51b5def..6cccacc 100644
 +		Cvar_FullSet( mm_party.name, line + 6, mm_party.flags );
 +		return;
 +	}
++	// CS:OPS: the party leader joined a public server: follow him (not during ranked)
++	if( !Q_strncmp( line, "follow ", 7 ))
++	{
++		if( mm_party_follow.value && !mm_inmatch.value && !Q_strncmp( mm_status.string, "idle", 4 ))
++		{
++			netadr_t adr;
++			if( NET_StringToAdr( line + 7, &adr ) && !NET_CompareAdr( adr, cls.netchan.remote_address ))
++			{
++				Con_Printf( S_NOTE "Party: joining your party leader on %s\n", line + 7 );
++				Cbuf_AddTextf( "connect %s\n", line + 7 );
++			}
++		}
++		return;
++	}
 +	if( !Q_strncmp( line, "friends", 7 ))
 +	{
 +		Cvar_FullSet( mm_friends.name, line[7] ? line + 8 : "", mm_friends.flags );
@@ -1078,7 +1093,7 @@ index 51b5def..6cccacc 100644
  static qboolean SteamBroker_ProcessFrame( void )
  {
  	if( broker.rx_buffer_pos < SBRK_FRAME_HEADER_SIZE + SBRK_FRAME_LENGTH_SIZE )
-@@ -236,6 +537,21 @@ static qboolean SteamBroker_ProcessFrame( void )
+@@ -236,6 +552,21 @@ static qboolean SteamBroker_ProcessFrame( void )
  	if( MSG_GetNumBytesLeft( &sb ) < payload_size )
  		return false; // need more data
  
@@ -1100,7 +1115,7 @@ index 51b5def..6cccacc 100644
  	char response_header[SBRK_RESPONSE_HEADER_SIZE];
  	if( MSG_ReadBytes( &sb, response_header, sizeof( response_header ), SBRK_RESPONSE_HEADER_SIZE ))
  	{
-@@ -331,6 +647,16 @@ static void SteamBroker_HandleDataRx( void )
+@@ -331,6 +662,16 @@ static void SteamBroker_HandleDataRx( void )
  	{
  		Con_Printf( S_NOTE "%s: connection closed by broker\n", __func__ );
  		SteamBroker_Disconnect( );
@@ -1117,7 +1132,7 @@ index 51b5def..6cccacc 100644
  		return;
  	}
  
-@@ -501,6 +827,118 @@ void SteamBroker_Frame( void )
+@@ -501,6 +842,118 @@ void SteamBroker_Frame( void )
  	if( Q_stricmp( cl_ticket_generator.string, "steam" ) != 0 )
  		return;
  
@@ -1236,7 +1251,7 @@ index 51b5def..6cccacc 100644
  	// update state machine
  	switch( broker.state )
  	{
-@@ -519,8 +957,164 @@ void SteamBroker_Frame( void )
+@@ -519,8 +972,165 @@ void SteamBroker_Frame( void )
  	}
  }
  
@@ -1372,6 +1387,7 @@ index 51b5def..6cccacc 100644
  void SteamBroker_Init( void )
  {
 +	Cvar_RegisterVariable( &mm_size );
++	Cvar_RegisterVariable( &mm_party_follow );
 +	Cvar_RegisterVariable( &mm_autorecord );
 +	Cvar_RegisterVariable( &mm_maxping );
 +	Cvar_RegisterVariable( &mm_map );

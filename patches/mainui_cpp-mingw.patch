@@ -4355,7 +4355,7 @@ index 1ed8bbd..0000000
 -	menu_gyro->Show();
 -}
 diff --git a/menus/Main.cpp b/menus/Main.cpp
-index 3f1fa58..00cf8e1 100644
+index 3f1fa58..79f17d2 100644
 --- a/menus/Main.cpp
 +++ b/menus/Main.cpp
 @@ -38,6 +38,350 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -5008,7 +5008,7 @@ index 3f1fa58..00cf8e1 100644
 -	AddItem( quitButton );
 +	if( layout == 0 )
 +	{
-+		mmNewsAll.SetRect( geo.cx + 14, geo.bot - 14 - 38, geo.cw - 28, 38 );
++		mmNewsAll.SetRect( geo.cx + geo.cw - 14 - 230, geo.top + DASH_NEWS_H - 14 - 34, 230, 34 );
 +		mmNewsAll.SetVisibility( true );
 +		mmRankedGo.SetRect( geo.rx + 14, geo.top + 236 - 14 - 44, geo.rw - 28, 44 );
 +		mmRankedGo.SetVisibility( true );
@@ -5130,10 +5130,10 @@ index 3f1fa58..00cf8e1 100644
  	CMenuFramework::Think();
 diff --git a/menus/MainDash.h b/menus/MainDash.h
 new file mode 100644
-index 0000000..3174712
+index 0000000..21e206a
 --- /dev/null
 +++ b/menus/MainDash.h
-@@ -0,0 +1,925 @@
+@@ -0,0 +1,1230 @@
 +/*
 +MainDash.h -- CS:OPS main menu dashboard (included by Main.cpp only)
 +
@@ -5147,6 +5147,9 @@ index 0000000..3174712
 +*/
 +
 +#pragma once
++
++#include <time.h>
++#include <math.h>
 +
 +// text helpers: the menu font draws its letters about 13 virtual units below the top of the text
 +// box whatever the size (see menus/client/ClientWindow.h); DY() moves the box so the letters sit
@@ -5231,6 +5234,7 @@ index 0000000..3174712
 +// dashboard geometry (virtual units), shared by the panels and the buttons of Main.cpp:
 +// the whole screen width is used (uiStatic.width: 1024 in 4:3, about 1365 in 16:9)
 +// ---------------------------------------------------------------------------
++#define DASH_NEWS_H 270 // height of the news card of the dashboard (virtual units)
 +struct dashGeo_t { int vw, top, bot, lx, lw, cx, cw, rx, rw; };
 +static inline dashGeo_t Dash_Geo( void )
 +{
@@ -5328,6 +5332,268 @@ index 0000000..3174712
 +		d.newsPic = EngFuncs::PIC_Load( "gfx/csops/news.png", PIC_NOMIPMAP );
 +	if( !d.newsPic )
 +		d.newsPic = EngFuncs::PIC_Load( "gfx/csops/onb_editor.png", PIC_NOMIPMAP );
++}
++
++// ---------------------------------------------------------------------------
++// daily challenges and the streak badge (client.dll challenges.cpp writes challenges.txt)
++// ---------------------------------------------------------------------------
++struct chalData_t
++{
++	bool have;
++	int date, streak, lastDone, best;
++	int type[5], param[5], target[5], progress[5];
++	double nextRead;
++};
++static chalData_t g_chal;
++
++static int Chal_Date( int daysAgo = 0 )
++{
++	time_t t = time( NULL ) - (time_t)daysAgo * 86400;
++	struct tm *lt = localtime( &t );
++	return lt ? ( lt->tm_year + 1900 ) * 10000 + ( lt->tm_mon + 1 ) * 100 + lt->tm_mday : 0;
++}
++
++static void Chal_Refresh( void )
++{
++	chalData_t &c = g_chal;
++	if( uiStatic.realTime < c.nextRead )
++		return;
++	c.nextRead = uiStatic.realTime + 1500.0;
++	int len = 0;
++	char *buf = (char *)EngFuncs::COM_LoadFile( "challenges.txt", &len );
++	if( !buf )
++		return;
++	char *nl = (char *)memchr( buf, '\n', len );
++	int p[5];
++	if( sscanf( buf, "v2|chal|%d|%d|%d|%d|%d|%d|%d|%d|%d", &c.date, &p[0], &p[1], &p[2], &p[3], &p[4], &c.streak, &c.lastDone, &c.best ) == 9 && nl )
++	{
++		const char *d = nl + 1;
++		int n = 0;
++		if( !strncmp( d, "defs", 4 ))
++		{
++			d += 4;
++			while( n < 5 && *d == '|' && sscanf( d + 1, "%d,%d,%d", &c.type[n], &c.param[n], &c.target[n] ) == 3 )
++			{
++				d = strpbrk( d + 1, "|\n" );
++				if( !d ) { n++; break; }
++				n++;
++			}
++		}
++		c.have = n == 5;
++		const bool today = c.date == Chal_Date( );
++		for( int i = 0; i < 5; i++ )
++			c.progress[i] = today ? p[i] : 0;
++		if( c.lastDone != Chal_Date( ) && c.lastDone != Chal_Date( 1 ))
++			c.streak = 0; // a day was missed
++	}
++	EngFuncs::COM_FreeFile( buf );
++}
++
++static int Chal_Tier( int streak )
++{
++	if( streak <= 0 ) return 0;
++	if( streak <= 4 ) return streak;
++	if( streak <= 6 ) return 5;
++	if( streak <= 13 ) return 6;
++	if( streak <= 29 ) return 7;
++	return 8;
++}
++
++static const int s_tierFirstDay[9] = { 0, 1, 2, 3, 4, 5, 7, 14, 30 };
++static const char *Chal_TierName( int t )
++{
++	static const char *n[9] = { "No badge", "Recruit", "Bronze", "Silver", "Gold", "Platinum", "Diamond", "Master", "Legend" };
++	return L( n[t < 0 ? 0 : t > 8 ? 8 : t] );
++}
++static unsigned int Chal_TierColor( int t )
++{
++	static const unsigned int c[9] = { MM_MUTED, 0xFF8592A0U, 0xFFD9965AU, 0xFFD6DEE6U, 0xFFF2C744U, 0xFF8FE3DAU, 0xFF6CC8FFU, 0xFFFF6F9AU, 0xFFFFD75AU };
++	return c[t < 0 ? 0 : t > 8 ? 8 : t];
++}
++
++static void Chal_Text( int i, char *out, size_t len )
++{
++	static const char *weapons[] = { "AK-47", "M4A1", "AWP", "Desert Eagle", "pistols", "MP5", "knife", "HE grenade", "FAMAS / Galil" };
++	static const char *maps[] = { "de_dust2", "de_inferno", "de_nuke", "de_train", "de_aztec", "de_dust", "cs_office", "cs_italy" };
++	const chalData_t &c = g_chal;
++	const int t = c.target[i], pa = c.param[i];
++	switch( c.type[i] )
++	{
++	case 0: snprintf( out, len, L( "Kill %d enemies" ), t ); break;
++	case 1: snprintf( out, len, L( "Get %d headshot kills" ), t ); break;
++	case 2: snprintf( out, len, L( "Get %d kills with: %s" ), t, L( weapons[pa >= 0 && pa < 9 ? pa : 0] )); break;
++	case 3: snprintf( out, len, L( "Win %d rounds" ), t ); break;
++	case 4: snprintf( out, len, L( "Play %d rounds" ), t ); break;
++	case 5: snprintf( out, len, L( "Survive %d rounds" ), t ); break;
++	case 6: snprintf( out, len, t > 1 ? L( "Get 3 kills in one round (%d times)" ) : L( "Get 3 kills in one round" ), t ); break;
++	case 7: snprintf( out, len, L( "Play %d rounds on %s" ), t, maps[pa >= 0 && pa < 8 ? pa : 0] ); break;
++	case 8: snprintf( out, len, L( "First kill of the round: %d times" ), t ); break;
++	default: snprintf( out, len, "?" ); break;
++	}
++}
++
++// the badge of a streak tier, animated from Diamond up (glow, light sweep, sparkles)
++static void Chal_DrawBadge( int x, int y, int sz, int tier, int alpha = 255 )
++{
++	static HIMAGE pics[9], glow[9], shine, sparkle;
++	static bool loaded;
++	if( !loaded )
++	{
++		loaded = true;
++		char path[64];
++		for( int i = 1; i <= 8; i++ )
++		{
++			snprintf( path, sizeof( path ), "gfx/csops/badge_%d.png", i );
++			pics[i] = EngFuncs::PIC_Load( path, PIC_NOMIPMAP );
++		}
++		for( int i = 6; i <= 8; i++ )
++		{
++			snprintf( path, sizeof( path ), "gfx/csops/badge_glow_%d.png", i );
++			glow[i] = EngFuncs::PIC_Load( path, PIC_NOMIPMAP );
++		}
++		shine = EngFuncs::PIC_Load( "gfx/csops/badge_shine.png", PIC_NOMIPMAP );
++		sparkle = EngFuncs::PIC_Load( "gfx/csops/badge_sparkle.png", PIC_NOMIPMAP );
++	}
++	const bool none = tier <= 0;
++	if( none ) { tier = 1; alpha = alpha * 45 / 100; }
++	if( tier > 8 ) tier = 8;
++	const double tm = uiStatic.realTime / 1000.0;
++
++	if( !none && tier >= 6 && glow[tier] )
++	{
++		const float pulse = 0.5f + 0.5f * sinf( (float)tm * ( tier == 6 ? 1.6f : 2.6f ));
++		const int ga = (int)(( tier == 6 ? 70 : 110 ) + ( tier == 6 ? 60 : 120 ) * pulse ) * alpha / 255;
++		const int gs = sz * 3 / 2;
++		EngFuncs::PIC_Set( glow[tier], 255, 255, 255, ga );
++		EngFuncs::PIC_DrawTrans( x - ( gs - sz ) / 2, y - ( gs - sz ) / 2, gs, gs );
++	}
++	if( pics[tier] )
++	{
++		EngFuncs::PIC_Set( pics[tier], 255, 255, 255, alpha );
++		EngFuncs::PIC_DrawTrans( x, y, sz, sz );
++	}
++	if( !none && tier >= 6 && shine )
++	{
++		// a sweep of light every few seconds (16 frames side by side)
++		const double period = tier == 8 ? 2.2 : 3.2, sweep = 0.7;
++		const double ph = fmod( tm, period );
++		if( ph < sweep )
++		{
++			const int f = (int)( ph / sweep * 16 );
++			wrect_t rc = { f * 128, f * 128 + 128, 0, 128 };
++			EngFuncs::PIC_Set( shine, 255, 255, 255, alpha );
++			EngFuncs::PIC_DrawTrans( x, y, sz, sz, &rc );
++		}
++	}
++	if( !none && tier == 8 && sparkle )
++	{
++		static const float pos[4][3] = { { 0.18f, 0.22f, 0.0f }, { 0.84f, 0.30f, 1.7f }, { 0.74f, 0.86f, 3.1f }, { 0.22f, 0.78f, 4.4f } };
++		for( int i = 0; i < 4; i++ )
++		{
++			const float k = sinf( (float)tm * 2.2f + pos[i][2] );
++			if( k <= 0 ) continue;
++			const int ss = (int)( sz * 0.22f * k ) + 1;
++			EngFuncs::PIC_Set( sparkle, 255, 255, 255, (int)( 255 * k ) * alpha / 255 );
++			EngFuncs::PIC_DrawTrans( x + (int)( sz * pos[i][0] ) - ss / 2, y + (int)( sz * pos[i][1] ) - ss / 2, ss, ss );
++		}
++	}
++}
++
++static int Chal_MyTier( void )
++{
++	Chal_Refresh( );
++	return Chal_Tier( g_chal.streak );
++}
++
++// the challenges card: the badge and the streak on the left, the 5 challenges on the right
++static void Chal_DrawCard( int x, int y, int w, int h )
++{
++	Chal_Refresh( );
++	const chalData_t &c = g_chal;
++	const int pad = DS( 14 );
++
++	// time left before the new challenges
++	char right[48] = "";
++	{
++		time_t now = time( NULL );
++		struct tm *lt = localtime( &now );
++		if( lt )
++		{
++			const int left = 86400 - ( lt->tm_hour * 3600 + lt->tm_min * 60 + lt->tm_sec );
++			snprintf( right, sizeof( right ), L( "New in %dh %02dm" ), left / 3600, ( left % 3600 ) / 60 );
++		}
++	}
++	const int top = DCard( x, y, w, h, L( "Daily challenges" ), right, 0xA8 );
++	if( !c.have )
++	{
++		DText( uiStatic.hSmallFont, x + pad, top + pad, w - pad * 2, DS( 40 ), L( "The challenges of the day appear here." ), MM_MUTED, 13, QM_LEFT | QM_TOP, true );
++		return;
++	}
++
++	// left: badge, tier, streak
++	const int lw = DS( 150 );
++	const int tier = Chal_Tier( c.streak );
++	UI_FillRect( x, top, lw, y + h - top, 0x24000000U );
++	UI_FillRect( x + lw, top, 1, y + h - top, 0x14FFFFFFU );
++	const int bs = DS( 104 );
++	Chal_DrawBadge( x + ( lw - bs ) / 2, top + DS( 18 ), bs, tier );
++	int ly = top + DS( 18 ) + bs + DS( 8 );
++	DTextUpper( uiStatic.hBoldFont, x, ly, lw, DS( 22 ), Chal_TierName( tier ), Chal_TierColor( tier ), 16, QM_CENTER );
++	ly += DS( 22 );
++	char st[64];
++	if( c.streak )
++		snprintf( st, sizeof( st ), c.streak > 1 ? L( "%d-day streak" ) : L( "%d day" ), c.streak );
++	else
++		snprintf( st, sizeof( st ), "%s", L( "No streak" ));
++	DText( uiStatic.hSmallFont, x, ly, lw, DS( 18 ), st, MM_TEXT, 13, QM_CENTER );
++	ly += DS( 18 );
++	if( tier < 8 )
++	{
++		// days from now: today's challenges count today if they are not done yet
++		const int need = s_tierFirstDay[tier + 1] - c.streak - ( c.lastDone == Chal_Date( ) ? 0 : 1 );
++		if( need <= 0 ) snprintf( st, sizeof( st ), L( "%s today" ), Chal_TierName( tier + 1 ));
++		else if( need == 1 ) snprintf( st, sizeof( st ), L( "%s tomorrow" ), Chal_TierName( tier + 1 ));
++		else snprintf( st, sizeof( st ), L( "%s in %d days" ), Chal_TierName( tier + 1 ), need );
++		DText( uiStatic.hSmallFont, x, ly, lw, DS( 18 ), st, MM_MUTED, 11, QM_CENTER );
++	}
++
++	// right: the 5 challenges
++	const int rx = x + lw + pad, rw = x + w - pad - rx;
++	int done = 0;
++	for( int i = 0; i < 5; i++ ) if( c.progress[i] >= c.target[i] ) done++;
++	const int rowH = ( y + h - top - DS( 30 )) / 5;
++	int ry = top + DS( 6 );
++	for( int i = 0; i < 5; i++, ry += rowH )
++	{
++		const bool ok = c.progress[i] >= c.target[i];
++		const int cb = DS( 18 ), cy = ry + ( rowH - DS( 8 ) - cb ) / 2;
++		if( ok )
++		{
++			UI_FillRect( rx, cy, cb, cb, MM_OK );
++			// check mark: two strokes of small squares
++			const int th = DS( 2 ) > 1 ? DS( 2 ) : 2;
++			for( int k = 0; k <= cb * 3 / 10; k++ )
++				UI_FillRect( rx + cb / 5 + k, cy + cb / 2 + k, th, th, 0xFF0B1420U );
++			for( int k = 0; k <= cb / 2; k++ )
++				UI_FillRect( rx + cb / 5 + cb * 3 / 10 + k, cy + cb / 2 + cb * 3 / 10 - k, th, th, 0xFF0B1420U );
++		}
++		else
++			UI_DrawRectangle( rx, cy, cb, cb, 0x50FFFFFFU );
++		char t[128], pr[32];
++		Chal_Text( i, t, sizeof( t ));
++		snprintf( pr, sizeof( pr ), "%d/%d", c.progress[i] > c.target[i] ? c.target[i] : c.progress[i], c.target[i] );
++		const int tx = rx + cb + DS( 10 ), pw = DS( 56 );
++		DText( uiStatic.hDefaultFont, tx, ry, rx + rw - pw - tx, rowH - DS( 8 ), t, ok ? MM_MUTED : MM_TEXT, 14 );
++		DText( uiStatic.hSmallFont, rx + rw - pw, ry, pw, rowH - DS( 8 ), pr, ok ? MM_OK : MM_MUTED, 13, QM_RIGHT );
++		// progress bar
++		const int by = ry + rowH - DS( 8 ), bw = rx + rw - tx;
++		UI_FillRect( tx, by, bw, DS( 3 ), 0x24FFFFFFU );
++		const int fw = c.target[i] ? bw * ( c.progress[i] > c.target[i] ? c.target[i] : c.progress[i] ) / c.target[i] : 0;
++		UI_FillRect( tx, by, fw, DS( 3 ), ok ? MM_OK : MM_ACCENT );
++	}
++	char foot[96];
++	snprintf( foot, sizeof( foot ), L( "%d/5 done - real games only (no bots, no local server)" ), done );
++	DText( uiStatic.hSmallFont, rx, y + h - DS( 24 ), rw, DS( 18 ), foot, 0x90B8C2CEU, 11 );
 +}
 +
 +// ---------------------------------------------------------------------------
@@ -5755,6 +6021,13 @@ index 0000000..3174712
 +				Soc_DrawAvatar( s.partyId[i], s.partyName[i], rx, y + ( h - ps ) / 2, ps );
 +			}
 +		}
++		const int tier = Chal_MyTier( );
++		if( tier )
++		{
++			const int bsz = h - DS( 16 );
++			rx -= bsz + DS( 6 );
++			Chal_DrawBadge( rx, y + ( h - bsz ) / 2, bsz, tier );
++		}
 +		const int tx = x + pad * 2 + av, tw = rx - DS( 8 ) - tx;
 +		DText( uiStatic.hBoldFont, tx, y, tw, h / 2 + DS( 4 ), myName, MM_TEXT, 18 );
 +		DText( uiStatic.hSmallFont, tx, y + h / 2 - DS( 2 ), tw, h / 2, sub, s.invite ? MM_ACCENT : MM_MUTED, 12 );
@@ -5776,8 +6049,13 @@ index 0000000..3174712
 +	const int av = DS( 44 );
 +	int yy = top + DS( 10 );
 +	Soc_DrawAvatar( s.meId, myName, x + pad, yy, av, MM_ACCENT );
-+	DText( uiStatic.hBoldFont, x + pad + av + DS( 12 ), yy, w - pad * 2 - av - DS( 12 ), DS( 26 ), myName, MM_TEXT, 20 );
-+	DText( uiStatic.hSmallFont, x + pad + av + DS( 12 ), yy + DS( 24 ), w - pad * 2 - av - DS( 12 ), DS( 20 ), sub, MM_MUTED, 12 );
++	// streak badge of the daily challenges, at the end of the row
++	const int tier = Chal_MyTier( ), bsz = DS( 46 );
++	const int nameW = w - pad * 2 - av - DS( 12 ) - ( tier ? bsz + DS( 6 ) : 0 );
++	if( tier )
++		Chal_DrawBadge( x + w - pad - bsz, yy - DS( 1 ), bsz, tier );
++	DText( uiStatic.hBoldFont, x + pad + av + DS( 12 ), yy, nameW, DS( 26 ), myName, MM_TEXT, 20 );
++	DText( uiStatic.hSmallFont, x + pad + av + DS( 12 ), yy + DS( 24 ), nameW, DS( 20 ), sub, MM_MUTED, 12 );
 +	yy += av + DS( 12 );
 +
 +	// invite received
@@ -5824,6 +6102,7 @@ index 0000000..3174712
 +		yy += sh + DS( 4 );
 +	}
 +}
++
 +
 +// ---------------------------------------------------------------------------
 +// clickable tile: a glass card with a picture, a small label, a title and a line
@@ -5956,6 +6235,31 @@ index 0000000..3174712
 +	}
 +}
 +
++// the first note (title and text) beside the picture, then the titles of the others
++static void Dash_DrawNewsSide( int x, int y, int w, int bottom )
++{
++	const dashData_t &d = g_dash;
++	if( !d.nNews )
++	{
++		DText( uiStatic.hSmallFont, x, y, w, DS( 20 ), L( "No news yet." ), MM_MUTED, 14 );
++		return;
++	}
++	int yy = y;
++	if( d.newsTitle[0][0] )
++	{
++		DText( uiStatic.hBoldFont, x, yy, w, DS( 28 ), d.newsTitle[0], MM_TEXT, 20 );
++		yy += DS( 28 );
++	}
++	DText( uiStatic.hSmallFont, x, yy, w, DS( 17 * 4 ), d.newsText[0], 0xFFC4CDD7U, 13, QM_LEFT | QM_TOP, true );
++	yy += DS( 17 * 4 + 8 );
++	for( int i = 1; i < d.nNews && yy + DS( 22 ) <= bottom; i++ )
++	{
++		UI_FillRect( x, yy + DS( 9 ), DS( 4 ), DS( 4 ), MM_ACCENT );
++		DText( uiStatic.hDefaultFont, x + DS( 12 ), yy, w - DS( 12 ), DS( 22 ), d.newsTitle[i][0] ? d.newsTitle[i] : d.newsText[i], MM_TEXT, 14 );
++		yy += DS( 22 );
++	}
++}
++
 +inline void CMenuDashPanels::Draw()
 +{
 +	const dashData_t &d = g_dash;
@@ -5973,17 +6277,18 @@ index 0000000..3174712
 +		// left column: the group card is an item (CMenuDashParty), then the play card (buttons are items)
 +		DCard( MM_X( g.lx ), MM_Y( g.top + 312 ), DS( g.lw ), DS( playCardBottom - g.top - 312 ), connected ? L( "Current game" ) : L( "Play" ));
 +
-+		// middle: news (hero picture, the first note, the others as a list)
++		// middle: news (picture on the left, the first note beside it, the others under it), then challenges
 +		{
-+			const int x = MM_X( g.cx ), y = MM_Y( g.top ), w = DS( g.cw ), h = DS( g.bot - g.top );
++			const int x = MM_X( g.cx ), y = MM_Y( g.top ), w = DS( g.cw ), h = DS( DASH_NEWS_H );
 +			const int top = DCard( x, y, w, h, L( "News" ), ver, 0xA0 );
-+			const int iw = w - pad * 2;
++			int iw = ( w - pad * 3 ) * 45 / 100;
 +			int ih = iw * 9 / 16;
-+			if( ih > DS( 330 )) ih = DS( 330 );
++			const int maxH = h - ( top - y ) - pad * 2 - DS( 44 );
++			if( ih > maxH ) { ih = maxH; iw = ih * 16 / 9; }
 +			DPicCover( d.newsPic, x + pad, top + pad, iw, ih );
-+			DGradientV( x + pad, top + pad + ih * 2 / 3, iw, ih - ih * 2 / 3, 0x0B1420U, 0x00, 0x90 );
 +			UI_DrawRectangle( x + pad, top + pad, iw, ih, 0x30FFFFFFU );
-+			Dash_DrawNewsBody( x + pad, top + pad * 2 + ih, iw, MM_Y( g.bot - 64 ), true );
++			Dash_DrawNewsSide( x + pad * 2 + iw, top + pad, w - pad * 3 - iw, top + pad + ih );
++			Chal_DrawCard( x, MM_Y( g.top + DASH_NEWS_H + 12 ), w, DS( g.bot - g.top - DASH_NEWS_H - 12 ));
 +		}
 +
 +		// right: ranked (the friends card below is an item, CMenuDashFriends)
