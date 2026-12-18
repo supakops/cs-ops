@@ -5130,10 +5130,10 @@ index 3f1fa58..79f17d2 100644
  	CMenuFramework::Think();
 diff --git a/menus/MainDash.h b/menus/MainDash.h
 new file mode 100644
-index 0000000..21e206a
+index 0000000..0493d45
 --- /dev/null
 +++ b/menus/MainDash.h
-@@ -0,0 +1,1230 @@
+@@ -0,0 +1,1280 @@
 +/*
 +MainDash.h -- CS:OPS main menu dashboard (included by Main.cpp only)
 +
@@ -5389,26 +5389,143 @@ index 0000000..21e206a
 +	EngFuncs::COM_FreeFile( buf );
 +}
 +
++// the badge is the day of the streak (1 to 30, 30 and more = 30): 10 families of 3 levels
 +static int Chal_Tier( int streak )
 +{
-+	if( streak <= 0 ) return 0;
-+	if( streak <= 4 ) return streak;
-+	if( streak <= 6 ) return 5;
-+	if( streak <= 13 ) return 6;
-+	if( streak <= 29 ) return 7;
-+	return 8;
++	return streak <= 0 ? 0 : streak > 30 ? 30 : streak;
 +}
 +
-+static const int s_tierFirstDay[9] = { 0, 1, 2, 3, 4, 5, 7, 14, 30 };
-+static const char *Chal_TierName( int t )
++static const char *s_chalFamily[10] = { "Bronze", "Silver", "Gold", "Emerald", "Sapphire", "Ruby", "Diamond", "Obsidian", "Royal", "Legend" };
++static const unsigned int s_chalFamColor[10] = { 0xD98A4E, 0xC9D3DE, 0xF2C744, 0x35D488, 0x4AA8FF, 0xFF4F78, 0xCFE4FF, 0xE8B44A, 0xF2C744, 0xFFD75A };
++
++static const char *Chal_TierName( int day )
 +{
-+	static const char *n[9] = { "No badge", "Recruit", "Bronze", "Silver", "Gold", "Platinum", "Diamond", "Master", "Legend" };
-+	return L( n[t < 0 ? 0 : t > 8 ? 8 : t] );
++	static char buf[64];
++	if( day <= 0 ) return L( "No badge" );
++	if( day > 30 ) day = 30;
++	static const char *roman[3] = { "I", "II", "III" };
++	snprintf( buf, sizeof( buf ), "%s %s", L( s_chalFamily[( day - 1 ) / 3] ), roman[( day - 1 ) % 3] );
++	return buf;
 +}
-+static unsigned int Chal_TierColor( int t )
++
++static unsigned int Chal_TierColor( int day )
 +{
-+	static const unsigned int c[9] = { MM_MUTED, 0xFF8592A0U, 0xFFD9965AU, 0xFFD6DEE6U, 0xFFF2C744U, 0xFF8FE3DAU, 0xFF6CC8FFU, 0xFFFF6F9AU, 0xFFFFD75AU };
-+	return c[t < 0 ? 0 : t > 8 ? 8 : t];
++	if( day <= 0 ) return MM_MUTED;
++	return 0xFF000000U | s_chalFamColor[( day > 30 ? 29 : day - 1 ) / 3];
++}
++
++// the badge of a streak day in a box of h x (h * 4 / 3), animated more and more with the days:
++// glow from day 5 (pulsing faster with each family), light sweep from day 7 (more often as the
++// streak grows), sparkles from day 16, floating from day 25, light rays from day 28
++static void Chal_DrawBadge( int x, int y, int h, int day, int alpha = 255 )
++{
++	static HIMAGE pics[31], shines[31], glow, rays[2], sparkle;
++	static bool tried[31], loadedFx;
++	if( !loadedFx )
++	{
++		loadedFx = true;
++		glow = EngFuncs::PIC_Load( "gfx/csops/badges/glow.png", PIC_NOMIPMAP );
++		rays[0] = EngFuncs::PIC_Load( "gfx/csops/badges/rays_0.png", PIC_NOMIPMAP );
++		rays[1] = EngFuncs::PIC_Load( "gfx/csops/badges/rays_1.png", PIC_NOMIPMAP );
++		sparkle = EngFuncs::PIC_Load( "gfx/csops/badge_sparkle.png", PIC_NOMIPMAP );
++	}
++	const bool none = day <= 0;
++	const int d = none ? 1 : ( day > 30 ? 30 : day );
++	if( !tried[d] )
++	{
++		tried[d] = true;
++		char path[64];
++		snprintf( path, sizeof( path ), "gfx/csops/badges/day_%d.png", d );
++		pics[d] = EngFuncs::PIC_Load( path, PIC_NOMIPMAP );
++		if( d >= 7 )
++		{
++			snprintf( path, sizeof( path ), "gfx/csops/badges/shine_%d.png", d );
++			shines[d] = EngFuncs::PIC_Load( path, PIC_NOMIPMAP );
++		}
++	}
++	const int w = h * 4 / 3;
++	const int fam = ( d - 1 ) / 3;
++	const unsigned int fc = s_chalFamColor[fam];
++	const int fr = ( fc >> 16 ) & 255, fg = ( fc >> 8 ) & 255, fb = fc & 255;
++	const float tm = (float)( uiStatic.realTime / 1000.0 );
++	if( none )
++	{
++		// no streak: the first badge, faded and gray
++		if( pics[1] )
++		{
++			EngFuncs::PIC_Set( pics[1], 110, 115, 125, alpha * 40 / 100 );
++			EngFuncs::PIC_DrawTrans( x, y, w, h );
++		}
++		return;
++	}
++
++	// floating (royal and legend badges)
++	if( d >= 25 )
++		y += (int)( sinf( tm * 1.6f ) * h * 0.025f );
++	const int cx = x + w / 2, cy = y + h / 2;
++
++	// light rays behind (legend)
++	if( d >= 28 && rays[0] && rays[1] )
++	{
++		const float k = 0.5f + 0.5f * sinf( tm * 1.3f );
++		const int rs = h * 2, ra = ( 60 + ( d - 28 ) * 30 ) * alpha / 255;
++		EngFuncs::PIC_Set( rays[0], fr, fg, fb, (int)( ra * k ));
++		EngFuncs::PIC_DrawTrans( cx - rs / 2, cy - rs / 2, rs, rs );
++		EngFuncs::PIC_Set( rays[1], fr, fg, fb, (int)( ra * ( 1.0f - k )));
++		EngFuncs::PIC_DrawTrans( cx - rs / 2, cy - rs / 2, rs, rs );
++	}
++	// glow, stronger and faster with the families
++	if( d >= 5 && glow )
++	{
++		const float speed = 0.8f + fam * 0.32f;
++		const float pulse = 0.5f + 0.5f * sinf( tm * speed * 2.0f );
++		int ga = 25 + d * 6;
++		if( ga > 210 ) ga = 210;
++		ga = (int)( ga * ( 0.55f + 0.45f * pulse )) * alpha / 255;
++		const int gs = (int)( h * ( 1.35f + d * 0.012f ));
++		EngFuncs::PIC_Set( glow, fr, fg, fb, ga );
++		EngFuncs::PIC_DrawTrans( cx - gs / 2, cy - gs / 2, gs, gs );
++		if( d == 30 )
++		{
++			// the last badge: a white heart in the glow
++			EngFuncs::PIC_Set( glow, 255, 255, 255, (int)( 90 * pulse ) * alpha / 255 );
++			EngFuncs::PIC_DrawTrans( cx - h * 2 / 5, cy - h * 2 / 5, h * 4 / 5, h * 4 / 5 );
++		}
++	}
++	if( pics[d] )
++	{
++		EngFuncs::PIC_Set( pics[d], 255, 255, 255, alpha );
++		EngFuncs::PIC_DrawTrans( x, y, w, h );
++	}
++	// light sweep (12 frames side by side), more often with the days
++	if( d >= 7 && shines[d] )
++	{
++		const float period = 5.4f - ( d - 7 ) * 0.15f, sweep = 0.65f;
++		const float ph = fmodf( tm + d * 0.37f, period );
++		if( ph < sweep )
++		{
++			const int f = (int)( ph / sweep * 12 );
++			wrect_t rc = { f * 192, f * 192 + 192, 0, 144 };
++			EngFuncs::PIC_Set( shines[d], 255, 255, 255, alpha * ( d >= 19 ? 255 : 200 ) / 255 );
++			EngFuncs::PIC_DrawTrans( x, y, w, h, &rc );
++		}
++	}
++	// sparkles around (from day 16), more of them with the days, in the family color
++	if( d >= 16 && sparkle )
++	{
++		static const float pos[6][3] = { { 0.20f, 0.18f, 0.0f }, { 0.82f, 0.26f, 1.7f }, { 0.72f, 0.88f, 3.1f },
++			{ 0.26f, 0.80f, 4.4f }, { 0.50f, 0.04f, 2.3f }, { 0.94f, 0.62f, 5.2f } };
++		int n = 1 + ( d - 16 ) / 3;
++		if( n > 6 ) n = 6;
++		for( int i = 0; i < n; i++ )
++		{
++			const float k = sinf( tm * ( 1.8f + fam * 0.15f ) + pos[i][2] );
++			if( k <= 0 ) continue;
++			const int ss = (int)( h * 0.22f * k ) + 1;
++			EngFuncs::PIC_Set( sparkle, ( 255 + fr ) / 2, ( 255 + fg ) / 2, ( 255 + fb ) / 2, (int)( 255 * k ) * alpha / 255 );
++			EngFuncs::PIC_DrawTrans( x + (int)( w * pos[i][0] ) - ss / 2, y + (int)( h * pos[i][1] ) - ss / 2, ss, ss );
++		}
++	}
 +}
 +
 +static void Chal_Text( int i, char *out, size_t len )
@@ -5429,73 +5546,6 @@ index 0000000..21e206a
 +	case 7: snprintf( out, len, L( "Play %d rounds on %s" ), t, maps[pa >= 0 && pa < 8 ? pa : 0] ); break;
 +	case 8: snprintf( out, len, L( "First kill of the round: %d times" ), t ); break;
 +	default: snprintf( out, len, "?" ); break;
-+	}
-+}
-+
-+// the badge of a streak tier, animated from Diamond up (glow, light sweep, sparkles)
-+static void Chal_DrawBadge( int x, int y, int sz, int tier, int alpha = 255 )
-+{
-+	static HIMAGE pics[9], glow[9], shine, sparkle;
-+	static bool loaded;
-+	if( !loaded )
-+	{
-+		loaded = true;
-+		char path[64];
-+		for( int i = 1; i <= 8; i++ )
-+		{
-+			snprintf( path, sizeof( path ), "gfx/csops/badge_%d.png", i );
-+			pics[i] = EngFuncs::PIC_Load( path, PIC_NOMIPMAP );
-+		}
-+		for( int i = 6; i <= 8; i++ )
-+		{
-+			snprintf( path, sizeof( path ), "gfx/csops/badge_glow_%d.png", i );
-+			glow[i] = EngFuncs::PIC_Load( path, PIC_NOMIPMAP );
-+		}
-+		shine = EngFuncs::PIC_Load( "gfx/csops/badge_shine.png", PIC_NOMIPMAP );
-+		sparkle = EngFuncs::PIC_Load( "gfx/csops/badge_sparkle.png", PIC_NOMIPMAP );
-+	}
-+	const bool none = tier <= 0;
-+	if( none ) { tier = 1; alpha = alpha * 45 / 100; }
-+	if( tier > 8 ) tier = 8;
-+	const double tm = uiStatic.realTime / 1000.0;
-+
-+	if( !none && tier >= 6 && glow[tier] )
-+	{
-+		const float pulse = 0.5f + 0.5f * sinf( (float)tm * ( tier == 6 ? 1.6f : 2.6f ));
-+		const int ga = (int)(( tier == 6 ? 70 : 110 ) + ( tier == 6 ? 60 : 120 ) * pulse ) * alpha / 255;
-+		const int gs = sz * 3 / 2;
-+		EngFuncs::PIC_Set( glow[tier], 255, 255, 255, ga );
-+		EngFuncs::PIC_DrawTrans( x - ( gs - sz ) / 2, y - ( gs - sz ) / 2, gs, gs );
-+	}
-+	if( pics[tier] )
-+	{
-+		EngFuncs::PIC_Set( pics[tier], 255, 255, 255, alpha );
-+		EngFuncs::PIC_DrawTrans( x, y, sz, sz );
-+	}
-+	if( !none && tier >= 6 && shine )
-+	{
-+		// a sweep of light every few seconds (16 frames side by side)
-+		const double period = tier == 8 ? 2.2 : 3.2, sweep = 0.7;
-+		const double ph = fmod( tm, period );
-+		if( ph < sweep )
-+		{
-+			const int f = (int)( ph / sweep * 16 );
-+			wrect_t rc = { f * 128, f * 128 + 128, 0, 128 };
-+			EngFuncs::PIC_Set( shine, 255, 255, 255, alpha );
-+			EngFuncs::PIC_DrawTrans( x, y, sz, sz, &rc );
-+		}
-+	}
-+	if( !none && tier == 8 && sparkle )
-+	{
-+		static const float pos[4][3] = { { 0.18f, 0.22f, 0.0f }, { 0.84f, 0.30f, 1.7f }, { 0.74f, 0.86f, 3.1f }, { 0.22f, 0.78f, 4.4f } };
-+		for( int i = 0; i < 4; i++ )
-+		{
-+			const float k = sinf( (float)tm * 2.2f + pos[i][2] );
-+			if( k <= 0 ) continue;
-+			const int ss = (int)( sz * 0.22f * k ) + 1;
-+			EngFuncs::PIC_Set( sparkle, 255, 255, 255, (int)( 255 * k ) * alpha / 255 );
-+			EngFuncs::PIC_DrawTrans( x + (int)( sz * pos[i][0] ) - ss / 2, y + (int)( sz * pos[i][1] ) - ss / 2, ss, ss );
-+		}
 +	}
 +}
 +
@@ -5531,13 +5581,13 @@ index 0000000..21e206a
 +	}
 +
 +	// left: badge, tier, streak
-+	const int lw = DS( 150 );
++	const int lw = DS( 160 );
 +	const int tier = Chal_Tier( c.streak );
 +	UI_FillRect( x, top, lw, y + h - top, 0x24000000U );
 +	UI_FillRect( x + lw, top, 1, y + h - top, 0x14FFFFFFU );
-+	const int bs = DS( 104 );
-+	Chal_DrawBadge( x + ( lw - bs ) / 2, top + DS( 18 ), bs, tier );
-+	int ly = top + DS( 18 ) + bs + DS( 8 );
++	const int bs = DS( 110 );
++	Chal_DrawBadge( x + ( lw - bs * 4 / 3 ) / 2, top + DS( 10 ), bs, tier );
++	int ly = top + DS( 10 ) + bs + DS( 6 );
 +	DTextUpper( uiStatic.hBoldFont, x, ly, lw, DS( 22 ), Chal_TierName( tier ), Chal_TierColor( tier ), 16, QM_CENTER );
 +	ly += DS( 22 );
 +	char st[64];
@@ -5547,15 +5597,15 @@ index 0000000..21e206a
 +		snprintf( st, sizeof( st ), "%s", L( "No streak" ));
 +	DText( uiStatic.hSmallFont, x, ly, lw, DS( 18 ), st, MM_TEXT, 13, QM_CENTER );
 +	ly += DS( 18 );
-+	if( tier < 8 )
++	if( tier < 30 )
 +	{
-+		// days from now: today's challenges count today if they are not done yet
-+		const int need = s_tierFirstDay[tier + 1] - c.streak - ( c.lastDone == Chal_Date( ) ? 0 : 1 );
-+		if( need <= 0 ) snprintf( st, sizeof( st ), L( "%s today" ), Chal_TierName( tier + 1 ));
-+		else if( need == 1 ) snprintf( st, sizeof( st ), L( "%s tomorrow" ), Chal_TierName( tier + 1 ));
-+		else snprintf( st, sizeof( st ), L( "%s in %d days" ), Chal_TierName( tier + 1 ), need );
-+		DText( uiStatic.hSmallFont, x, ly, lw, DS( 18 ), st, MM_MUTED, 11, QM_CENTER );
++		// the next badge: today if today's challenges are not done yet, else tomorrow
++		const bool doneToday = c.lastDone == Chal_Date( );
++		DText( uiStatic.hSmallFont, x, ly + DS( 2 ), lw, DS( 16 ), doneToday ? L( "Tomorrow:" ) : L( "Today:" ), MM_MUTED, 11, QM_CENTER );
++		DText( uiStatic.hBoldFont, x, ly + DS( 17 ), lw, DS( 18 ), Chal_TierName( tier + 1 ), Chal_TierColor( tier + 1 ), 12, QM_CENTER );
 +	}
++	else
++		DText( uiStatic.hSmallFont, x, ly, lw, DS( 18 ), L( "Highest badge" ), Chal_TierColor( 30 ), 11, QM_CENTER );
 +
 +	// right: the 5 challenges
 +	const int rx = x + lw + pad, rw = x + w - pad - rx;
@@ -6025,7 +6075,7 @@ index 0000000..21e206a
 +		if( tier )
 +		{
 +			const int bsz = h - DS( 16 );
-+			rx -= bsz + DS( 6 );
++			rx -= bsz * 4 / 3 + DS( 6 );
 +			Chal_DrawBadge( rx, y + ( h - bsz ) / 2, bsz, tier );
 +		}
 +		const int tx = x + pad * 2 + av, tw = rx - DS( 8 ) - tx;
@@ -6051,9 +6101,9 @@ index 0000000..21e206a
 +	Soc_DrawAvatar( s.meId, myName, x + pad, yy, av, MM_ACCENT );
 +	// streak badge of the daily challenges, at the end of the row
 +	const int tier = Chal_MyTier( ), bsz = DS( 46 );
-+	const int nameW = w - pad * 2 - av - DS( 12 ) - ( tier ? bsz + DS( 6 ) : 0 );
++	const int nameW = w - pad * 2 - av - DS( 12 ) - ( tier ? bsz * 4 / 3 + DS( 6 ) : 0 );
 +	if( tier )
-+		Chal_DrawBadge( x + w - pad - bsz, yy - DS( 1 ), bsz, tier );
++		Chal_DrawBadge( x + w - pad - bsz * 4 / 3, yy - DS( 1 ), bsz, tier );
 +	DText( uiStatic.hBoldFont, x + pad + av + DS( 12 ), yy, nameW, DS( 26 ), myName, MM_TEXT, 20 );
 +	DText( uiStatic.hSmallFont, x + pad + av + DS( 12 ), yy + DS( 24 ), nameW, DS( 20 ), sub, MM_MUTED, 12 );
 +	yy += av + DS( 12 );
