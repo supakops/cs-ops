@@ -5130,10 +5130,10 @@ index 3f1fa58..79f17d2 100644
  	CMenuFramework::Think();
 diff --git a/menus/MainDash.h b/menus/MainDash.h
 new file mode 100644
-index 0000000..0493d45
+index 0000000..547fe2c
 --- /dev/null
 +++ b/menus/MainDash.h
-@@ -0,0 +1,1280 @@
+@@ -0,0 +1,1304 @@
 +/*
 +MainDash.h -- CS:OPS main menu dashboard (included by Main.cpp only)
 +
@@ -5459,15 +5459,19 @@ index 0000000..0493d45
 +		return;
 +	}
 +
-+	// floating (royal and legend badges)
++	// floating (royal and legend badges): a smooth sine, drawn between two pixel rows
++	float fy = 0.0f;
 +	if( d >= 25 )
-+		y += (int)( sinf( tm * 1.6f ) * h * 0.025f );
++		fy = sinf( tm * 1.4f ) * h * 0.03f;
++	const int iy = (int)floorf( fy );
++	const float sub = fy - iy;   // 0..1: part of the way to the next pixel row
++	y += iy;
 +	const int cx = x + w / 2, cy = y + h / 2;
 +
 +	// light rays behind (legend)
 +	if( d >= 28 && rays[0] && rays[1] )
 +	{
-+		const float k = 0.5f + 0.5f * sinf( tm * 1.3f );
++		const float k = 0.5f + 0.5f * sinf( tm * 1.1f );
 +		const int rs = h * 2, ra = ( 60 + ( d - 28 ) * 30 ) * alpha / 255;
 +		EngFuncs::PIC_Set( rays[0], fr, fg, fb, (int)( ra * k ));
 +		EngFuncs::PIC_DrawTrans( cx - rs / 2, cy - rs / 2, rs, rs );
@@ -5492,37 +5496,56 @@ index 0000000..0493d45
 +			EngFuncs::PIC_DrawTrans( cx - h * 2 / 5, cy - h * 2 / 5, h * 4 / 5, h * 4 / 5 );
 +		}
 +	}
++	// the badge: when floating, the next pixel row underneath and this one over it with the
++	// rest of the opacity, so it glides instead of jumping a pixel at a time
 +	if( pics[d] )
 +	{
-+		EngFuncs::PIC_Set( pics[d], 255, 255, 255, alpha );
-+		EngFuncs::PIC_DrawTrans( x, y, w, h );
++		if( sub > 0.004f )
++		{
++			EngFuncs::PIC_Set( pics[d], 255, 255, 255, alpha );
++			EngFuncs::PIC_DrawTrans( x, y + 1, w, h );
++			EngFuncs::PIC_Set( pics[d], 255, 255, 255, (int)( alpha * ( 1.0f - sub )));
++			EngFuncs::PIC_DrawTrans( x, y, w, h );
++		}
++		else
++		{
++			EngFuncs::PIC_Set( pics[d], 255, 255, 255, alpha );
++			EngFuncs::PIC_DrawTrans( x, y, w, h );
++		}
 +	}
-+	// light sweep (12 frames side by side), more often with the days
++	// light sweep: 24 frames (6 per row, 192x144 each), blended two by two for a smooth glide
 +	if( d >= 7 && shines[d] )
 +	{
-+		const float period = 5.4f - ( d - 7 ) * 0.15f, sweep = 0.65f;
++		const float period = 5.4f - ( d - 7 ) * 0.15f, sweep = 0.8f;
 +		const float ph = fmodf( tm + d * 0.37f, period );
 +		if( ph < sweep )
 +		{
-+			const int f = (int)( ph / sweep * 12 );
-+			wrect_t rc = { f * 192, f * 192 + 192, 0, 144 };
-+			EngFuncs::PIC_Set( shines[d], 255, 255, 255, alpha * ( d >= 19 ? 255 : 200 ) / 255 );
-+			EngFuncs::PIC_DrawTrans( x, y, w, h, &rc );
++			const float pos = ph / sweep * 23.0f;
++			const int f0 = (int)pos, f1 = f0 < 23 ? f0 + 1 : 23;
++			const float k = pos - f0;
++			const int sa = alpha * ( d >= 19 ? 255 : 200 ) / 255;
++			wrect_t r0 = { ( f0 % 6 ) * 192, ( f0 % 6 ) * 192 + 192, ( f0 / 6 ) * 144, ( f0 / 6 ) * 144 + 144 };
++			wrect_t r1 = { ( f1 % 6 ) * 192, ( f1 % 6 ) * 192 + 192, ( f1 / 6 ) * 144, ( f1 / 6 ) * 144 + 144 };
++			EngFuncs::PIC_Set( shines[d], 255, 255, 255, (int)( sa * ( 1.0f - k )));
++			EngFuncs::PIC_DrawTrans( x, y, w, h, &r0 );
++			EngFuncs::PIC_Set( shines[d], 255, 255, 255, (int)( sa * k ));
++			EngFuncs::PIC_DrawTrans( x, y, w, h, &r1 );
 +		}
 +	}
-+	// sparkles around (from day 16), more of them with the days, in the family color
++	// sparkles around (from day 16), more of them with the days, in the family color:
++	// a fixed size that fades in and out (a changing size would step pixel by pixel)
 +	if( d >= 16 && sparkle )
 +	{
 +		static const float pos[6][3] = { { 0.20f, 0.18f, 0.0f }, { 0.82f, 0.26f, 1.7f }, { 0.72f, 0.88f, 3.1f },
 +			{ 0.26f, 0.80f, 4.4f }, { 0.50f, 0.04f, 2.3f }, { 0.94f, 0.62f, 5.2f } };
 +		int n = 1 + ( d - 16 ) / 3;
 +		if( n > 6 ) n = 6;
++		const int ss = (int)( h * 0.2f ) | 1;
 +		for( int i = 0; i < n; i++ )
 +		{
-+			const float k = sinf( tm * ( 1.8f + fam * 0.15f ) + pos[i][2] );
++			const float k = sinf( tm * ( 1.6f + fam * 0.12f ) + pos[i][2] );
 +			if( k <= 0 ) continue;
-+			const int ss = (int)( h * 0.22f * k ) + 1;
-+			EngFuncs::PIC_Set( sparkle, ( 255 + fr ) / 2, ( 255 + fg ) / 2, ( 255 + fb ) / 2, (int)( 255 * k ) * alpha / 255 );
++			EngFuncs::PIC_Set( sparkle, ( 255 + fr ) / 2, ( 255 + fg ) / 2, ( 255 + fb ) / 2, (int)( 255 * k * k ) * alpha / 255 );
 +			EngFuncs::PIC_DrawTrans( x + (int)( w * pos[i][0] ) - ss / 2, y + (int)( h * pos[i][1] ) - ss / 2, ss, ss );
 +		}
 +	}
@@ -5978,9 +6001,10 @@ index 0000000..0493d45
 +		const int bh = DS( 26 ), by = ry + ( rowH - bh ) / 2;
 +		if( f.server[0] )
 +		{
-+			const int bw = DS( 54 );
++			const char *jl = L( "Join" );
++			const int bw = DS( 22 + 10 * (int)strlen( jl ));
 +			bx -= bw;
-+			Soc_Pill( bx, by, bw, bh, L( "Join" ), true );
++			Soc_Pill( bx, by, bw, bh, jl, true );
 +			AddHit( bx, by, bw, bh, SOC_JOIN, i );
 +			bx -= DS( 6 );
 +		}

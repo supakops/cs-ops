@@ -1,39 +1,32 @@
 from PIL import Image
-import numpy as np, colorsys
+import numpy as np, matplotlib.colors as mc
 from scipy import ndimage
-def load(d): return np.array(Image.open(f'day_{d}.png')).astype(np.float32)
-def save(d,a): Image.fromarray(np.clip(a,0,255).astype(np.uint8),'RGBA').save(f'day_{d}.png')
-# 1) thin ground lines (shadow strokes under some badges): remove flat, thin, separate pieces
+K=2  # canvas scale vs the first cut (192x144)
+def load(d): return np.array(Image.open(f'hd/day_{d}.png')).astype(np.float32)
+def save(d,a): Image.fromarray(np.clip(a,0,255).astype(np.uint8),'RGBA').save(f'hd/day_{d}.png')
 for d in range(1,31):
-    a=load(d); al=a[...,3]>60
+    a=load(d); al=a[...,3]>8
     lab,n=ndimage.label(al)
-    for i,sl in enumerate(ndimage.find_objects(lab),1):
-        h=sl[0].stop-sl[0].start; w=sl[1].stop-sl[1].start
-        if h<=5 and w>=12:
-            a[...,3][lab==i]=0
-    # faint leftovers below everything
+    if n:
+        sizes=ndimage.sum(al,lab,range(1,n+1)); main=np.argmax(sizes)+1
+        for i,sl in enumerate(ndimage.find_objects(lab),1):
+            if i==main: continue
+            h=sl[0].stop-sl[0].start; w=sl[1].stop-sl[1].start
+            if (h<=6*K and w>=10*K) or sizes[i-1]<6*K*K: a[...,3][lab==i]=0
     save(d,a)
-# 2) stars of the emerald badges (days 10-12) in emerald instead of gold
-def rgb2hsv(r):
-    import matplotlib.colors as mc
-    return mc.rgb_to_hsv(r/255.0)
-import matplotlib.colors as mc
-seeds={10:[(97,113)],11:[(81,113),(108,113)],12:[(74,112),(96,112),(118,112)]}
-for d,cs in seeds.items():
-    a=load(d); rgb=a[...,:3]/255.0; hsv=mc.rgb_to_hsv(rgb)
-    H,W=hsv.shape[:2]; yy,xx=np.mgrid[0:H,0:W]
-    gold=(hsv[...,0]>0.08)&(hsv[...,0]<0.17)&(hsv[...,1]>0.25)&(a[...,3]>10)
-    # refine each center on the gold pixels around it
-    mask=np.zeros((H,W),bool)
-    for (cx,cy) in cs:
-        win=gold&((xx-cx)**2+(yy-cy)**2<15**2)
-        if win.any():
-            cy2,cx2=yy[win].mean(),xx[win].mean()
-        else: cx2,cy2=cx,cy
-        mask|=gold&((xx-cx2)**2+(yy-cy2)**2<12.5**2)
-    h=hsv.copy()
-    h[...,0]=np.where(mask,0.42,h[...,0])          # emerald hue
-    h[...,1]=np.where(mask,np.clip(h[...,1]*1.05,0,1),h[...,1])
-    a[...,:3]=mc.hsv_to_rgb(h)*255
-    save(d,a)
+a=load(12); a[129*K:,:,3]=0; save(12,a)
+def recolor(d,seeds,hue_fn,r=12.5):
+    a=load(d); hsv=mc.rgb_to_hsv(a[...,:3]/255); H,W=hsv.shape[:2]; yy,xx=np.mgrid[0:H,0:W]
+    gold=(hsv[...,0]>0.07)&(hsv[...,0]<0.18)&(hsv[...,1]>0.2)&(a[...,3]>10)
+    m=np.zeros((H,W),bool)
+    for cx,cy in seeds:
+        cx*=K;cy*=K
+        win=gold&((xx-cx)**2+(yy-cy)**2<(15*K)**2)
+        if win.any(): cy,cx=yy[win].mean(),xx[win].mean()
+        m|=gold&((xx-cx)**2+(yy-cy)**2<(r*K)**2)
+    hue,satk=hue_fn
+    hsv[...,0]=np.where(m,hue,hsv[...,0]); hsv[...,1]=np.where(m,np.clip(hsv[...,1]*satk,0,1),hsv[...,1])
+    a[...,:3]=mc.hsv_to_rgb(hsv)*255; save(d,a)
+recolor(10,[(97,113)],(0.42,1.05)); recolor(11,[(81,113),(108,113)],(0.42,1.05)); recolor(12,[(74,112),(96,112),(118,112)],(0.42,1.05))
+recolor(16,[(96,116)],(0.96,0.85),12)
 print('ok')
