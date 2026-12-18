@@ -1,19 +1,10 @@
-# 0.13.4
-Console lisible : chaque ligne a sa couleur et une marque dans la marge selon son type (système, chat, chat d'équipe, serveur, éliminations, vos commandes), pour voir d'un coup d'œil qui a écrit quoi. Avertissements et erreurs ressortent.
-Options de la console : dans Paramètres > Jeu : couleurs par type, heure de chaque message [hh:mm], éliminations affichées ou masquées, taille du texte.
-Menus plus propres : dans les menus d'achat, d'équipe et de classe, les chiffres sont centrés dans leurs pastilles et les libellés dans leurs lignes.
-# 0.13.3
-Recherche dans les paramètres : un champ à côté des onglets trouve n'importe quelle option sur toutes les pages. Choisissez un résultat pour y aller directement.
-Overlay Steam : Maj+Tab ouvre l'overlay Steam en jeu, sans ajouter le jeu à Steam. Désactivable dans Paramètres > Jeu.
-Statut Steam : vos amis vous voient maintenant jouer à Counter-Strike au lieu de Spacewar.
-Musique des serveurs : la musique jouée par certains serveurs au chargement va maintenant jusqu'au bout, même quand le choix d'équipe ou le menu d'achat est ouvert.
-Tableau des scores : les noms des joueurs aux couleurs de leur équipe, plus foncés une fois éliminés.
-# 0.13.2
-Réglages de l'arme : nouvelle page Paramètres > Arme avec aperçu en direct. Choisissez une AK-47, M4A1, AWP ou Desert Eagle et regardez-la immobile, en marche, en course, tirer et recharger pendant vos réglages.
-Plus d'options pour l'arme : balancement (amplitude, vitesse, montée), inertie en tournant et arme centrée.
-# 0.13.1
-Navigateur de serveurs : LAN n'affiche que les serveurs locaux, Direct devient Internet, et vous pouvez saisir des filtres (nom, map, ping max) et cocher des pastilles (pas vide, pas plein, sans mot de passe), conservés d'une session à l'autre.
-Liste plus stable : pas d'actualisation automatique, les nouvelles réponses ne la retrient plus, et votre sélection reste en place.
+# 0.14
+Nouveau menu principal : un tableau de bord par-dessus le jeu qui utilise tout l'écran : votre groupe, jouer, les nouveautés, votre carte classée et vos amis Steam, sur des panneaux transparents.
+Amis Steam : vos amis en ligne avec leur avatar et ce à quoi ils jouent. Rejoignez un ami sur son serveur en un clic, invitez vos amis CS:OPS dans votre groupe.
+Le groupe suit son chef : quand le chef de votre groupe rejoint un serveur public, tout le groupe le rejoint (mm_party_follow 0 pour le désactiver).
+Défis du jour : 5 nouveaux défis chaque jour, les mêmes pour tous (éliminations, headshots, une arme, des rounds, une map, premières éliminations...). Vraies parties uniquement : les bots et votre propre serveur ne comptent pas.
+Badges de série : faites les 5 défis chaque jour pour faire évoluer votre badge, 30 badges du Bronze à la Légende, de plus en plus animés. Un jour raté et la série repart de zéro. Votre badge s'affiche à côté de votre nom.
+Nouveautés dans votre langue : les nouveautés du menu suivent la langue du jeu.
 # 0.13
 Visite du premier lancement : un aperçu de ce qu'apporte le client, puis vos premiers choix (HUD, couleurs, viseur, menu d'achat) avec captures et aperçus en direct. Affichée une fois.
 Nouvel éditeur de HUD : Paramètres > HUD en plein écran, avec votre vrai HUD autour des options. Chaque changement se voit en direct ; cliquez sur un élément du HUD pour aller à ses options.

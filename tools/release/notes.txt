@@ -1,19 +1,10 @@
-# 0.13.4
-Readable console: every line has its own color and a margin mark by kind (system, chat, team chat, server, kills, your commands), so you see at a glance who wrote what. Warnings and errors stand out.
-Console options: in Settings > Game: colors by kind, the time of each message [hh:mm], kills shown or hidden, text size.
-Cleaner menus: in the buy, team and class menus, the key digits are centered in their badges and the labels in their rows.
-# 0.13.3
-Settings search: a search box next to the settings tabs finds any option on every page. Pick a result to jump straight to it.
-Steam overlay: Shift+Tab opens the Steam overlay in game, without adding the game to Steam. Can be turned off in Settings > Game.
-Steam status: your friends now see you playing Counter-Strike instead of Spacewar.
-Server music: the music some servers play while loading now plays to its end, even when a team or buy menu is open.
-Scoreboard: player names in their team colors, darker once eliminated.
-# 0.13.2
-Weapon settings: a new Settings > Weapon page with a live preview. Pick an AK-47, M4A1, AWP or Desert Eagle and watch it idle, walk, run, shoot and reload while you tune it.
-More weapon options: weapon bob (amount, speed, rise), sway when turning and centered weapon.
-# 0.13.1
-Server browser: LAN shows only local servers, Direct is renamed Internet, and you can type filters (name, map, max ping) and toggle chips (not empty, not full, no password), kept between sessions.
-Steadier server list: no automatic refresh, new answers no longer re-sort it, and your selection stays in place.
+# 0.14
+New main menu: a dashboard over the game that uses the whole screen: your group, play, the news, your ranked card and your Steam friends, on see-through panels.
+Steam friends: your online friends with their avatar and what they play. Join a friend on his server in one click, invite your CS:OPS friends to your group.
+The group follows its leader: when the leader of your group joins a public server, the whole group joins him (mm_party_follow 0 to turn it off).
+Daily challenges: 5 new challenges every day, the same for everyone (kills, headshots, a weapon, rounds, a map, opening kills...). Real games only: bots and your own server don't count.
+Streak badges: do the 5 challenges every day to raise your badge, 30 badges from Bronze to Legend, more and more animated. Miss a day and the streak starts over. Your badge shows next to your name.
+News in your language: the news of the menu follow the language of the game.
 # 0.13
 First launch tour: a quick look at what the client brings, then your first choices (HUD, colors, crosshair, buy menu) with screenshots and live previews. Shown once.
 New HUD editor: Settings > HUD in full screen, with your real HUD around the options. Every change is live; click a part of the HUD to jump to its options.
