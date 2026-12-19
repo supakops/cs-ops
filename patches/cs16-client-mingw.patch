@@ -674,6 +674,178 @@ index 39ae6c6..e993ca2 100644
  inline void GetTeamColor( int &r, int &g, int &b, int teamIndex )
  {
  	r = 255;
+diff --git a/cl_dll/cs_wpn/cs_weapons.cpp b/cl_dll/cs_wpn/cs_weapons.cpp
+index 56a59de..f708e2c 100644
+--- a/cl_dll/cs_wpn/cs_weapons.cpp
++++ b/cl_dll/cs_wpn/cs_weapons.cpp
+@@ -996,6 +996,119 @@ int GetWeaponAccuracyFlags( int weaponid )
+ 	return result;
+ }
+ 
++/*
++=====================
++CS:OPS: weapon prediction history (cl_fixedtick)
++
++Some weapon members don't travel in weapon_data_t, so the C++ object keeps
++what the last predicted command left. With cl_fixedtick the last one is often
++a render-only command (runfuncs 0) that already ran the next shot: the real
++command then found a burst bullet already fired and showed nothing.
++Every command now starts from the state left by the previous command number
++(random_seed is the command number during prediction).
++
++The same history keeps the exact timers: the network rounds them to 1 ms, so
++a 0.1 s cycle could look over one tick early on the client (shot shown twice).
++=====================
++*/
++#define WPN_HIST_SIZE 64	// power of two, >= CL_UPDATE_BACKUP
++
++struct wpn_hist_weapon_t
++{
++	int iGlock18ShotsFired;
++	float flGlock18Shoot;
++	int iFamasShotsFired;
++	float flFamasShoot;
++	float fBurstSpread;
++	float flAccuracy;
++	bool bDelayFire;
++	float flDecreaseShotsFired;
++	float flNextPrimaryAttack;	// exact predicted timers (after the decrement)
++	float flNextSecondaryAttack;
++	float flTimeWeaponIdle;
++};
++
++struct wpn_hist_t
++{
++	bool valid;
++	unsigned int seed;
++	float flNextAttack;
++	wpn_hist_weapon_t w[MAX_WEAPONS];
++};
++
++static wpn_hist_t g_wpnHist[WPN_HIST_SIZE];
++
++// keep our own value when the received one only differs by the 1 ms rounding of the network
++static float HUD_ExactTimer( float received, float predicted )
++{
++	return fabs( received - predicted ) < 0.0011f ? predicted : received;
++}
++
++static const wpn_hist_t *HUD_FindWeaponHistory( unsigned int seed )
++{
++	const wpn_hist_t *h = &g_wpnHist[seed & ( WPN_HIST_SIZE - 1 )];
++	return ( h->valid && h->seed == seed ) ? h : NULL;
++}
++
++static void HUD_SaveWeaponHistory( unsigned int seed, const local_state_s *to )
++{
++	wpn_hist_t *h = &g_wpnHist[seed & ( WPN_HIST_SIZE - 1 )];
++
++	h->valid = true;
++	h->seed = seed;
++	h->flNextAttack = to->client.m_flNextAttack;
++
++	for( int i = 0; i < MAX_WEAPONS; i++ )
++	{
++		CBasePlayerWeapon *pCurrent = g_pWpns[i];
++		wpn_hist_weapon_t *w = &h->w[i];
++
++		if( !pCurrent )
++		{
++			memset( w, 0, sizeof( *w ));
++			continue;
++		}
++
++		w->iGlock18ShotsFired = pCurrent->m_iGlock18ShotsFired;
++		w->flGlock18Shoot = pCurrent->m_flGlock18Shoot;
++		w->iFamasShotsFired = pCurrent->m_iFamasShotsFired;
++		w->flFamasShoot = pCurrent->m_flFamasShoot;
++		w->fBurstSpread = pCurrent->m_fBurstSpread;
++		w->flAccuracy = pCurrent->m_flAccuracy;
++		w->bDelayFire = pCurrent->m_bDelayFire;
++		w->flDecreaseShotsFired = pCurrent->m_flDecreaseShotsFired;
++		w->flNextPrimaryAttack = to->weapondata[i].m_flNextPrimaryAttack;
++		w->flNextSecondaryAttack = to->weapondata[i].m_flNextSecondaryAttack;
++		w->flTimeWeaponIdle = to->weapondata[i].m_flTimeWeaponIdle;
++	}
++}
++
++static void HUD_RestoreWeaponHistory( const wpn_hist_t *h, const local_state_s *from )
++{
++	for( int i = 0; i < MAX_WEAPONS; i++ )
++	{
++		CBasePlayerWeapon *pCurrent = g_pWpns[i];
++		const wpn_hist_weapon_t *w = &h->w[i];
++		const weapon_data_t *pfrom = from->weapondata + i;
++
++		if( !pCurrent )
++			continue;
++
++		pCurrent->m_iGlock18ShotsFired = w->iGlock18ShotsFired;
++		pCurrent->m_flGlock18Shoot = w->flGlock18Shoot;
++		pCurrent->m_iFamasShotsFired = w->iFamasShotsFired;
++		pCurrent->m_flFamasShoot = w->flFamasShoot;
++		pCurrent->m_fBurstSpread = w->fBurstSpread;
++		pCurrent->m_flAccuracy = w->flAccuracy;
++		pCurrent->m_bDelayFire = w->bDelayFire;
++		pCurrent->m_flDecreaseShotsFired = w->flDecreaseShotsFired;
++
++		pCurrent->m_flNextPrimaryAttack = HUD_ExactTimer( pfrom->m_flNextPrimaryAttack, w->flNextPrimaryAttack );
++		pCurrent->m_flNextSecondaryAttack = HUD_ExactTimer( pfrom->m_flNextSecondaryAttack, w->flNextSecondaryAttack );
++		pCurrent->m_flTimeWeaponIdle = HUD_ExactTimer( pfrom->m_flTimeWeaponIdle, w->flTimeWeaponIdle );
++	}
++}
++
+ /*
+ =====================
+ HUD_WeaponsPostThink
+@@ -1010,6 +1123,9 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 	CBasePlayerWeapon *pWeapon = NULL;
+ 	static int lasthealth;
+ 	int flags;
++	static unsigned int lastseed;
++	static local_state_s *lastto;
++	const wpn_hist_t *history = NULL;
+ 
+ 	HUD_InitClientWeapons();
+ 
+@@ -1187,6 +1303,19 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 		pCurrent->m_iShotsFired			= pfrom->m_fInZoom;
+ 	}
+ 
++	// CS:OPS: start from the state left by the previous command (see HUD_SaveWeaponHistory).
++	// A command over 50 ms is run in several parts with the same number: each part goes on from the last one.
++	if( random_seed + WPN_HIST_SIZE * 2 < lastseed )
++		memset( g_wpnHist, 0, sizeof( g_wpnHist )); // new connection: command numbers start over
++	if( random_seed != lastseed || from != lastto )
++	{
++		history = HUD_FindWeaponHistory( random_seed - 1 );
++		if( history )
++			HUD_RestoreWeaponHistory( history, from );
++	}
++	lastseed = random_seed;
++	lastto = to;
++
+ 	if( from->client.vuser4.x < 0 || from->client.vuser4.x >= MAX_AMMO_TYPES )
+ 		pWeapon->m_iPrimaryAmmoType = 0;
+ 	else
+@@ -1228,6 +1357,8 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 	player.pev->weaponanim = from->client.weaponanim;
+ 	player.pev->viewmodel  = from->client.viewmodel;
+ 	player.m_flNextAttack  = from->client.m_flNextAttack;
++	if( history )
++		player.m_flNextAttack = HUD_ExactTimer( from->client.m_flNextAttack, history->flNextAttack );
+ 
+ 	g_iPlayerFlags    = player.pev->flags = from->client.flags;
+ 	g_vPlayerVelocity = player.pev->velocity;
+@@ -1450,6 +1581,8 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 		to->client.m_flNextAttack = -0.001;
+ 	}
+ 
++	HUD_SaveWeaponHistory( random_seed, to );
++
+ 	// Wipe it so we can't use it after this frame
+ 	g_finalstate = NULL;
+ }
 diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
 index 4a47e75..92df42d 100644
 --- a/cl_dll/death.cpp

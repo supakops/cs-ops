@@ -1,3 +1,6 @@
+# 0.14b
+Tirs toujours affichés : avec la physique à 100 FPS, certains tirs comptés par le serveur ne s'affichaient pas chez vous (ni son ni flamme), surtout sous 100 FPS et sur les 2e et 3e balles des rafales du Glock et du FAMAS. Corrigé dans le moteur et dans la prédiction des armes.
+Fini les tirs en double : le M249, l'UMP45, le MAC-10, le TMP, les snipers automatiques et les fusils à pompe pouvaient afficher un tir trop tôt, puis le vrai.
 # 0.14
 Nouveau menu principal : un tableau de bord par-dessus le jeu qui utilise tout l'écran : votre groupe, jouer, les nouveautés, votre carte classée et vos amis Steam, sur des panneaux transparents.
 Amis Steam : vos amis en ligne avec leur avatar et ce à quoi ils jouent. Rejoignez un ami sur son serveur en un clic, invitez vos amis CS:OPS dans votre groupe.

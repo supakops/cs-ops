@@ -1,3 +1,6 @@
+# 0.14b
+Shots shown reliably: with the 100 FPS physics, some shots counted by the server were not shown on your screen (no sound, no muzzle flash), mostly under 100 FPS and on the second and third bullets of Glock and FAMAS bursts. Fixed in the engine and in the weapon prediction.
+No more double shots: the M249, UMP45, MAC-10, TMP, auto snipers and shotguns could show one shot too early, then the real one.
 # 0.14
 New main menu: a dashboard over the game that uses the whole screen: your group, play, the news, your ranked card and your Steam friends, on see-through panels.
 Steam friends: your online friends with their avatar and what they play. Join a friend on his server in one click, invite your CS:OPS friends to your group.

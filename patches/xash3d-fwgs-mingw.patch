@@ -2084,7 +2084,7 @@ index 1f83e67..e71bde8 100644
  
  /*
 diff --git a/engine/client/dll_int/cl_pmove.c b/engine/client/dll_int/cl_pmove.c
-index 9ca1f79..0de8b99 100644
+index 9ca1f79..0a33f5f 100644
 --- a/engine/client/dll_int/cl_pmove.c
 +++ b/engine/client/dll_int/cl_pmove.c
 @@ -207,6 +207,28 @@ void CL_CheckPredictionError( void )
@@ -2127,6 +2127,24 @@ index 9ca1f79..0de8b99 100644
  	cl.local.repredicting = repredicting;
  	cl.local.onground = -1;
  
+@@ -1050,7 +1074,7 @@ void CL_PredictMovement( qboolean repredicting )
+ 		VectorCopy( to->playerstate.origin, cl.local.predicted_origins[current_command_mod] );
+ 		to_cmd->processedfuncs = true;
+ 
+-		if( to_cmd->senttime >= host.realtime )
++		if( to_cmd->senttime >= host.realtime && current_command + 1 >= cls.netchan.outgoing_sequence + stoppoint )
+ 			break;
+ 
+ 		from = to;
+@@ -1088,7 +1112,7 @@ void CL_PredictMovement( qboolean repredicting )
+ 	// now interpolate some fraction of the final frame
+ 	if( to_cmd->senttime != from_cmd->senttime )
+ 		f = bound( 0.0, ( host.realtime - from_cmd->senttime ) / ( to_cmd->senttime - from_cmd->senttime ), 1.0 );
+-	else f = 0.0;
++	else f = ( cl.fixedtick_pending || to_cmd->senttime >= host.realtime ) ? 1.0 : 0.0;
+ 
+ 	if( CL_PlayerTeleported( from, to ))
+ 	{
 diff --git a/engine/client/dll_int/cl_render.c b/engine/client/dll_int/cl_render.c
 index 0552357..8703a64 100644
 --- a/engine/client/dll_int/cl_render.c
