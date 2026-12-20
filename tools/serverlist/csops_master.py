@@ -50,10 +50,12 @@ CHURN_LIMIT = 3          # complete identity changes kept in history before ban
 # servers, servers with players that are not full, and full servers (where most
 # farms sit). Each slice is (extra filter, extra condition of the \nor group).
 SLICES = [(r"\noplayers\1", ""), (r"\empty\1\full\1", ""), ("", r"\full\1")]
+# a slice still capped is split again on these yes/no keys (VAC, Linux, dedicated)
+SPLIT_KEYS = [r"\secure\1", r"\linux\1", r"\dedicated\1"]
 
 def fetch_round(key, excluded, extra="", nor_extra=""):
     flt = BASE_FILTER + extra
-    n = len(excluded) + (1 if nor_extra else 0)
+    n = len(excluded) + nor_extra.count("\\") // 2  # each condition is \\key\\value
     if n:
         flt += "\\nor\\%d" % n + nor_extra + "".join("\\gameaddr\\" + ip for ip in excluded)
     q = urllib.parse.urlencode({"key": key, "filter": flt, "limit": API_CAP})
@@ -66,13 +68,13 @@ def fetch_slice(key, farm_db, farms, extra, nor_extra):
     when a response is under the cap (complete) or the exclusion set no longer
     changes (still capped: reported)."""
     rows, seen, excluded = [], set(), None
-    name = extra or nor_extra
+    name = (extra + " no" + nor_extra) if nor_extra else extra
     for rnd in range(MAX_ROUNDS):
         count = Counter(r["addr"].rsplit(":", 1)[0] for r in rows)
         pick = sorted(farms, key=lambda ip: -max(count.get(ip, 0), farm_db.get(ip, [0])[0]))[:MAX_EXCLUDED]
         if excluded is not None and set(pick) == set(excluded):
             print(f"  slice {name}: still capped", file=sys.stderr)
-            break
+            return rows, True
         excluded = pick
         batch = fetch_round(key, excluded, extra, nor_extra)
         for s in batch:
@@ -80,15 +82,26 @@ def fetch_slice(key, farm_db, farms, extra, nor_extra):
                 seen.add(s["addr"]); rows.append(s)
         print(f"  slice {name} round {rnd + 1}: {len(batch)} rows, {len(rows)} known", file=sys.stderr)
         if len(batch) < API_CAP:
-            break
+            return rows, False
         farms |= farm_ips(rows)
+    return rows, True
+
+def fetch_sliced(key, farm_db, farms, extra, nor_extra, depth=0):
+    rows, capped = fetch_slice(key, farm_db, farms, extra, nor_extra)
+    if not capped or depth >= len(SPLIT_KEYS):
+        return rows
+    k = SPLIT_KEYS[depth]
+    # "no" half: the key joins the \\nor group (excluded if any condition matches)
+    halves = [(extra + k, nor_extra), (extra, nor_extra + k)]
+    for e, n in halves:
+        rows += fetch_sliced(key, farm_db, farms, e, n, depth + 1)
     return rows
 
 def fetch_listing(key, farm_db):
     """farm_db: {ip: [endpoints seen, since]} of the farms already known."""
     rows, seen, farms = [], set(), set(farm_db)
     for extra, nor_extra in SLICES:
-        for s in fetch_slice(key, farm_db, farms, extra, nor_extra):
+        for s in fetch_sliced(key, farm_db, farms, extra, nor_extra):
             if s["addr"] not in seen:
                 seen.add(s["addr"]); rows.append(s)
     print(f"listing: {len(rows)} rows", file=sys.stderr)
