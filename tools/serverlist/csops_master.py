@@ -34,6 +34,7 @@ API_CAP = 10000          # measured hard cap of GetServerList
 MAX_EXCLUDED = 250       # \nor\ exclusions accepted in one URL (259 ok, 333 -> HTTP 400)
 MAX_ROUNDS = 15
 ENGINE_MAX_SLOTS = 32
+FARM_TTL = 24 * 3600     # a farm IP is judged again after a day (it may have changed hands)
 FARM_MIN_ENDPOINTS = 10  # one IP: from here its names are examined
 FARM_VOLUME = 64         # one IP: a farm by volume alone (largest real host seen: 18)
 REPEATED_NAME = 6        # same hostname on this many servers (self + 5)
@@ -52,21 +53,31 @@ def fetch_round(key, excluded):
     with urllib.request.urlopen(API + "?" + q, timeout=60) as r:
         return json.load(r).get("response", {}).get("servers", [])
 
-def fetch_listing(key, known_farms):
-    rows, seen, farms = [], set(), list(known_farms)
+def fetch_listing(key, farm_db):
+    """farm_db: {ip: [endpoints seen, since]} of the farms already known.
+
+    One request may exclude at most MAX_EXCLUDED IPs, so it excludes the
+    biggest farms (counted in what was fetched so far, else as last seen).
+    Each round, farms found in the new rows join the candidates; it stops when
+    a response comes back under the cap (complete) or the exclusion set no
+    longer changes."""
+    rows, seen = [], set()
+    farms = set(farm_db)
+    excluded = None
     for rnd in range(MAX_ROUNDS):
-        batch = fetch_round(key, farms[:MAX_EXCLUDED])
+        count = Counter(r["addr"].rsplit(":", 1)[0] for r in rows)
+        pick = sorted(farms, key=lambda ip: -max(count.get(ip, 0), farm_db.get(ip, [0])[0]))[:MAX_EXCLUDED]
+        if excluded is not None and set(pick) == set(excluded):
+            break
+        excluded = pick
+        batch = fetch_round(key, excluded)
         for s in batch:
             if s["addr"] not in seen:
                 seen.add(s["addr"]); rows.append(s)
-        print(f"round {rnd + 1}: {len(batch)} rows, {len(rows)} known", file=sys.stderr)
+        print(f"round {rnd + 1}: {len(batch)} rows, {len(rows)} known, {len(excluded)} IPs excluded", file=sys.stderr)
         if len(batch) < API_CAP:
             break  # under the cap: the listing is complete for this exclusion set
-        found = farm_ips(rows)
-        new = sorted(found - set(farms), key=lambda ip: -sum(r["addr"].startswith(ip + ":") for r in rows))
-        if not new:
-            break
-        farms += new
+        farms |= farm_ips(rows)
     return rows
 
 # ---------------------------------------------------------- listing verdicts
@@ -214,12 +225,16 @@ def main():
     ap.add_argument("--allowlist", default="allowlist.txt")
     a = ap.parse_args()
     key = os.environ.get("STEAM_WEB_API_KEY") or sys.exit("STEAM_WEB_API_KEY missing")
-    state = json.load(open(a.state)) if os.path.exists(a.state) else {"farms": [], "names": {}, "churn": {}}
+    state = json.load(open(a.state)) if os.path.exists(a.state) else {}
+    state.setdefault("names", {}); state.setdefault("churn", {})
+    now = time.time()
+    farm_db = state.get("farm_db") or {ip: [0, now] for ip in state.get("farms", [])}
+    farm_db = {ip: v for ip, v in farm_db.items() if now - v[1] < FARM_TTL}
     readlist = lambda f: {l.split("#")[0].strip() for l in open(f)} - {""} if os.path.exists(f) else set()
     blocklist, allowlist = readlist(a.blocklist), readlist(a.allowlist)
 
-    rows = fetch_listing(key, state["farms"])
-    farms = farm_ips(rows) | set(state["farms"])
+    rows = fetch_listing(key, farm_db)
+    farms = farm_ips(rows) | set(farm_db)
     name_counts = Counter((r.get("name") or "").strip() for r in rows)
     cand = [r["addr"] for r in rows if r["addr"].rsplit(":", 1)[0] not in farms
             and r.get("max_players", 0) <= ENGINE_MAX_SLOTS] + sorted(allowlist)
@@ -236,7 +251,13 @@ def main():
         if why: banned[addr] = why
         else: good.append((addr, info))
 
-    state["farms"] = sorted(farms)
+    # farms of this run (listing-wide and answered) are excluded from the next requests
+    seen_count = Counter(r["addr"].rsplit(":", 1)[0] for r in rows)
+    for ip in farms | set(ip_farms):
+        size = max(seen_count.get(ip, 0), farm_db.get(ip, [0])[0])
+        farm_db[ip] = [size, farm_db[ip][1] if ip in farm_db else now]
+    state.pop("farms", None)
+    state["farm_db"] = farm_db
     json.dump(state, open(a.state, "w"), indent=0)
     out = os.path.join(a.out, "v1", "servers"); os.makedirs(out, exist_ok=True)
     stamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
@@ -247,7 +268,7 @@ def main():
                "verified": [dict(addr=k, **v) for k, v in good], "banned": banned},
               open(os.path.join(a.out, "servers.json"), "w"), ensure_ascii=False)
     with open(os.path.join(a.out, "farms.txt"), "w") as f:
-        f.writelines(ip + "\n" for ip in sorted(farms))
+        f.writelines(ip + "\n" for ip in sorted(farm_db))
     print(f"listed {len(rows)}, farm IPs {len(farms)}, answered {len(infos)}, verified {len(good)}, banned {len(banned)}", file=sys.stderr)
 
 if __name__ == "__main__":
