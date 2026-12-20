@@ -2,7 +2,8 @@ name: Verified server list
 
 on:
   schedule:
-    - cron: "*/20 * * * *"
+    # off the round minutes, which GitHub delays or drops under load
+    - cron: "7,27,47 * * * *"
   workflow_dispatch:
 
 permissions:
