@@ -45,39 +45,53 @@ IP_CROWD_AVG = 18
 CHURN_LIMIT = 3          # complete identity changes kept in history before ban
 
 # ---------------------------------------------------------------- Steam list
-def fetch_round(key, excluded):
-    flt = BASE_FILTER
-    if excluded:
-        flt += "\\nor\\%d" % len(excluded) + "".join("\\gameaddr\\" + ip for ip in excluded)
+# The listing is fetched in slices, each with its own 10,000-row cap and its own
+# set of excluded farms (one request excludes at most MAX_EXCLUDED IPs): empty
+# servers, servers with players that are not full, and full servers (where most
+# farms sit). Each slice is (extra filter, extra condition of the \nor group).
+SLICES = [(r"\noplayers\1", ""), (r"\empty\1\full\1", ""), ("", r"\full\1")]
+
+def fetch_round(key, excluded, extra="", nor_extra=""):
+    flt = BASE_FILTER + extra
+    n = len(excluded) + (1 if nor_extra else 0)
+    if n:
+        flt += "\\nor\\%d" % n + nor_extra + "".join("\\gameaddr\\" + ip for ip in excluded)
     q = urllib.parse.urlencode({"key": key, "filter": flt, "limit": API_CAP})
     with urllib.request.urlopen(API + "?" + q, timeout=60) as r:
         return json.load(r).get("response", {}).get("servers", [])
 
-def fetch_listing(key, farm_db):
-    """farm_db: {ip: [endpoints seen, since]} of the farms already known.
-
-    One request may exclude at most MAX_EXCLUDED IPs, so it excludes the
-    biggest farms (counted in what was fetched so far, else as last seen).
-    Each round, farms found in the new rows join the candidates; it stops when
-    a response comes back under the cap (complete) or the exclusion set no
-    longer changes."""
-    rows, seen = [], set()
-    farms = set(farm_db)
-    excluded = None
+def fetch_slice(key, farm_db, farms, extra, nor_extra):
+    """Rounds of one slice: exclude the biggest farms (counted in this slice so
+    far, else as last seen); farms found in new rows join the candidates. Stops
+    when a response is under the cap (complete) or the exclusion set no longer
+    changes (still capped: reported)."""
+    rows, seen, excluded = [], set(), None
+    name = extra or nor_extra
     for rnd in range(MAX_ROUNDS):
         count = Counter(r["addr"].rsplit(":", 1)[0] for r in rows)
         pick = sorted(farms, key=lambda ip: -max(count.get(ip, 0), farm_db.get(ip, [0])[0]))[:MAX_EXCLUDED]
         if excluded is not None and set(pick) == set(excluded):
+            print(f"  slice {name}: still capped", file=sys.stderr)
             break
         excluded = pick
-        batch = fetch_round(key, excluded)
+        batch = fetch_round(key, excluded, extra, nor_extra)
         for s in batch:
             if s["addr"] not in seen:
                 seen.add(s["addr"]); rows.append(s)
-        print(f"round {rnd + 1}: {len(batch)} rows, {len(rows)} known, {len(excluded)} IPs excluded", file=sys.stderr)
+        print(f"  slice {name} round {rnd + 1}: {len(batch)} rows, {len(rows)} known", file=sys.stderr)
         if len(batch) < API_CAP:
-            break  # under the cap: the listing is complete for this exclusion set
+            break
         farms |= farm_ips(rows)
+    return rows
+
+def fetch_listing(key, farm_db):
+    """farm_db: {ip: [endpoints seen, since]} of the farms already known."""
+    rows, seen, farms = [], set(), set(farm_db)
+    for extra, nor_extra in SLICES:
+        for s in fetch_slice(key, farm_db, farms, extra, nor_extra):
+            if s["addr"] not in seen:
+                seen.add(s["addr"]); rows.append(s)
+    print(f"listing: {len(rows)} rows", file=sys.stderr)
     return rows
 
 # ---------------------------------------------------------- listing verdicts
