@@ -1,3 +1,7 @@
+# 0.14.1
+FAMAS bursts shown in full: on online servers, some bullets of a burst were counted but not shown, depending on your connection. The last burst of a magazine no longer loses a shot on screen either (Glock and FAMAS).
+Verified server list: the Internet tab now shows a list of checked servers, without the fake and redirect servers that flooded it. If it can't be downloaded, the game goes back to the Steam lists. Option in Settings > Game (Hide fake servers).
+Real pings in the server browser: servers are queried at a steady pace and measured three times, so pings are no longer far too high. "..." is shown until a server has been measured.
 # 0.14b
 Shots shown reliably: with the 100 FPS physics, some shots counted by the server were not shown on your screen (no sound, no muzzle flash), mostly under 100 FPS and on the second and third bullets of Glock and FAMAS bursts. Fixed in the engine and in the weapon prediction.
 No more double shots: the M249, UMP45, MAC-10, TMP, auto snipers and shotguns could show one shot too early, then the real one.

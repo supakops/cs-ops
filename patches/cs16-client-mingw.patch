@@ -675,10 +675,32 @@ index 39ae6c6..e993ca2 100644
  {
  	r = 255;
 diff --git a/cl_dll/cs_wpn/cs_weapons.cpp b/cl_dll/cs_wpn/cs_weapons.cpp
-index 56a59de..f708e2c 100644
+index 56a59de..aab5477 100644
 --- a/cl_dll/cs_wpn/cs_weapons.cpp
 +++ b/cl_dll/cs_wpn/cs_weapons.cpp
-@@ -996,6 +996,119 @@ int GetWeaponAccuracyFlags( int weaponid )
+@@ -553,20 +553,11 @@ void CBasePlayerWeapon::ItemPostFrame( void )
+ 
+ 	if (m_flGlock18Shoot != 0)
+ 	{
+-		m_iClip--;
+-		if( m_iClip < 0 )
+-		{
+-			m_iClip = m_iGlock18ShotsFired = 0;
+-		}
++		// FireRemaining takes the bullet from the clip (it was counted twice, the last burst lost a shot)
+ 		FireRemaining(m_iGlock18ShotsFired, m_flGlock18Shoot, TRUE);
+ 	}
+ 	else if (gpGlobals->time > m_flFamasShoot && m_flFamasShoot != 0)
+ 	{
+-		m_iClip--;
+-		if( m_iClip < 0 )
+-		{
+-			m_iClip = m_iFamasShotsFired = 0;
+-		}
+ 		FireRemaining(m_iFamasShotsFired, m_flFamasShoot, FALSE);
+ 	}
+ 
+@@ -996,6 +987,131 @@ int GetWeaponAccuracyFlags( int weaponid )
  	return result;
  }
  
@@ -719,8 +741,17 @@ index 56a59de..f708e2c 100644
 +	bool valid;
 +	unsigned int seed;
 +	float flNextAttack;
++	int iFamasWait;
 +	wpn_hist_weapon_t w[MAX_WEAPONS];
 +};
++
++// FAMAS burst: ms of commands left before the next bullet. The weapon code compares it to the
++// server clock, but the clock of a given command moves with every server frame on a real
++// connection: a reprediction could fire a bullet in a command already shown, and the bullet
++// was never seen. Counted in command time, a bullet always belongs to the same command.
++#define FAMAS_SHOOT_NOW		-1.0f	// always in the past
++#define FAMAS_SHOOT_LATER	1.0e9f	// always in the future
++static int g_iFamasWait;
 +
 +static wpn_hist_t g_wpnHist[WPN_HIST_SIZE];
 +
@@ -743,6 +774,7 @@ index 56a59de..f708e2c 100644
 +	h->valid = true;
 +	h->seed = seed;
 +	h->flNextAttack = to->client.m_flNextAttack;
++	h->iFamasWait = g_iFamasWait;
 +
 +	for( int i = 0; i < MAX_WEAPONS; i++ )
 +	{
@@ -771,6 +803,8 @@ index 56a59de..f708e2c 100644
 +
 +static void HUD_RestoreWeaponHistory( const wpn_hist_t *h, const local_state_s *from )
 +{
++	g_iFamasWait = h->iFamasWait;
++
 +	for( int i = 0; i < MAX_WEAPONS; i++ )
 +	{
 +		CBasePlayerWeapon *pCurrent = g_pWpns[i];
@@ -798,7 +832,7 @@ index 56a59de..f708e2c 100644
  /*
  =====================
  HUD_WeaponsPostThink
-@@ -1010,6 +1123,9 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+@@ -1010,6 +1126,9 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
  	CBasePlayerWeapon *pWeapon = NULL;
  	static int lasthealth;
  	int flags;
@@ -808,7 +842,7 @@ index 56a59de..f708e2c 100644
  
  	HUD_InitClientWeapons();
  
-@@ -1187,6 +1303,19 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+@@ -1187,6 +1306,22 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
  		pCurrent->m_iShotsFired			= pfrom->m_fInZoom;
  	}
  
@@ -825,10 +859,13 @@ index 56a59de..f708e2c 100644
 +	lastseed = random_seed;
 +	lastto = to;
 +
++	if( g_Famas.m_flFamasShoot != 0 )
++		g_Famas.m_flFamasShoot = g_iFamasWait <= 0 ? FAMAS_SHOOT_NOW : FAMAS_SHOOT_LATER;
++
  	if( from->client.vuser4.x < 0 || from->client.vuser4.x >= MAX_AMMO_TYPES )
  		pWeapon->m_iPrimaryAmmoType = 0;
  	else
-@@ -1228,6 +1357,8 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+@@ -1228,6 +1363,8 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
  	player.pev->weaponanim = from->client.weaponanim;
  	player.pev->viewmodel  = from->client.viewmodel;
  	player.m_flNextAttack  = from->client.m_flNextAttack;
@@ -837,10 +874,20 @@ index 56a59de..f708e2c 100644
  
  	g_iPlayerFlags    = player.pev->flags = from->client.flags;
  	g_vPlayerVelocity = player.pev->velocity;
-@@ -1450,6 +1581,8 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+@@ -1450,6 +1587,18 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
  		to->client.m_flNextAttack = -0.001;
  	}
  
++	// a bullet fired by this command set the server time of the next one: 50 ms after the first, then 100 ms
++	if( g_Famas.m_flFamasShoot == 0 )
++		g_iFamasWait = 0;
++	else
++	{
++		if( g_Famas.m_flFamasShoot != FAMAS_SHOOT_NOW && g_Famas.m_flFamasShoot != FAMAS_SHOOT_LATER )
++			g_iFamasWait = g_Famas.m_iFamasShotsFired <= 1 ? 50 : 100;
++		g_iFamasWait -= cmd->msec;
++	}
++
 +	HUD_SaveWeaponHistory( random_seed, to );
 +
  	// Wipe it so we can't use it after this frame

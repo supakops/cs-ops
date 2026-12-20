@@ -1,5 +1,5 @@
 diff --git a/BaseMenu.cpp b/BaseMenu.cpp
-index db9e8bd..a71794c 100755
+index db9e8bd..c64a04c 100755
 --- a/BaseMenu.cpp
 +++ b/BaseMenu.cpp
 @@ -288,6 +288,8 @@ int UI_DrawString( HFont font, int x, int y, int w, int h,
@@ -65,12 +65,11 @@ index db9e8bd..a71794c 100755
  
  	if( uiStatic.firstDraw )
  	{
-@@ -1212,6 +1234,26 @@ void UI_Init( void )
+@@ -1212,6 +1234,25 @@ void UI_Init( void )
  	ui_showclassmodels = EngFuncs::CvarRegister( "ui_showclassmodels", "1", FCVAR_ARCHIVE );
  	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
  	ui_borderclip = EngFuncs::CvarRegister( "ui_borderclip", "0", FCVAR_ARCHIVE );
 +	// bot settings of the Create server page (copied to the YaPB cvars when a server starts)
-+	EngFuncs::CvarRegister( "ui_sb_hidefake", "1", FCVAR_ARCHIVE ); // CS:OPS: hide server farms in the browser
 +	// CS:OPS: settings removed from the menus are kept on their fair / modern value
 +	if( EngFuncs::GetCvarFloat( "cl_fixedtick" ) <= 0.0f )
 +		EngFuncs::CvarSetValue( "cl_fixedtick", 10 );  // fixed-step physics, same for everyone
@@ -3355,7 +3354,7 @@ index cd62d46..0000000
 -
 -ADD_MENU( menu_filedialog, CMenuFileDialog, UI_FileDialog_Menu );
 diff --git a/menus/GameOptions.cpp b/menus/GameOptions.cpp
-index 202e98b..a96546b 100644
+index 202e98b..be0ca3b 100644
 --- a/menus/GameOptions.cpp
 +++ b/menus/GameOptions.cpp
 @@ -19,187 +19,145 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -3469,7 +3468,7 @@ index 202e98b..a96546b 100644
 +
 +	list.AddHeader( "Gameplay" );
 +	list.AddToggle( "Allow file downloads from servers", "cl_allowdownload", true );
-+	list.AddToggle( "Hide fake servers in the server browser", "ui_sb_hidefake", true );
++	list.AddToggle( "Hide fake servers in the server browser", "cl_serverlist_verified", true );
 +	list.AddToggle( "Auto-buy ammo with weapons", "ui_cs_autofill", false );
 +	list.AddToggle( "Limit to 100 FPS on KZ / Bhop servers", "cl_kz_autofps", true ); // their plugins kick above 100 FPS
 +	list.AddToggle( "Steam overlay (Shift+Tab, at next game start)", "steam_overlay", true ); // engine: loaded at start
@@ -7011,7 +7010,7 @@ index 616065d..d99763a 100644
 -
  ADD_MENU( menu_playersetup, CMenuPlayerSetup, UI_PlayerSetup_Menu );
 diff --git a/menus/ServerBrowser.cpp b/menus/ServerBrowser.cpp
-index 4115084..f31ab79 100644
+index 4115084..8d9aa70 100644
 --- a/menus/ServerBrowser.cpp
 +++ b/menus/ServerBrowser.cpp
 @@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -7105,7 +7104,7 @@ index 4115084..f31ab79 100644
  	bool IsHavePassword( int line )
  	{
  		return servers[line].havePassword;
-@@ -350,21 +370,22 @@ public:
+@@ -350,21 +370,23 @@ public:
  	void AddServerToList( netadr_t adr, const char *info, bool is_favorite );
  
  	bool Sort( int column, bool ascend ) override;
@@ -7131,7 +7130,8 @@ index 4115084..f31ab79 100644
 -	CUtlVector<filterMap_t> filterMaps;
 +	// CS:OPS: fake / advertising servers. The same host name announced from several
 +	// addresses is a "server farm" that floods the master list (fake player counts,
-+	// redirects). Counted on every answer, filtered with ui_sb_hidefake 1 (default).
++	// redirects). Counted on every answer, filtered with cl_serverlist_verified 1 (default),
++	// the same setting as the verified list of the engine.
 +	struct farmName_t { char name[64]; int count; };
 +	CUtlVector<farmName_t> farmNames;
 +	int CountFarmName( const char *name, bool add );
@@ -7139,7 +7139,7 @@ index 4115084..f31ab79 100644
  private:
  	CMenuServerBrowser *parent;
  
-@@ -385,6 +406,12 @@ public:
+@@ -385,6 +407,13 @@ public:
  	{
  		m_bLanOnly = lanOnly;
  	}
@@ -7148,11 +7148,12 @@ index 4115084..f31ab79 100644
 +	void QuickPlayThink( void );
 +	bool m_bQuickPlay = false;
 +	double m_flQuickPlayStart = 0.0;
++	int m_iHideFake = -1; // CS:OPS: "Hide fake servers" the list was asked with
 +
  	void GetGamesList( void );
  	void ClearList( void );
  	void RefreshList( void );
-@@ -395,6 +422,7 @@ public:
+@@ -395,6 +424,7 @@ public:
  	}
  	void ViewGameInfo( void );
  	void OnTabSwitch( void );
@@ -7160,7 +7161,7 @@ index 4115084..f31ab79 100644
  
  	void ParseServerListFromFile( const char *filename, CUtlVector<favlist_entry_t> &list );
  	void SaveServerListToFile( const char *filename, const CUtlVector<favlist_entry_t> &list );
-@@ -408,24 +436,56 @@ public:
+@@ -408,24 +438,56 @@ public:
  	void ShowAddServerBox( void );
  	void AddServer( void );
  
@@ -7223,7 +7224,7 @@ index 4115084..f31ab79 100644
  
  	CMenuYesNoMessageBox msgBox;
  	CMenuTable	gameList;
-@@ -488,6 +548,11 @@ void UI_InternetGames_Menu( void )
+@@ -488,6 +550,11 @@ void UI_InternetGames_Menu( void )
  	UI_ServerBrowser_Menu();
  }
  
@@ -7235,7 +7236,7 @@ index 4115084..f31ab79 100644
  void UI_LanGame_Menu( void )
  {
  	menu_internetgames->SetLANOnly( true );
-@@ -510,7 +575,14 @@ void server_t::UpdateData( void )
+@@ -510,20 +577,85 @@ void server_t::UpdateData( void )
  	Q_strncpy( ipstr, EngFuncs::NET_AdrToString( adr ), sizeof( ipstr ));
  	numcl = atoi( Info_ValueForKey( info, "numcl" ));
  	maxcl = atoi( Info_ValueForKey( info, "maxcl" ));
@@ -7251,7 +7252,19 @@ index 4115084..f31ab79 100644
  	havePassword = !strcmp( Info_ValueForKey( info, "password" ), "1" );
  	isGoldSrc = !strcmp( Info_ValueForKey( info, "gs" ), "1" );
  }
-@@ -523,7 +595,59 @@ void server_t::SetPing( float ping )
+ 
+ void server_t::SetPing( float ping )
+ {
+-	ping = bound( 0.0f, ping, MAX_PING );
++	// CS:OPS: not measured yet: sorted last, shown as "..."
++	if( ping < 0.0f || ping >= MAX_PING )
++	{
++		this->ping = MAX_PING;
++		Q_strncpy( pingstr, "...", sizeof( pingstr ));
++		return;
++	}
+ 
+ 	this->ping = ping;
  	snprintf( pingstr, sizeof( pingstr ), "%.f ms", ping * 1000 );
  }
  
@@ -7277,7 +7290,7 @@ index 4115084..f31ab79 100644
 +
 +bool CMenuGameListModel::Passes( const server_t &s ) const
 +{
-+	if( filterPingMs > 0 && s.ping * 1000.0f > filterPingMs && !s.pending_info )
++	if( filterPingMs > 0 && s.ping < MAX_PING && s.ping * 1000.0f > filterPingMs && !s.pending_info )
 +		return false;
 +	if( notEmpty && s.numcl - s.bots <= 0 && !s.pending_info )
 +		return false;
@@ -7311,21 +7324,23 @@ index 4115084..f31ab79 100644
  {
  	m_iSortingColumn = column;
  	if( column == -1 )
-@@ -580,6 +704,46 @@ void CMenuGameListModel::Update( void )
+@@ -580,6 +712,48 @@ void CMenuGameListModel::Update( void )
  	}
  }
  
-+// CS:OPS: servers from the Steam list carry the ping measured by Steam ("ping" key, ms)
-+static float InfoPing( const char *info, float fallback )
++// CS:OPS: ping measured by the engine ("ping" key, ms). Without it the ping is unknown (-1): the
++// time since the refresh is no ping, the queries are sent over several seconds. The engine
++// asks the server again by itself, the real value comes with the next answer
++static float InfoPing( const char *info )
 +{
 +	const char *p = Info_ValueForKey( info, "ping" );
 +	if( p && *p )
 +	{
 +		int ms = atoi( p );
-+		if( ms > 0 && ms < 2000 )
++		if( ms > 0 && ms <= 2000 )
 +			return ms / 1000.0f;
 +	}
-+	return fallback;
++	return -1.0f;
 +}
 +
 +int CMenuGameListModel::CountFarmName( const char *name, bool add )
@@ -7358,16 +7373,16 @@ index 4115084..f31ab79 100644
  void CMenuGameListModel::OnActivateEntry( int line )
  {
  	if( !servers.IsValidIndex( line ))
-@@ -613,7 +777,7 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
+@@ -613,7 +787,7 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
  
  		Q_strncpy( servers[pos].info, info, sizeof( servers[pos].info ));
  		servers[pos].UpdateData();
 -		servers[pos].SetPing( EngFuncs::DoubleTime() - serversRefreshTime );
-+		servers[pos].SetPing( InfoPing( servers[pos].info, EngFuncs::DoubleTime() - serversRefreshTime ));
++		servers[pos].SetPing( InfoPing( servers[pos].info ));
  		servers[pos].pending_info = false;
  
  		if( !wasPending )
-@@ -634,69 +798,29 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
+@@ -634,69 +808,29 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
  				servers[pos].mapChangedTime = now;
  		}
  
@@ -7391,7 +7406,8 @@ index 4115084..f31ab79 100644
 -		return;
 -	if( filterEmpty == '0' && server.IsEmpty( ))
 -		return;
--
++	server.SetPing( InfoPing( info ));
+ 
 -	if( filterFull == '1' && !server.IsFull( ))
 -		return;
 -	if( filterFull == '0' && server.IsFull( ))
@@ -7401,13 +7417,12 @@ index 4115084..f31ab79 100644
 -		return;
 -	if( filterProtocol == '2' && !server.isGoldSrc )
 -		return;
-+	server.SetPing( InfoPing( info, EngFuncs::DoubleTime() - serversRefreshTime ));
- 
+-
 -	if( filterMap.name[0] && colorstricmp( filterMap.name, server.mapname ) != 0 )
 -		return;
 -
 -	if( server.mapname[0] != 0 )
-+	if( !is_favorite && server.name[0] && EngFuncs::GetCvarFloat( "ui_sb_hidefake" ) != 0.0f )
++	if( !is_favorite && server.name[0] && EngFuncs::GetCvarFloat( "cl_serverlist_verified" ) != 0.0f )
  	{
 -		bool foundMap = false;
 -
@@ -7448,7 +7463,7 @@ index 4115084..f31ab79 100644
  	servers.AddToTail( server );
  
  	if( m_iSortingColumn != -1 )
-@@ -804,6 +928,7 @@ void CMenuServerBrowser::FavoriteServer()
+@@ -804,6 +938,7 @@ void CMenuServerBrowser::FavoriteServer()
  			}
  		}
  	}
@@ -7456,7 +7471,7 @@ index 4115084..f31ab79 100644
  }
  
  void CMenuServerBrowser::MaybeEnableFavoriteButton( void )
-@@ -829,11 +954,7 @@ void CMenuServerBrowser::ToggleFavoriteButton( bool en )
+@@ -829,11 +964,7 @@ void CMenuServerBrowser::ToggleFavoriteButton( bool en )
  
  void CMenuServerBrowser::ClearList()
  {
@@ -7469,7 +7484,7 @@ index 4115084..f31ab79 100644
  	gameListModel.Flush();
  	// old selection points to a different server or past the end of the new list
  	gameList.SetCurrentIndex( 0 );
-@@ -887,6 +1008,11 @@ void CMenuServerBrowser::SaveServerListToFile( const char *filename, const CUtlV
+@@ -887,6 +1018,11 @@ void CMenuServerBrowser::SaveServerListToFile( const char *filename, const CUtlV
  		s.AppendFormat( "%s %s\n", list[i].sadr, list[i].prot );
  	}
  
@@ -7481,7 +7496,7 @@ index 4115084..f31ab79 100644
  	EngFuncs::COM_SaveFile( filename, s.Get( ), s.Length( ));
  }
  
-@@ -930,8 +1056,7 @@ void CMenuServerBrowser::QueryServerList( const CUtlVector<favlist_entry_t> &lis
+@@ -930,8 +1066,7 @@ void CMenuServerBrowser::QueryServerList( const CUtlVector<favlist_entry_t> &lis
  			// visible model is empty (avoid flashing many dummy entries on each refresh)
  			if( curTab == tabSwitch.GetState() && gameListModel.GetRows() == 0 )
  			{
@@ -7491,7 +7506,7 @@ index 4115084..f31ab79 100644
  			}
  		}
  
-@@ -962,38 +1087,12 @@ void CMenuServerBrowser::RefreshList()
+@@ -962,38 +1097,12 @@ void CMenuServerBrowser::RefreshList()
  			QueryServerList( historyList );
  		else
  		{
@@ -7532,7 +7547,7 @@ index 4115084..f31ab79 100644
  	}
  }
  
-@@ -1007,13 +1106,142 @@ void CMenuServerBrowser::ViewGameInfo()
+@@ -1007,13 +1116,142 @@ void CMenuServerBrowser::ViewGameInfo()
  	UI_ServerInfo_Menu( gameListModel.servers[idx].adr, gameListModel.servers[idx].name );
  }
  
@@ -7676,7 +7691,7 @@ index 4115084..f31ab79 100644
  	case 1: // NAT
  		EngFuncs::CvarSetValue( "cl_nat", idx );
  		break;
-@@ -1030,7 +1258,7 @@ void CMenuServerBrowser::OnTabSwitch()
+@@ -1030,7 +1268,7 @@ void CMenuServerBrowser::OnTabSwitch()
  	for( int i = 0; i < m_InternetServers[newTab].Count(); ++i )
  	{
  		// re-add entries via model to apply filters and update UI controls
@@ -7685,7 +7700,7 @@ index 4115084..f31ab79 100644
  	}
  	RefreshList();
  }
-@@ -1099,8 +1327,11 @@ void CMenuServerBrowser::AddServer( void )
+@@ -1099,8 +1337,11 @@ void CMenuServerBrowser::AddServer( void )
  		}
  	}
  
@@ -7698,7 +7713,7 @@ index 4115084..f31ab79 100644
  
  	int previousTab = tabSwitch.GetState();
  	if( previousTab != 2 )
-@@ -1117,7 +1348,7 @@ void CMenuServerBrowser::AddServer( void )
+@@ -1117,7 +1358,7 @@ void CMenuServerBrowser::AddServer( void )
  	m_InternetServers[2].AddToTail( serv );
  	if( tabSwitch.GetState() == 2 )
  	{
@@ -7707,7 +7722,7 @@ index 4115084..f31ab79 100644
  	}
  
  	entry.QueryServer();
-@@ -1129,14 +1360,128 @@ void CMenuServerBrowser::AddServer( void )
+@@ -1129,25 +1370,159 @@ void CMenuServerBrowser::AddServer( void )
  UI_Background_Ownerdraw
  =================
  */
@@ -7837,7 +7852,23 @@ index 4115084..f31ab79 100644
  	}
  
  	if( uiStatic.realTime > refreshTime2 )
-@@ -1147,7 +1492,14 @@ void CMenuServerBrowser::Draw( void )
+ 	{
+ 		refresh->SetGrayed( false );
++
++		// CS:OPS: "Hide fake servers" changed in the options: it is another list, ask for it
++		const int hideFake = EngFuncs::GetCvarFloat( "cl_serverlist_verified" ) != 0.0f;
++		if( m_iHideFake != hideFake )
++		{
++			const bool changed = m_iHideFake != -1;
++			m_iHideFake = hideFake;
++			if( changed && !m_bLanOnly && tabSwitch.GetState() < 2 )
++			{
++				ClearList();
++				RefreshList();
++			}
++		}
+ 	}
+ }
  
  bool CMenuServerBrowser::KeyUp( int key )
  {
@@ -7853,7 +7884,7 @@ index 4115084..f31ab79 100644
  	{
  		gameList.SetColumnWidth( COLUMN_IP, 300, true );
  
-@@ -1165,27 +1517,17 @@ CMenuServerBrowser::Init
+@@ -1165,27 +1540,17 @@ CMenuServerBrowser::Init
  */
  void CMenuServerBrowser::_Init( void )
  {
@@ -7883,7 +7914,7 @@ index 4115084..f31ab79 100644
  
  	msgBox.SetMessage( L( "Join a network game will exit any current game, OK to exit?" ) );
  	msgBox.SetPositiveButton( L( "GameUI_OK" ), PC_OK );
-@@ -1198,29 +1540,40 @@ void CMenuServerBrowser::_Init( void )
+@@ -1198,29 +1563,40 @@ void CMenuServerBrowser::_Init( void )
  	gameList.SetupColumn( COLUMN_FAVORITE, NULL, 32.0f, true );
  	gameList.SetupColumn( COLUMN_NAME, L( "Name" ), 0.40f );
  	gameList.SetupColumn( COLUMN_MAP, L( "GameUI_Map" ), 0.25f );
@@ -7933,7 +7964,7 @@ index 4115084..f31ab79 100644
  
  	password.bHideInput = true;
  	password.bAllowColorstrings = false;
-@@ -1265,7 +1618,7 @@ void CMenuServerBrowser::_Init( void )
+@@ -1265,7 +1641,7 @@ void CMenuServerBrowser::_Init( void )
  	static CStringArrayModel protlistModel( protlist, V_ARRAYSIZE( protlist ));
  
  	serverProtocol.Setup( &protlistModel );
@@ -7942,7 +7973,7 @@ index 4115084..f31ab79 100644
  	serverProtocol.bWrapAround = true;
  	serverProtocol.eTextAlignment = QM_LEFT;
  	serverProtocol.SetRect( 64, 100, 512, 32 );\
-@@ -1279,109 +1632,50 @@ void CMenuServerBrowser::_Init( void )
+@@ -1279,109 +1655,50 @@ void CMenuServerBrowser::_Init( void )
  	addServerBox.AddItem( serverProtocol );
  	addServerBox.AddItem( addressField );
  
@@ -8089,7 +8120,7 @@ index 4115084..f31ab79 100644
  }
  
  /*
-@@ -1394,44 +1688,154 @@ void CMenuServerBrowser::_VidInit()
+@@ -1394,44 +1711,154 @@ void CMenuServerBrowser::_VidInit()
  	refreshTime = uiStatic.realTime + 500; // delay before update 0.5 sec
  	refreshTime2 = uiStatic.realTime + 500;
  
@@ -8280,7 +8311,7 @@ index 4115084..f31ab79 100644
  }
  
  bool CMenuServerBrowser::IsAddressInTab( int tab, const netadr_t &adr ) const
-@@ -1453,34 +1857,28 @@ void CMenuServerBrowser::Show()
+@@ -1453,34 +1880,28 @@ void CMenuServerBrowser::Show()
  	CMenuFramework::Show();
  
  	if( m_bLanOnly )
@@ -8333,7 +8364,7 @@ index 4115084..f31ab79 100644
  	staticWaitingPassword = false;
  	gameListModel.Flush();
  	gameList.SetCurrentIndex( 0 );
-@@ -1494,7 +1892,7 @@ void CMenuServerBrowser::Show()
+@@ -1494,7 +1915,7 @@ void CMenuServerBrowser::Show()
  	{
  		for( int i = 0; i < m_LanServers.Count(); ++i )
  		{
@@ -8342,7 +8373,7 @@ index 4115084..f31ab79 100644
  		}
  	}
  	else
-@@ -1504,7 +1902,7 @@ void CMenuServerBrowser::Show()
+@@ -1504,7 +1925,7 @@ void CMenuServerBrowser::Show()
  			curTab = 0;  // Safety: default to Direct tab if invalid
  		for( int i = 0; i < m_InternetServers[curTab].Count(); ++i )
  		{
@@ -8351,7 +8382,7 @@ index 4115084..f31ab79 100644
  		}
  	}
  	m_iLastRefreshTab = -1;
-@@ -1520,12 +1918,17 @@ void CMenuServerBrowser::SaveLists()
+@@ -1520,12 +1941,17 @@ void CMenuServerBrowser::SaveLists()
  	if( m_bLanOnly )
  		return;
  
@@ -8369,7 +8400,7 @@ index 4115084..f31ab79 100644
  	SaveLists();
  	CMenuFramework::Hide();
  }
-@@ -1540,12 +1943,45 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
+@@ -1540,12 +1966,45 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
  	if( !WasInit() )
  		return;
  
@@ -8415,7 +8446,7 @@ index 4115084..f31ab79 100644
  	FOR_EACH_VEC( favoritesList, i )
  	{
  		if( !strcmp( favoritesList[i].sadr, s ))
-@@ -1555,8 +1991,10 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
+@@ -1555,8 +2014,10 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
  		}
  	}
  
@@ -8428,7 +8459,20 @@ index 4115084..f31ab79 100644
  	{
  		CUtlVector<server_t> &buf = m_LanServers;
  		int pos = -1;
-@@ -1584,16 +2022,22 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
+@@ -1573,27 +2034,33 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
+ 		{
+ 			Q_strncpy( buf[pos].info, info, sizeof( buf[pos].info ));
+ 			buf[pos].UpdateData();
+-			buf[pos].SetPing( EngFuncs::DoubleTime() - gameListModel.serversRefreshTime );
++			buf[pos].SetPing( InfoPing( buf[pos].info ));
+ 			buf[pos].pending_info = false;
+ 		}
+ 		else
+ 		{
+ 			server_t serv( adr, info, false );
+ 			serv.UpdateData();
+-			serv.SetPing( EngFuncs::DoubleTime() - gameListModel.serversRefreshTime );
++			serv.SetPing( InfoPing( info ));
  			buf.AddToTail( serv );
  		}
  
@@ -8456,12 +8500,12 @@ index 4115084..f31ab79 100644
  
  	int targetTab = -1;
  
-@@ -1663,23 +2107,20 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
+@@ -1663,23 +2130,20 @@ void CMenuServerBrowser::AddServerToList( netadr_t adr, const char *info )
  	{
  		Q_strncpy( buf[pos].info, info, sizeof( buf[pos].info ));
  		buf[pos].UpdateData();
 -		buf[pos].SetPing( EngFuncs::DoubleTime() - gameListModel.serversRefreshTime );
-+		buf[pos].SetPing( InfoPing( buf[pos].info, EngFuncs::DoubleTime() - gameListModel.serversRefreshTime ));
++		buf[pos].SetPing( InfoPing( buf[pos].info ));
  		buf[pos].pending_info = false;
  	}
  	else
@@ -8469,7 +8513,7 @@ index 4115084..f31ab79 100644
  		server_t serv( adr, info, is_favorite );
  		serv.UpdateData();
 -		serv.SetPing( EngFuncs::DoubleTime() - gameListModel.serversRefreshTime );
-+		serv.SetPing( InfoPing( info, EngFuncs::DoubleTime() - gameListModel.serversRefreshTime ));
++		serv.SetPing( InfoPing( info ));
  		buf.AddToTail( serv );
  	}
  

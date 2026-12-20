@@ -1,3 +1,7 @@
+# 0.14.1
+Rafales du FAMAS affichées en entier : sur les serveurs en ligne, certaines balles d'une rafale étaient comptées mais pas affichées, selon votre connexion. La dernière rafale d'un chargeur ne perd plus non plus de tir à l'écran (Glock et FAMAS).
+Liste de serveurs vérifiée : l'onglet Internet affiche maintenant une liste de serveurs contrôlés, sans les faux serveurs ni les redirections qui l'encombraient. Si elle ne peut pas être téléchargée, le jeu revient aux listes Steam. Option dans Paramètres > Jeu (masquer les faux serveurs).
+Vrais pings dans le navigateur de serveurs : les serveurs sont interrogés à un rythme régulier et mesurés trois fois, les pings ne sont donc plus beaucoup trop élevés. « ... » s'affiche tant qu'un serveur n'a pas été mesuré.
 # 0.14b
 Tirs toujours affichés : avec la physique à 100 FPS, certains tirs comptés par le serveur ne s'affichaient pas chez vous (ni son ni flamme), surtout sous 100 FPS et sur les 2e et 3e balles des rafales du Glock et du FAMAS. Corrigé dans le moteur et dans la prédiction des armes.
 Fini les tirs en double : le M249, l'UMP45, le MAC-10, le TMP, les snipers automatiques et les fusils à pompe pouvaient afficher un tir trop tôt, puis le vrai.

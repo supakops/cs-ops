@@ -220,7 +220,7 @@ index 35c2939..6c50aab 100644
  			s += 2;
  			continue;
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
-index 48a7c27..19586dd 100644
+index 48a7c27..e12d53c 100644
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
 @@ -55,6 +55,8 @@ static CVAR_DEFINE_AUTO( cl_nodelta, "0", 0, "disable delta-compression for serv
@@ -458,7 +458,16 @@ index 48a7c27..19586dd 100644
  		}
  
  		CL_SendGoldSrcConnectPacket( adr, challenge, NULL, 0 );
-@@ -1787,6 +1917,7 @@ void CL_Disconnect( void )
+@@ -1390,6 +1520,8 @@ static void CL_CheckForResend( void )
+ 	if( cls.internetservers_wait )
+ 		cls.internetservers_wait = NET_MasterQuery( 1, cls.internetservers_nat, cls.internetservers_customfilter );
+ 
++	NET_MasterStaticFrame( ); // CS:OPS: server browser queries, paced
++
+ 	// if the local server is running and we aren't then connect
+ 	if( cls.state == ca_disconnected && SV_Active( ))
+ 	{
+@@ -1787,6 +1919,7 @@ void CL_Disconnect( void )
  	// send a disconnect message to the server
  	CL_SendDisconnectMessage( cls.net_protocol );
  	SteamBroker_TerminateGameConnection();
@@ -466,7 +475,15 @@ index 48a7c27..19586dd 100644
  	CL_ClearState ();
  
  	S_StopBackgroundTrack ();
-@@ -1881,10 +2012,16 @@ static void CL_InternetServers_f( void )
+@@ -1846,6 +1979,7 @@ static void CL_LocalServers_f( void )
+ {
+ 	Con_Printf( "Scanning for servers on the local network area...\n" );
+ 	NET_Config( true, true ); // allow remote
++	cls.gs_scan_time = host.realtime; // CS:OPS: they are queried again one by one, for their ping
+ 
+ 	for( int i = 0; i < 10; i++ )
+ 	{
+@@ -1881,10 +2015,17 @@ static void CL_InternetServers_f( void )
  
  	cls.internetservers_nat = cl_nat.value != 0.0f;
  	cls.internetservers_pending = true;
@@ -477,13 +494,14 @@ index 48a7c27..19586dd 100644
  	// the key is dead extension, keep for compatibility until we use UDP based master server protocol
  	cls.internetservers_wait = NET_MasterQuery( 1, cls.internetservers_nat, cls.internetservers_customfilter );
 +
-+	// CS:OPS: the full Steam list (same as the Steam server browser), through the broker
-+	if( !cls.internetservers_nat )
++	// CS:OPS: the full Steam list (same as the Steam server browser), through the broker,
++	// only when the verified list is turned off (or can't be downloaded, see masterlist.c)
++	if( !cls.internetservers_nat && !NET_VerifiedListActive( ))
 +		SteamBroker_RequestServerList( );
  }
  
  static void CL_QueryServer_f( void )
-@@ -1912,6 +2049,8 @@ static void CL_QueryServer_f( void )
+@@ -1912,6 +2053,8 @@ static void CL_QueryServer_f( void )
  	if( !CL_StringToProtocol( Cmd_Argv( 2 ), &proto ))
  		return;
  
@@ -492,19 +510,19 @@ index 48a7c27..19586dd 100644
  	NET_QueryServerByAddress( adr, proto );
  }
  
-@@ -2092,6 +2231,11 @@ static void CL_ParseStatusMessage( netadr_t from, sizebuf_t *msg )
+@@ -2092,6 +2235,11 @@ static void CL_ParseStatusMessage( netadr_t from, sizebuf_t *msg )
  	if( maxcl > MAX_CLIENTS || numcl > MAX_CLIENTS || numcl > maxcl || i != PROTOCOL_VERSION )
  		return;
  
 +	{
-+		int ping = NET_QueryPingMs( from );
++		int ping = NET_QueryPingMs( from, PROTO_CURRENT );
 +		if( ping > 0 )
 +			Info_SetValueForKeyf( infostring, "ping", sizeof( infostring ), "%i", ping );
 +	}
  	UI_AddServerToList( from, infostring );
  }
  
-@@ -2215,8 +2359,14 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg, qboolea
+@@ -2215,8 +2363,14 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg, qboolea
  	Info_SetValueForKey( s, "coop", "0", sizeof( s ));
  	Info_SetValueForKeyf( s, "numcl", sizeof( s ), "%i", numcl );
  	Info_SetValueForKeyf( s, "maxcl", sizeof( s ), "%i", maxcl );
@@ -512,14 +530,14 @@ index 48a7c27..19586dd 100644
  	Info_SetValueForKey( s, "gamedir", gamedir, sizeof( s ));
  	Info_SetValueForKey( s, "password", password ? "1" : "0", sizeof( s ));
 +	{
-+		int ping = NET_QueryPingMs( from ); // CS:OPS: real round trip of this query
++		int ping = NET_QueryPingMs( from, PROTO_GOLDSRC ); // CS:OPS: real round trip of this query
 +		if( ping > 0 )
 +			Info_SetValueForKeyf( s, "ping", sizeof( s ), "%i", ping );
 +	}
  
  	// write host last so we can try to cut off too long hostnames
  	// TODO: value size limit for infostrings
-@@ -2344,7 +2494,21 @@ static void CL_NetRequestChallenge( netadr_t from, sizebuf_t *msg )
+@@ -2344,7 +2498,21 @@ static void CL_NetRequestChallenge( netadr_t from, sizebuf_t *msg )
  
  		nr->challenge = challenge;
  		CL_NetRequestSend( nr );
@@ -542,7 +560,7 @@ index 48a7c27..19586dd 100644
  	}
  }
  
-@@ -2822,6 +2986,9 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
+@@ -2822,6 +2990,9 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
  		}
  	}
  
@@ -552,7 +570,7 @@ index 48a7c27..19586dd 100644
  	// serverlist got from masterserver
  	while( MSG_GetNumBitsLeft( msg ) > 8 )
  	{
-@@ -2844,12 +3011,25 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
+@@ -2844,12 +3015,25 @@ static void CL_ServerList( netadr_t from, sizebuf_t *msg )
  
  		// list is ends here
  		if( !servadr.port )
@@ -578,7 +596,7 @@ index 48a7c27..19586dd 100644
  	CL_NotifyServerListResponse();
  }
  
-@@ -3142,6 +3322,7 @@ static void CL_ReadPackets( void )
+@@ -3142,6 +3326,7 @@ static void CL_ReadPackets( void )
  		if( host.realtime - cls.netchan.last_received > cl_timeout.value )
  		{
  			Con_Printf( "\nServer connection timed out.\n" );
@@ -586,7 +604,7 @@ index 48a7c27..19586dd 100644
  			CL_Disconnect();
  			return;
  		}
-@@ -3667,6 +3848,9 @@ CL_InitLocal
+@@ -3667,6 +3852,9 @@ CL_InitLocal
  */
  static void CL_InitLocal( void )
  {
@@ -596,7 +614,7 @@ index 48a7c27..19586dd 100644
  	cls.state = ca_disconnected;
  	cls.signon = 0;
  	memset( &cls.serveradr, 0, sizeof( cls.serveradr ) );
-@@ -3738,11 +3922,14 @@ static void CL_InitLocal( void )
+@@ -3738,11 +3926,14 @@ static void CL_InitLocal( void )
  	Cvar_RegisterVariable( &cl_smoothtime );
  	Cvar_RegisterVariable( &cl_cmdbackup );
  	Cvar_RegisterVariable( &cl_cmdrate );
@@ -611,7 +629,7 @@ index 48a7c27..19586dd 100644
  	Cvar_RegisterVariable( &cl_bmodelinterp );
  	Cvar_RegisterVariable( &cl_clockreset );
  	Cvar_RegisterVariable( &cl_fixtimerate );
-@@ -3892,6 +4079,108 @@ void Host_ClientBegin( void )
+@@ -3892,6 +4083,108 @@ void Host_ClientBegin( void )
  	if( SV_Active( )) CL_SendCommand ();
  
  	SteamBroker_Frame();
@@ -720,7 +738,7 @@ index 48a7c27..19586dd 100644
  }
  
  /*
-@@ -3985,6 +4274,8 @@ void CL_Init( void )
+@@ -3985,6 +4278,8 @@ void CL_Init( void )
  
  	ID_Init();
  	SteamBroker_Init();
@@ -729,7 +747,7 @@ index 48a7c27..19586dd 100644
  
  	// client must be always initialized last so it can fetch all cvars
  	if( !CL_LoadProgs( libpath ))
-@@ -4021,6 +4312,7 @@ void CL_Shutdown( void )
+@@ -4021,6 +4316,7 @@ void CL_Shutdown( void )
  	SCR_Shutdown ();
  	CL_UnloadProgs ();
  	SteamBroker_Shutdown();
@@ -2529,7 +2547,7 @@ index d640a99..36e623d 100644
  	if( a )
  	{
 diff --git a/engine/common/common.h b/engine/common/common.h
-index 965ccc3..5ee9a36 100644
+index 965ccc3..4b84b8a 100644
 --- a/engine/common/common.h
 +++ b/engine/common/common.h
 @@ -323,6 +323,7 @@ typedef struct host_parm_s
@@ -2568,14 +2586,16 @@ index 965ccc3..5ee9a36 100644
  void Con_NPrintf( int idx, const char *fmt, ... ) FORMAT_CHECK( 2 );
  void Con_NXPrintf( con_nprint_t *info, const char *fmt, ... ) FORMAT_CHECK( 2 );
  void UI_NPrintf( int idx, const char *fmt, ... ) FORMAT_CHECK( 2 );
-@@ -916,7 +924,10 @@ void NET_MasterClear( void );
+@@ -916,7 +924,12 @@ void NET_MasterClear( void );
  void NET_MasterShutdown( void );
  qboolean NET_GetMaster( netadr_t from, uint *challenge, double *last_heartbeat );
  qboolean NET_MasterQuery( uint32_t key, qboolean net, const char *filter );
++qboolean NET_VerifiedListActive( void ); // CS:OPS: Internet list from the verified server list
++void NET_MasterStaticFrame( void ); // CS:OPS: sends the queued static list queries at a steady rate
 +void NET_MasterQueryGoldSrcPage( netadr_t master, netadr_t seed, const char *filter );
  void NET_QueryServerByAddress( netadr_t adr, connprotocol_t proto );
 +void NET_QueryTouch( netadr_t adr );
-+int NET_QueryPingMs( netadr_t adr );
++int NET_QueryPingMs( netadr_t adr, connprotocol_t proto ); // CS:OPS: median of several samples
  
  //
  // munge.c
@@ -2732,16 +2752,26 @@ index dc333c1..638e2d7 100644
  	case HOST_DEDICATED:
  		// allways parse commandline in dedicated-mode
 diff --git a/engine/common/masterlist.c b/engine/common/masterlist.c
-index a95b573..4df0869 100644
+index a95b573..e5354e4 100644
 --- a/engine/common/masterlist.c
 +++ b/engine/common/masterlist.c
-@@ -217,8 +217,77 @@ NET_QueryServerByAddress
+@@ -39,6 +39,7 @@ typedef struct masterstatic_s
+ 	struct masterstatic_s *next;
+ 	qboolean save;
+ 	qboolean in_flight;
++	qboolean verified; // CS:OPS: the verified CS 1.6 list
+ 	char base[];
+ } masterstatic_t;
+ 
+@@ -217,14 +218,205 @@ NET_QueryServerByAddress
  
  ========================
  */
 +// CS:OPS: remember when each server was queried, so the browser shows a real round trip
-+#define QUERY_SLOTS 8192
-+static struct { uint32_t key; double time; int ms; } query_times[QUERY_SLOTS];
++#define QUERY_SLOTS 32768
++#define QUERY_TIMEOUT 2.0 // seconds: a later answer is not a ping
++#define QUERY_SAMPLES 3
++static struct { uint32_t key; double time; int ms; int shown; int late; int samples; int sample[QUERY_SAMPLES]; } query_times[QUERY_SLOTS];
 +
 +static uint32_t NET_QueryKey( netadr_t adr )
 +{
@@ -2753,15 +2783,25 @@ index a95b573..4df0869 100644
 +
 +static int NET_QuerySlot( uint32_t key, qboolean create )
 +{
-+	uint32_t i = key & ( QUERY_SLOTS - 1 );
++	// mix the bits: the low ones are the start of the IP, the same for all the servers of a
++	// hosting company. Unmixed, they piled up and overwrote each other: no ping for them
++	uint32_t i = key;
++	i ^= i >> 16; i *= 0x85ebca6bu;
++	i ^= i >> 13; i *= 0xc2b2ae35u;
++	i ^= i >> 16;
++	i &= QUERY_SLOTS - 1;
++
++	int oldest = i;
 +	for( int n = 0; n < 16; n++, i = ( i + 1 ) & ( QUERY_SLOTS - 1 ))
 +	{
 +		if( query_times[i].key == key )
 +			return i;
 +		if( !query_times[i].key )
 +			return create ? (int)i : -1;
++		if( query_times[i].time < query_times[oldest].time )
++			oldest = i;
 +	}
-+	return create ? (int)( key & ( QUERY_SLOTS - 1 )) : -1;
++	return create ? oldest : -1;
 +}
 +
 +// returns false when a query to this server is still waiting for its answer
@@ -2771,9 +2811,16 @@ index a95b573..4df0869 100644
 +	int i = NET_QuerySlot( key, true );
 +	double now = Platform_DoubleTime( );
 +
-+	if( !force && query_times[i].key == key && !query_times[i].ms && now - query_times[i].time < 3.0 )
++	if( !force && query_times[i].key == key && !query_times[i].ms && now - query_times[i].time < QUERY_TIMEOUT )
 +		return false;
 +
++	// a new server in this slot, or a new refresh (samples come seconds apart): start over
++	if( query_times[i].key != key || now - query_times[i].time > 30.0 )
++	{
++		query_times[i].shown = 0;
++		query_times[i].late = 0;
++		query_times[i].samples = 0;
++	}
 +	query_times[i].key = key;
 +	query_times[i].time = now;
 +	query_times[i].ms = 0;
@@ -2785,22 +2832,72 @@ index a95b573..4df0869 100644
 +	NET_QueryTouchEx( adr, true );
 +}
 +
-+int NET_QueryPingMs( netadr_t adr )
++/*
++CS:OPS: one measure can be wrong. Too high: the server was busy, a packet waited
++in a queue, a frame was slow. Too low: some servers are behind an anti-DDoS relay
++which sometimes answers for them from a cache near the player (3 ms for a server
++at 120 ms), so the best time is no better. Each server is measured QUERY_SAMPLES
++times, a few seconds apart, and the median is shown.
++*/
++static void NET_MasterStaticEnqueue( netadr_t adr, connprotocol_t proto );
++
++int NET_QueryPingMs( netadr_t adr, connprotocol_t proto )
 +{
 +	int i = NET_QuerySlot( NET_QueryKey( adr ), false );
 +
 +	if( i < 0 )
++	{
++		// not an address we asked (a LAN broadcast, a server answering from another address):
++		// no time to compare with, so ask this address itself. Limited, in case it never ends
++		static double unknown_time;
++		static int unknown_count;
++		double now = Platform_DoubleTime( );
++		if( now - unknown_time > 30.0 )
++		{
++			unknown_time = now;
++			unknown_count = 0;
++		}
++		if( unknown_count < 256 )
++		{
++			unknown_count++;
++			NET_MasterStaticEnqueue( adr, proto );
++		}
 +		return -1;
++	}
 +
 +	// servers often answer twice: the later copy keeps the first measure
 +	if( query_times[i].ms )
-+		return query_times[i].ms;
++		return query_times[i].shown;
 +
 +	int ms = (int)(( Platform_DoubleTime( ) - query_times[i].time ) * 1000.0 + 0.5 );
-+	if( ms > 10000 )
-+		return -1;
++	if( ms > (int)( QUERY_TIMEOUT * 1000.0 ))
++	{
++		// the answer to this query was lost, this one is something else: measure again
++		if( query_times[i].late < 2 )
++		{
++			query_times[i].late++;
++			NET_MasterStaticEnqueue( adr, proto );
++		}
++		return query_times[i].shown ? query_times[i].shown : -1;
++	}
 +	query_times[i].ms = ms < 1 ? 1 : ms;
-+	return query_times[i].ms;
++	query_times[i].sample[query_times[i].samples % QUERY_SAMPLES] = query_times[i].ms;
++	query_times[i].samples++;
++
++	if( query_times[i].samples < QUERY_SAMPLES )
++	{
++		// the first measure is shown meanwhile; measure again later: back of the paced queue
++		if( query_times[i].samples == 1 )
++			query_times[i].shown = query_times[i].ms;
++		NET_MasterStaticEnqueue( adr, proto );
++	}
++	else
++	{
++		const int *s = query_times[i].sample;
++		query_times[i].shown = Q_max( Q_min( s[0], s[1] ), Q_min( Q_max( s[0], s[1] ), s[2] ));
++	}
++
++	return query_times[i].shown;
 +}
 +
  void NET_QueryServerByAddress( netadr_t adr, connprotocol_t proto )
@@ -2813,7 +2910,162 @@ index a95b573..4df0869 100644
  	if( proto == PROTO_GOLDSRC )
  		Netchan_OutOfBand( NS_CLIENT, adr, sizeof( A2S_GOLDSRC_INFO ), (const byte *)A2S_GOLDSRC_INFO ); // includes null terminator
  	else
-@@ -344,6 +413,29 @@ qboolean NET_MasterQuery( uint32_t key, qboolean nat, const char *filter )
+ 		Netchan_OutOfBandPrint( NS_CLIENT, adr, A2A_INFO " %i", PROTOCOL_VERSION );
+ }
+ 
++/*
++CS:OPS: queries of the static lists are paced. The verified list holds ~2,600
++servers: sent in one burst, the answers queue up behind each other and every
++ping is measured far too high (and some answers are dropped). Sent at a steady
++rate instead, like the Steam browser does, each answer is timed on its own.
++*/
++#define MS_QUERY_RATE      300.0  // queries per second
++#define MS_QUERY_MAX_FRAME 40     // never more in one frame
++#define MS_QUEUE_SIZE      8192
++static struct { netadr_t adr; connprotocol_t proto; } ms_queue[MS_QUEUE_SIZE];
++static int ms_queue_head, ms_queue_count;
++static double ms_queue_time, ms_queue_credit;
++
++static void NET_MasterStaticEnqueue( netadr_t adr, connprotocol_t proto )
++{
++	if( ms_queue_count >= MS_QUEUE_SIZE )
++		return;
++	int i = ( ms_queue_head + ms_queue_count ) % MS_QUEUE_SIZE;
++	ms_queue[i].adr = adr;
++	ms_queue[i].proto = proto;
++	ms_queue_count++;
++}
++
++void NET_MasterStaticFrame( void )
++{
++	double now = Platform_DoubleTime( );
++
++	if( !ms_queue_count )
++	{
++		ms_queue_time = now;
++		ms_queue_credit = 0.0;
++		return;
++	}
++
++	ms_queue_credit += ( now - ms_queue_time ) * MS_QUERY_RATE;
++	ms_queue_time = now;
++	if( ms_queue_credit > MS_QUERY_MAX_FRAME )
++		ms_queue_credit = MS_QUERY_MAX_FRAME;
++
++#if !XASH_DEDICATED
++	cls.gs_scan_time = host.realtime; // keep answering the A2S challenges while the queue drains
++#endif
++	NET_Config( true, false ); // allow remote sends
++
++	while( ms_queue_count && ms_queue_credit >= 1.0 )
++	{
++		NET_QueryServerByAddress( ms_queue[ms_queue_head].adr, ms_queue[ms_queue_head].proto );
++		ms_queue_head = ( ms_queue_head + 1 ) % MS_QUEUE_SIZE;
++		ms_queue_count--;
++		ms_queue_credit -= 1.0;
++	}
++}
++
+ static int NET_ParseMasterStaticBody( const byte *body, size_t size )
+ {
+ 	char line[1024];
+@@ -262,7 +454,7 @@ static int NET_ParseMasterStaticBody( const byte *body, size_t size )
+ 		if( adr.port == 0 )
+ 			adr.port = MSG_BigShort( PORT_SERVER );
+ 
+-		NET_QueryServerByAddress( adr, gs ? PROTO_GOLDSRC : PROTO_CURRENT );
++		NET_MasterStaticEnqueue( adr, gs ? PROTO_GOLDSRC : PROTO_CURRENT ); // CS:OPS: paced
+ 		count++;
+ 	}
+ 
+@@ -275,6 +467,35 @@ NET_MasterStaticResponse
+ 
+ ========================
+ */
++/*
++CS:OPS: verified Counter-Strike 1.6 server list. Valve's master is flooded by
++fake / redirect server farms and caps its answer, so real servers are crowded
++out. tools/serverlist (cs-ops repository) rebuilds the complete list every 20
++minutes, queries every server and drops the farms. With cl_serverlist_verified 1
++the Internet list comes from it alone; the raw Steam lists (UDP master and
++broker) are only used when it can't be downloaded.
++*/
++#define CSOPS_VERIFIED_LIST "https://raw.githubusercontent.com/supakops/cs-ops/serverlist"
++static CVAR_DEFINE_AUTO( cl_serverlist_verified, "1", FCVAR_ARCHIVE, "CS:OPS: Internet servers from the verified list only (0: raw Steam lists, fake servers included)" );
++static string verified_filter;
++
++qboolean NET_VerifiedListActive( void )
++{
++	return cl_serverlist_verified.value != 0.0f;
++}
++
++static void NET_VerifiedListFallback( void )
++{
++	char buf[512];
++	size_t len = NET_BuildMasterServerScanRequest( buf, sizeof( buf ), 0, false, verified_filter, PROTO_GOLDSRC );
++
++	Con_Printf( S_WARN "verified server list unavailable, using the raw Steam lists\n" );
++	NET_SendToMasters( NS_CLIENT, len, buf, PROTO_GOLDSRC );
++#if !XASH_DEDICATED
++	SteamBroker_RequestServerList( );
++#endif
++}
++
+ static void NET_MasterStaticResponse( const char *url, qboolean success, const byte *data, size_t size, void *userdata )
+ {
+ 	masterstatic_t *ms = (masterstatic_t *)userdata;
+@@ -285,6 +506,8 @@ static void NET_MasterStaticResponse( const char *url, qboolean success, const b
+ 	if( !success || !data || size == 0 )
+ 	{
+ 		Con_Reportf( "masterstatic: %s returned no data\n", url );
++		if( ms && ms->verified && NET_VerifiedListActive( ))
++			NET_VerifiedListFallback( );
+ 		return;
+ 	}
+ 
+@@ -302,6 +525,7 @@ static void NET_MasterStaticResponse( const char *url, qboolean success, const b
+ static void NET_MasterStaticQuery( void )
+ {
+ 	const char *gamedir = GI ? GI->gamefolder : "valve";
++	qboolean started = false;
+ 
+ 	for( masterstatic_t *ms = ml.static_head; ms; ms = ms->next )
+ 	{
+@@ -310,8 +534,17 @@ static void NET_MasterStaticQuery( void )
+ 		if( ms->in_flight )
+ 			continue;
+ 
++		// CS:OPS: cl_serverlist_verified 0 is the old behavior, without the verified list
++		if( ms->verified && !NET_VerifiedListActive( ))
++			continue;
++
+ 		Q_snprintf( url, sizeof( url ), "%s/v1/servers/%s", ms->base, gamedir );
+ 
++		// CS:OPS: a new download: drop the queries the last refresh didn't send
++		if( !started )
++			ms_queue_head = ms_queue_count = 0;
++		started = true;
++
+ 		if( HTTP_GetToMemory( url, NET_MasterStaticResponse, ms ))
+ 			ms->in_flight = true;
+ 	}
+@@ -330,12 +563,14 @@ qboolean NET_MasterQuery( uint32_t key, qboolean nat, const char *filter )
+ 	qboolean wait = NET_SendToMasters( NS_CLIENT, len, buf, PROTO_CURRENT );
+ 
+ 	// goldsrc don't have nat traversal extensions
+-	if( !nat )
++	// CS:OPS: not the raw Steam master either while the verified list is used
++	if( !nat && !NET_VerifiedListActive( ))
+ 	{
+ 		len = NET_BuildMasterServerScanRequest( buf, sizeof( buf ), 0, false, filter, PROTO_GOLDSRC );
+ 		wait |= NET_SendToMasters( NS_CLIENT, len, buf, PROTO_GOLDSRC );
+ 	}
+ 
++	Q_strncpy( verified_filter, filter ? filter : "", sizeof( verified_filter ));
+ 	NET_MasterStaticQuery();
+ 
+ 	if( !wait )
+@@ -344,6 +579,29 @@ qboolean NET_MasterQuery( uint32_t key, qboolean nat, const char *filter )
  	return wait;
  }
  
@@ -2843,10 +3095,25 @@ index a95b573..4df0869 100644
  /*
  ========================
  NET_MasterHeartbeat
-@@ -770,6 +862,12 @@ void NET_InitMasters( void )
+@@ -763,6 +1021,7 @@ void NET_InitMasters( void )
+ 	Cmd_AddCommand( "listmasters", NET_ListMasters_f, "list masterservers" );
+ 
+ 	Cvar_RegisterVariable( &sv_verbose_heartbeats );
++	Cvar_RegisterVariable( &cl_serverlist_verified );
+ 
+ #if 0
+ 	NET_AddMasterStatic( "http://meltdown.lan/test" );
+@@ -770,6 +1029,19 @@ void NET_InitMasters( void )
  	// NOTE: do not use fwgs.github.io for GitHub pages
  	// because org-wide URL is xash.su (for legacy reasons)
  	NET_AddMasterStatic( "http://xash.su/server-list" );
++
++	// CS:OPS: verified CS 1.6 list, not saved (always present)
++	{
++		masterstatic_t *ms = NET_AddMasterStatic( CSOPS_VERIFIED_LIST );
++		if( ms )
++			ms->verified = true;
++	}
 +
 +	// cstest: Steam master server for GoldSrc games (Counter-Strike 1.6 servers)
 +	{
