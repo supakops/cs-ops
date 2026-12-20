@@ -37,6 +37,10 @@ ENGINE_MAX_SLOTS = 32
 FARM_MIN_ENDPOINTS = 10  # one IP: from here its names are examined
 FARM_VOLUME = 64         # one IP: a farm by volume alone (largest real host seen: 18)
 REPEATED_NAME = 6        # same hostname on this many servers (self + 5)
+IP_FULL_MIN = 5          # answered servers on one IP: 80%+ exactly full = farm
+IP_CLONE_MIN = 8         # answered servers on one IP: half+ named like servers of other IPs = farm
+IP_CROWD_MIN = 10        # answered servers on one IP: 18+ human players each on average = farm
+IP_CROWD_AVG = 18
 CHURN_LIMIT = 3          # complete identity changes kept in history before ban
 
 # ---------------------------------------------------------------- Steam list
@@ -89,6 +93,28 @@ def farm_ips(rows):
             if cloned * 2 >= n or random_ * 2 >= n:
                 farms.add(ip)
     return farms
+
+def answered_farm_ips(infos):
+    """IP-level verdicts on what the servers answered themselves (measured
+    20/12/2026: farms now claim 32 slots and a distinct name per port, so the
+    listing rules miss them). Returns {ip: reason}."""
+    by_ip, ips_of_name = defaultdict(list), defaultdict(set)
+    for addr, i in infos.items():
+        ip = addr.rsplit(":", 1)[0]
+        by_ip[ip].append(i); ips_of_name[i["name"].strip()].add(ip)
+    out = {}
+    for ip, lst in by_ip.items():
+        n = len(lst)
+        full = sum(i["max_players"] > 0 and i["players"] >= i["max_players"] for i in lst)
+        cloned = sum(len(ips_of_name[i["name"].strip()]) > 1 for i in lst)
+        humans = sum(max(i["players"] - i["bots"], 0) for i in lst) / n
+        if n >= IP_FULL_MIN and full * 5 >= n * 4:
+            out[ip] = "ip-all-full"
+        elif n >= IP_CLONE_MIN and cloned * 2 >= n:
+            out[ip] = "ip-cloned-names"
+        elif n >= IP_CROWD_MIN and humans >= IP_CROWD_AVG:
+            out[ip] = "ip-crowded"
+    return out
 
 # --------------------------------------------------------------- A2S_INFO
 A2S_INFO = b"\xff\xff\xff\xffTSource Engine Query\x00"
@@ -161,9 +187,9 @@ def foreign_ip(name, own_ip):
             return True
     return False
 
-def verdict(addr, info, name_counts, churn, blocklist):
+def verdict(addr, info, name_counts, churn, blocklist, ip_farms=None):
     ip = addr.rsplit(":", 1)[0]
-    r = []
+    r = [ip_farms[ip]] if ip_farms and ip in ip_farms else []
     if info["max_players"] > ENGINE_MAX_SLOTS: r.append("slots>32")
     if info["max_players"] == 0 or info["players"] > ENGINE_MAX_SLOTS: r.append("players-impossible")
     if not info["name"].strip(): r.append("empty-name")
@@ -199,13 +225,14 @@ def main():
             and r.get("max_players", 0) <= ENGINE_MAX_SLOTS] + sorted(allowlist)
     infos = probe_all(sorted(set(cand)))
 
+    ip_farms = answered_farm_ips({k: v for k, v in infos.items() if k not in allowlist})
     good, banned = [], {}
     for addr, info in sorted(infos.items()):
         old = state["names"].get(addr)
         if old and _norm(old) and _norm(old) != _norm(info["name"]):
             state["churn"][addr] = state["churn"].get(addr, 0) + 1
         state["names"][addr] = info["name"]
-        why = [] if addr in allowlist else verdict(addr, info, name_counts, state["churn"], blocklist)
+        why = [] if addr in allowlist else verdict(addr, info, name_counts, state["churn"], blocklist, ip_farms)
         if why: banned[addr] = why
         else: good.append((addr, info))
 
@@ -216,7 +243,7 @@ def main():
     with open(os.path.join(out, "cstrike"), "w") as f:
         f.write(f"# cstrike server list (CS:OPS verified)\n# Generated {stamp}\n# Format: <ip|gs> <address>\n\n")
         f.writelines(f"gs {addr}\n" for addr, _ in good)
-    json.dump({"generated": stamp, "listed": len(rows), "farm_ips": len(farms), "answered": len(infos),
+    json.dump({"generated": stamp, "listed": len(rows), "farm_ips": len(farms), "answered": len(infos), "answered_farm_ips": ip_farms,
                "verified": [dict(addr=k, **v) for k, v in good], "banned": banned},
               open(os.path.join(a.out, "servers.json"), "w"), ensure_ascii=False)
     with open(os.path.join(a.out, "farms.txt"), "w") as f:
