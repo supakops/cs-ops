@@ -1,0 +1,2 @@
+# Servers always probed and listed if they answer, even if a rule flags them (ip:port).
+# For real communities wrongly caught by a rule.

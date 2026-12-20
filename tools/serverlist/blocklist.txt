@@ -1,0 +1,2 @@
+# Servers or IPs never listed, one per line (ip or ip:port). Comments after #.
+# Add here the fake / redirect servers reported by players on Discord.
