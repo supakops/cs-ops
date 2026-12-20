@@ -235,7 +235,10 @@ def main():
 
     rows = fetch_listing(key, farm_db)
     farms = farm_ips(rows) | set(farm_db)
-    name_counts = Counter((r.get("name") or "").strip() for r in rows)
+    # names repeated outside the farms only: farms clone real servers' names,
+    # which must not get the real server banned
+    name_counts = Counter((r.get("name") or "").strip() for r in rows
+                          if r["addr"].rsplit(":", 1)[0] not in farms)
     cand = [r["addr"] for r in rows if r["addr"].rsplit(":", 1)[0] not in farms
             and r.get("max_players", 0) <= ENGINE_MAX_SLOTS] + sorted(allowlist)
     infos = probe_all(sorted(set(cand)))
