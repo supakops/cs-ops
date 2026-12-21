@@ -1,3 +1,7 @@
+# 0.14.2
+Hosted games at 100 ticks: a game you host now runs at a steady 100 ticks, like an online server, whatever your FPS.
+Network settings: everyone is set once to the usual settings of 100 tick servers (cl_updaterate 101, cl_cmdrate 100, rate 100000, ex_interp 0.01). What you change afterwards is kept.
+Security: a security update has been made.
 # 0.14.1
 FAMAS bursts shown in full: on online servers, some bullets of a burst were counted but not shown, depending on your connection. The last burst of a magazine no longer loses a shot on screen either (Glock and FAMAS).
 Verified server list: the Internet tab now shows a list of checked servers, without the fake and redirect servers that flooded it. If it can't be downloaded, the game goes back to the Steam lists. Option in Settings > Game (Hide fake servers).

@@ -1,5 +1,5 @@
 cstest-manifest 1
-version 0.14.1
+version 0.14.2
 base files/
 launcher 2b95986f42206140ce0d38ded09dfaaaa9d3842da706b6f06e370233876fbaf8 260608 CSOPS.exe
 file 81b0791f73fa38310793e8b05baa5a3854ca05e6de222aec13ccb311348c58c0 2959236 SDL2.dll
@@ -47,7 +47,7 @@ file 9f43020201ebbffd16514dfcaf23135bcd7beffa2d05f758c0cf07054429e086 55363 cstr
 file afec48acabd7f94d63573b46f76e436cb7c0190eb0331d5ad3b82fb2c624db10 61130 cstrike/addons/yapb/data/graph/de_train.graph
 file 9df62aa8eea26023fe450170b3bdbea156a818f133b559ba6b6911f0f98f4f14 47349 cstrike/addons/yapb/data/graph/de_vertigo.graph
 file a1fc427122c1397de7ff68ecb1d86f789931a4318c2c9138b142cc7aa0328dcc 1146894 cstrike/cl_dlls/client.dll
-file 1cb94dbdf3acae5441d8c68c66f75a5f26c096a7b1305780ad8d54c224dc4f05 1983015 cstrike/cl_dlls/menu.dll
+file 419a8c84967cc414fe9c9374979b74da8614553f847698999c16885a05802614 1598990 cstrike/cl_dlls/menu.dll
 file f81159ffecb40699c193ab9e1662ace71a9a7cd8eb21aa1b5a56325bef5e96ed 20340 cstrike/conf/yapb.cfg
 file 1ea7c5022de627a882dc233b4b68b9d6fd209d490918b436063e79c655cb1118 16428 cstrike/csops_icon.tga
 file c229e3dc5027bd78c5837baa8b301effca0206d8a38336efb2fbd2517ee86c04 3517235 cstrike/dlls/yapb.dll
@@ -127,12 +127,16 @@ file 947039d528d9684a4ba08e601a9ef98a6a58b1f0e7bd568ff749adf0332ac116 4170878 li
 file 8800c314ec817c887a1303d078e3b91070b68595257f84338ebb4b3ad4a82074 99103 libwinpthread-1.dll
 file 44a4a111f15efd3cd6bf4c5b7e503dee3377217f713ad777627835fd2d808c86 1062782 menu.dll
 file 9c74935508b6c417a4fb093ae0cd3597e9858569dc062b96ea3d50cd798bc352 509940 ref_gl.dll
-file bd3a24c18a65f2c5dbba8a25260dd709e125af01e2c0fe7037cf6faf6953eb25 486001 steam-broker.exe
+file f7dc95ea5b6f4433f3631b83eee185ad9ea2100e2d576b1bece9bdaf2a778fbf 486541 steam-broker.exe
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ecd2f8bc4a14e117a8560b55a34a79318ff08dd471b87148bc388b47b7bd7d1 1719735 valve/extras.pk3
 file c1b65b39d59ca3c691f477e5a7f0c6ddfe003c21f1d7061b2ac05938ec351e88 630216 vgui.dll
-file 4daed5cfa41dcc833d4a433d542831feb354a1c218f8fce20bca079fda5d3c24 4060253 xash.dll
+file 2e53b7d93b841127ee6ce9119428637b5f6b7bf48d11c9b677b09d6233946c60 4063480 xash.dll
 file 82c9ca859c125daba11500186ac3145fa9c9841043ed6b27708199715978b645 147982 xash3d.exe
+note # 0.14.2
+note Hosted games at 100 ticks: a game you host now runs at a steady 100 ticks, like an online server, whatever your FPS.
+note Network settings: everyone is set once to the usual settings of 100 tick servers (cl_updaterate 101, cl_cmdrate 100, rate 100000, ex_interp 0.01). What you change afterwards is kept.
+note Security: a security update has been made.
 note # 0.14.1
 note FAMAS bursts shown in full: on online servers, some bullets of a burst were counted but not shown, depending on your connection. The last burst of a magazine no longer loses a shot on screen either (Glock and FAMAS).
 note Verified server list: the Internet tab now shows a list of checked servers, without the fake and redirect servers that flooded it. If it can't be downloaded, the game goes back to the Steam lists. Option in Settings > Game (Hide fake servers).
@@ -153,6 +157,10 @@ note New HUD editor: Settings > HUD in full screen, with your real HUD around th
 note Real game behind the menu: out of a game, a map runs hidden behind the menu, so the HUD editor shows the real HUD over the real game.
 note Settings applied at once: the HUD size no longer needs a restart. Options that still do (renderer, anti-aliasing) offer to restart the game for you.
 note KZ / Bhop servers: the game limits itself to 100 FPS there to avoid being kicked, with a notice on screen. Your own limit comes back when you leave. Option in Settings > Game.
+notefr # 0.14.2
+notefr Parties hébergées à 100 ticks : une partie que vous hébergez tourne maintenant à 100 ticks constants, comme un serveur en ligne, quels que soient vos FPS.
+notefr Réglages réseau : tout le monde passe une fois aux réglages courants des serveurs 100 ticks (cl_updaterate 101, cl_cmdrate 100, rate 100000, ex_interp 0.01). Ce que vous changez ensuite est conservé.
+notefr Sécurité : une mise à jour de sécurité a été effectuée.
 notefr # 0.14.1
 notefr Rafales du FAMAS affichées en entier : sur les serveurs en ligne, certaines balles d'une rafale étaient comptées mais pas affichées, selon votre connexion. La dernière rafale d'un chargeur ne perd plus non plus de tir à l'écran (Glock et FAMAS).
 notefr Liste de serveurs vérifiée : l'onglet Internet affiche maintenant une liste de serveurs contrôlés, sans les faux serveurs ni les redirections qui l'encombraient. Si elle ne peut pas être téléchargée, le jeu revient aux listes Steam. Option dans Paramètres > Jeu (masquer les faux serveurs).
